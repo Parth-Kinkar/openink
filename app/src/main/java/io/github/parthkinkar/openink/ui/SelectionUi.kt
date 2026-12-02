@@ -35,6 +35,21 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.LineWeight
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RotateRight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ControlPointDuplicate
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -122,10 +137,41 @@ fun SelectionBarPlacement(
 fun SelectionActionBar(
     surface: InkSurfaceView,
     colors: List<Color>,
-    onRotate: () -> Unit,
     onScreenshot: () -> Unit,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
+    // Rotation slider (shown just above the bar); the selection turns live while sliding.
+    var rotating by remember { mutableStateOf(false) }
+    var angle by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(surface) { onDispose { surface.endRotatePreview(commit = true) } }
+    fun closeSlider() {
+        if (!rotating) return
+        rotating = false
+        surface.endRotatePreview(commit = true)
+    }
+    Box {
+    if (rotating) {
+        Popup(popupPositionProvider = AboveAnchor, onDismissRequest = ::closeSlider) {
+            Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${angle.roundToInt()}°", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(44.dp))
+                    Slider(
+                        value = angle,
+                        onValueChange = {
+                            angle = it.roundToInt().toFloat()
+                            surface.setRotatePreview(angle)
+                        },
+                        valueRange = 0f..360f,
+                        modifier = Modifier.width(300.dp),
+                    )
+                    BarButton(onClick = { angle = 0f; surface.setRotatePreview(0f) }) {
+                        Icon(Icons.Outlined.RestartAlt, contentDescription = "Back to 0°")
+                    }
+                    BarButton(onClick = ::closeSlider) { Icon(Icons.Outlined.Check, contentDescription = "Done") }
+                }
+            }
+        }
+    }
     Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             // Colour
@@ -196,7 +242,19 @@ fun SelectionActionBar(
                 }
             }
 
-            BarButton(onClick = onRotate) { Icon(Icons.Outlined.RotateRight, contentDescription = "Rotate by an angle") }
+            BarButton(
+                onClick = {
+                    if (rotating) closeSlider() else {
+                        angle = 0f
+                        surface.beginRotatePreview()
+                        rotating = true
+                    }
+                },
+                modifier = if (rotating) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,
+            ) { Icon(Icons.Outlined.RotateRight, contentDescription = "Rotate", tint = if (rotating) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+            BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {
+                Icon(Icons.Outlined.ControlPointDuplicate, contentDescription = "Duplicate")
+            }
             BarButton(onClick = surface::deleteSelection) { Icon(Icons.Outlined.Delete, contentDescription = "Delete selection") }
 
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
@@ -221,8 +279,8 @@ fun SelectionActionBar(
         }
     }
 }
+}
 
-/** An icon button that opens a dropdown; [menu] gets a function that closes it. */
 @Composable
 private fun MenuButton(
     icon: @Composable () -> Unit,
@@ -243,7 +301,6 @@ private fun MenuButton(
     }
 }
 
-/** Type an exact angle (or tap a preset) to rotate the selection. */
 @Composable
 fun RotateDialog(onRotate: (Float) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
@@ -415,4 +472,13 @@ private fun shareImage(context: Context, bitmap: Bitmap) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "Share selection"))
+}
+
+/** Places a popup centred just above its anchor (the selection bar), kept on screen. */
+private object AboveAnchor : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = (anchorBounds.top - popupContentSize.height - 8).coerceAtLeast(0)
+        return IntOffset(x, y)
+    }
 }

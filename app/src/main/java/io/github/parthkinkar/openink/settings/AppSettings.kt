@@ -29,6 +29,8 @@ enum class ToolId(val label: String) {
     HIGHLIGHTER("Highlighter"),
     ERASER("Eraser"),
     LASSO("Lasso select"),
+    SHAPE("Shapes"),
+    TEXT("Text"),
     IMAGE("Insert image"),
 }
 

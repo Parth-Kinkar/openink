@@ -35,7 +35,11 @@ data class ImageElement(
         copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
 }
 
-/** Typed text that wraps inside its box. [fontSize] is in points. */
+/**
+ * Typed text that wraps inside its box. [fontSize] is in points. Styling applies to the whole
+ * box: [font] is a TextFont name (SANS, SERIF, …), [align] LEFT / CENTER / RIGHT / JUSTIFY,
+ * [backgroundArgb] fills the box (null = none).
+ */
 data class TextElement(
     override val id: String,
     override val cx: Float, override val cy: Float,
@@ -44,6 +48,13 @@ data class TextElement(
     val text: String,
     val fontSize: Float,
     val colorArgb: Int,
+    val font: String = "SANS",
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    val align: String = "LEFT",
+    val backgroundArgb: Int? = null,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
         copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, fontSize = fontSize * scaleOf(width))

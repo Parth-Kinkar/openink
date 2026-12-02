@@ -12,7 +12,7 @@ import androidx.ink.brush.StockBrushes
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 
 /** The tools in the toolbar. */
-enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO }
+enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT }
 
 /** How the lasso tool picks ink: a freehand loop, or a rectangle. */
 enum class SelectMode { FREEHAND, RECTANGLE }
@@ -137,6 +137,13 @@ object Brushes {
         family === dottedPen -> LineStyle.DOTTED
         else -> LineStyle.SOLID
     }
+
+    /**
+     * Brush for ink that replaces a shape's outline (partial erasing of a shape): same colour,
+     * width and line style. Its samples are finger-type, so the width stays constant.
+     */
+    fun shapeBrush(colorArgb: Int, width: Float, style: LineStyle): Brush =
+        Brush.createWithColorIntArgb(family = penFamily(style), colorIntArgb = colorArgb, size = width.coerceIn(0.05f, 400f), epsilon = EPSILON)
 
     /** Stroke widths offered for a selection: pen width and highlighter width, in points. */
     val selectionWidths = listOf(0.5f to 5f, 0.8f to 7f, 1.35f to 11f, 2.2f to 16f, 3.5f to 24f)

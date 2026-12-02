@@ -17,6 +17,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowRightAlt
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.parthkinkar.openink.model.ShapeKind
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.automirrored.outlined.Redo
@@ -69,6 +77,8 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.HIGHLIGHTER -> Tool.HIGHLIGHTER
     ToolId.ERASER -> Tool.ERASER
     ToolId.LASSO -> Tool.LASSO
+    ToolId.SHAPE -> Tool.SHAPE
+    ToolId.TEXT -> Tool.TEXT
     ToolId.IMAGE -> null
 }
 
@@ -190,6 +200,11 @@ internal class ToolbarState(
     val eraserMode: EraserMode, val onEraserMode: (EraserMode) -> Unit,
     val eraserSize: EraserSize, val onEraserSize: (EraserSize) -> Unit,
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
+    val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
+    val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
+    /** Text has its own colour, so typing in red doesn't turn the pen red. */
+    val textColor: Color, val onTextColor: (Color) -> Unit,
+    val optionsOpen: Boolean, val onToggleOptions: () -> Unit,
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
     val onUndo: () -> Unit, val onRedo: () -> Unit,
@@ -201,8 +216,10 @@ internal fun Toolbar(
     state: ToolbarState,
     tools: List<ToolId>,
     vertical: Boolean,
+    /** Arrow icons for the options bar: shown while it's closed / open (they point where it opens). */
+    arrowClosed: ImageVector,
+    arrowOpen: ImageVector,
 ) = with(state) {
-    var pickingColor by remember { mutableStateOf(false) }
     FloatingBar {
         BarLine(vertical) {
             BarButton(onClick = onUndo, enabled = canUndo) {
@@ -222,13 +239,45 @@ internal fun Toolbar(
                         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color)
                         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
                         ToolId.LASSO -> LassoIcon(outline)
+                        ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
+                        ToolId.TEXT -> Icon(Icons.Outlined.TextFields, null, tint = outline, modifier = Modifier.size(22.dp))
                         ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
                     }
                 }
             }
             BarDivider(vertical)
+            // The current tool's settings live in a second bar, opened with this arrow.
+            BarButton(
+                onClick = onToggleOptions,
+                modifier = if (optionsOpen) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape) else Modifier,
+            ) {
+                Icon(
+                    if (optionsOpen) arrowOpen else arrowClosed,
+                    contentDescription = if (optionsOpen) "Hide tool settings" else "Show tool settings",
+                    tint = if (optionsOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
 
-            // Options for the current tool. Vertical bars use short labels to stay narrow.
+/** Settings of the current tool (colours, sizes, modes), in their own bar next to the toolbar. */
+@Composable
+internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state) {
+    // The colour wheel edits the pen colour, or the text colour for the text tool.
+    var pickingColor by remember { mutableStateOf(false) }
+    val current = if (tool == Tool.TEXT) textColor else color
+    val pick = if (tool == Tool.TEXT) onTextColor else onColor
+
+    @Composable
+    fun colours() {
+        palette.forEach { c -> ColorDot(c, selected = c == current) { pick(c) } }
+        ColorWheelButton(current, custom = current !in palette) { pickingColor = true }
+    }
+
+    FloatingBar {
+        BarLine(vertical) {
+            // Vertical bars use short labels to stay narrow.
             when (tool) {
                 Tool.LASSO -> {
                     TextChip(if (vertical) "Free" else "Freehand", selectMode == SelectMode.FREEHAND) { onSelectMode(SelectMode.FREEHAND) }
@@ -242,9 +291,16 @@ internal fun Toolbar(
                     BarDivider(vertical)
                     EraserSize.entries.forEach { s -> EraserSizeButton(s, selected = s == eraserSize) { onEraserSize(s) } }
                 }
-                else -> {
-                    palette.forEach { c -> ColorDot(c, selected = c == color) { onColor(c) } }
-                    ColorWheelButton(color, custom = color !in palette) { pickingColor = true }
+                Tool.SHAPE -> {
+                    ShapeKind.entries.forEach { k -> ShapeKindButton(k, selected = k == shapeKind) { onShapeKind(k) } }
+                    BarDivider(vertical)
+                    colours()
+                    BarDivider(vertical)
+                    PenSize.entries.forEach { s -> SizeDot(s, selected = s == penSize) { onPenSize(s) } }
+                }
+                Tool.TEXT -> TextOptions(textStyle, onTextStyle, colours = { colours() }, vertical = vertical)
+                Tool.PEN, Tool.HIGHLIGHTER -> {
+                    colours()
                     BarDivider(vertical)
                     PenSize.entries.forEach { s -> SizeDot(s, selected = s == penSize) { onPenSize(s) } }
                 }
@@ -252,7 +308,20 @@ internal fun Toolbar(
         }
     }
     if (pickingColor) {
-        ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { pickingColor = false })
+        ColorPickerDialog(initial = current, onPick = pick, onDismiss = { pickingColor = false })
+    }
+}
+
+@Composable
+private fun ShapeKindButton(kind: ShapeKind, selected: Boolean, onClick: () -> Unit) {
+    val (icon, label) = when (kind) {
+        ShapeKind.LINE -> Icons.Outlined.HorizontalRule to "Line"
+        ShapeKind.ARROW -> Icons.AutoMirrored.Outlined.ArrowRightAlt to "Arrow"
+        ShapeKind.RECTANGLE -> Icons.Outlined.CropSquare to "Rectangle"
+        ShapeKind.ELLIPSE -> Icons.Outlined.Circle to "Ellipse"
+    }
+    ToolButton(label, selected = selected, onClick = onClick) { outline ->
+        Icon(icon, null, tint = outline, modifier = Modifier.size(22.dp))
     }
 }
 

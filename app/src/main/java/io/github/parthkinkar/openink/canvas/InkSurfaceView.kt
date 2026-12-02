@@ -24,6 +24,7 @@ import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ShapeElement
+import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.model.assetFiles
 import io.github.parthkinkar.openink.model.newId
@@ -32,6 +33,8 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -83,7 +86,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>) {
-        for (e in elements) if (!isHidden(e)) ElementPainter.draw(canvas, e, assets)
+        for (e in elements) if (!isHidden(e) && e.id != editingElementId) {
+            ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
+        }
     }
 
     // ---- Settings from the toolbar -----------------------------------------------------------
@@ -394,9 +399,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // ---- Rendering ---------------------------------------------------------------------------
 
     protected val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer.create()
+    // Blue, so the eraser outline shows on white and on black paper alike.
     private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0x99000000.toInt()
+        color = 0xE64C6EF5.toInt()
         strokeWidth = 1.5f * resources.displayMetrics.density
     }
     private var eraserCursorX = Float.NaN
@@ -406,6 +412,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         override fun onDraw(canvas: Canvas) {
             drawContent(canvas)
             drawSelection(canvas)
+            drawShapePreview(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
             }
@@ -453,7 +460,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
@@ -501,6 +508,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.ZOOM -> moveZoom(event)
                 Mode.LASSO -> moveLasso(event)
                 Mode.MOVE, Mode.SCALE, Mode.ROTATE -> moveTransform(event)
+                Mode.SHAPE -> moveShape(event)
+                Mode.TEXT_TAP, Mode.TEXT_DRAG -> moveTextTap(event)
                 Mode.IDLE -> Unit
             }
 
@@ -538,6 +547,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             !stylus && stylusOnly -> startPan(event, index)
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
+            tool == Tool.SHAPE -> startShape(event, index, stylus)
+            tool == Tool.TEXT -> startTextTap(event, index, stylus)
             else -> startDraw(event, index, stylus)
         }
     }
@@ -580,6 +591,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var eraseLastY = 0f
     private val eraseRemoved = mutableMapOf<String, MutableList<Stroke>>()
     private val eraseAdded = mutableMapOf<String, MutableList<Stroke>>()
+    private val eraseRemovedElements = mutableMapOf<String, MutableList<Element>>()
+    private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
+    /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
+    private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
     private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
         activePointerId = event.getPointerId(index)
@@ -587,6 +602,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         mode = Mode.ERASE
         eraseRemoved.clear()
         eraseAdded.clear()
+        eraseRemovedElements.clear()
+        eraseAddedElements.clear()
         val x = event.getX(index)
         val y = event.getY(index)
         eraseLastX = toDocX(x)
@@ -649,8 +666,51 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                 }
             }
+            // Objects: text loses the touched words (either mode). Shapes go whole with the
+            // whole-stroke eraser; the partial eraser turns them into ink and cuts that.
+            val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
+            for (e in hitElements) {
+                val index = region.elements.indexOf(e)
+                if (index < 0) continue
+                when {
+                    e is TextElement -> {
+                        // Touched words vanish now but leave a gap; the text closes up when the
+                        // eraser lifts (otherwise the next words would slide under the eraser).
+                        val words = ObjectErasing.touchedWords(e, lax, lay, lbx, lby, r)
+                        val hidden = erasingWords.getOrPut(e.id) { region.key to mutableSetOf() }.second
+                        if (!hidden.addAll(words)) continue
+                        redraw()
+                        continue
+                    }
+                    e is ShapeElement && eraserMode == EraserMode.PARTIAL -> {
+                        region.elements.removeAt(index)
+                        trackElementChange(region.key, e, null)
+                        for (ink in ObjectErasing.shapeAsInk(e)) {
+                            val pieces = Eraser.cut(ink, lax, lay, lbx, lby, r)
+                            val kept = pieces ?: listOf(ink)
+                            region.strokes.addAll(kept)
+                            eraseAdded.getOrPut(region.key) { mutableListOf() } += kept
+                        }
+                    }
+                    else -> {
+                        region.elements.removeAt(index)
+                        trackElementChange(region.key, e, null)
+                    }
+                }
+                changed = true
+            }
             if (changed) markModified(region.key)
         }
+    }
+
+    /**
+     * An object changed during this eraser swipe ([new] = null: removed). Like strokes, only the
+     * object as it was before the swipe and its final version go into the undo step.
+     */
+    private fun trackElementChange(key: String, old: Element, new: Element?) {
+        val added = eraseAddedElements.getOrPut(key) { mutableListOf() }
+        if (!added.remove(old)) eraseRemovedElements.getOrPut(key) { mutableListOf() } += old
+        if (new != null) added += new
     }
 
     /** A stroke made earlier in this same eraser swipe isn't an original, so it isn't undo history. */
@@ -661,12 +721,30 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun endErase() {
-        val changes = (eraseRemoved.keys + eraseAdded.keys).map { key ->
-            RegionChange(key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList())
-        }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() }
+        // Erased words leave their text boxes for real now.
+        for ((id, entry) in erasingWords) {
+            val (key, words) = entry
+            val region = region(key, create = false) ?: continue
+            val index = region.elements.indexOfFirst { it.id == id }
+            val e = region.elements.getOrNull(index) as? TextElement ?: continue
+            if (words.isEmpty()) continue
+            val left = ObjectErasing.removeWords(e, words)
+            if (left == null) region.elements.removeAt(index) else region.elements[index] = left
+            trackElementChange(key, e, left)
+            markModified(key)
+        }
+        erasingWords.clear()
+        val changes = (eraseRemoved.keys + eraseAdded.keys + eraseRemovedElements.keys + eraseAddedElements.keys).map { key ->
+            RegionChange(
+                key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList(),
+                eraseRemovedElements[key].orEmpty().toList(), eraseAddedElements[key].orEmpty().toList(),
+            )
+        }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
         if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
         eraseRemoved.clear()
         eraseAdded.clear()
+        eraseRemovedElements.clear()
+        eraseAddedElements.clear()
         eraserCursorX = Float.NaN
         redraw()
     }
@@ -800,6 +878,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 }
             } ?: endPull(release = true)
             Mode.ZOOM -> endPull(release = true)
+            Mode.SHAPE -> endShape(commit = true)
+            Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
             Mode.IDLE -> Unit
         }
         resetPointer()
@@ -814,6 +894,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.ERASE -> endErase() // keep what was erased; it's in undo history
             Mode.LASSO -> cancelLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
+            Mode.SHAPE -> endShape(commit = false)
             else -> Unit
         }
         resetPointer()
@@ -887,6 +968,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun clearSelection() {
         if (selection.isEmpty() && hidden.isEmpty() && hiddenElements.isEmpty()) return
+        if (sliderRotating) endRotatePreview(commit = true) // tapping away keeps the slider's rotation
         selection = emptyList()
         hidden.clear()
         hiddenElements.clear()
@@ -1033,6 +1115,81 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (apply) applyTransform(Matrix(live), liveSizeScale) else redraw()
         live.reset()
         onSelectionChanged()
+    }
+
+    // Rotation from the selection bar's slider: a live preview, applied when the slider closes.
+    private var sliderRotating = false
+
+    /** Starts rotating the selection with the slider (nothing changes until [endRotatePreview]). */
+    fun beginRotatePreview() {
+        if (selection.isEmpty() || sliderRotating) return
+        sliderRotating = true
+        live.reset()
+        liveAngle = 0f
+        anchorX = selectionBounds.centerX()
+        anchorY = selectionBounds.centerY()
+        hidden.clear()
+        hiddenElements.clear()
+        selection.forEach { item ->
+            item.stroke?.let { hidden += it }
+            item.element?.let { hiddenElements += it.id }
+        }
+        redraw()
+    }
+
+    /** Shows the selection turned [degrees] clockwise about its centre (0–360). */
+    fun setRotatePreview(degrees: Float) {
+        if (!sliderRotating) return
+        liveAngle = degrees
+        live.setRotate(degrees, anchorX, anchorY)
+        redraw()
+    }
+
+    /** Ends the slider: applies the rotation (one undo step), or puts it back with [commit] = false. */
+    fun endRotatePreview(commit: Boolean) {
+        if (!sliderRotating) return
+        sliderRotating = false
+        hidden.clear()
+        hiddenElements.clear()
+        val angle = liveAngle
+        val m = Matrix(live)
+        live.reset()
+        liveAngle = 0f
+        if (commit && angle % 360f != 0f) applyTransform(m, 1f) else redraw()
+        onSelectionChanged()
+    }
+
+    /**
+     * Copies the selection a little down and to the right and selects the copy, ready to drag
+     * anywhere. Objects get new ids. One undo step.
+     */
+    fun duplicateSelection() {
+        if (selection.isEmpty()) return
+        val shift = Matrix().apply { setTranslate(DUPLICATE_OFFSET_PT, DUPLICATE_OFFSET_PT) }
+        val changes = ChangeSet()
+        val copies = ArrayList<Selected>(selection.size)
+        val r = RectF()
+        val center = FloatArray(2)
+        for (item in selection) {
+            val from = region(item.key, create = false) ?: continue
+            if (!itemBounds(item, r)) continue
+            center[0] = r.centerX() + DUPLICATE_OFFSET_PT; center[1] = r.centerY() + DUPLICATE_OFFSET_PT
+            val to = regionForNewStroke(center[0], center[1]) ?: from
+            item.stroke?.let { s ->
+                val copy = SelectionMath.transformed(s, from.originX, from.originY, shift, 1f, to.originX, to.originY) ?: return@let
+                to.strokes.add(copy)
+                changes.add(to.key, copy)
+                copies += Selected(to.key, stroke = copy)
+            }
+            item.element?.let { e ->
+                val copy = ElementGeometry.transformed(e, from.originX, from.originY, shift, to.originX, to.originY).withNewId()
+                to.elements.add(copy)
+                changes.addElement(to.key, copy)
+                copies += Selected(to.key, element = copy)
+            }
+        }
+        changes.commit()
+        setSelection(copies)
     }
 
     /** Rotates the selection by [degrees] about its centre (positive = clockwise). */
@@ -1431,7 +1588,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         corners[2] = frame.right; corners[3] = frame.top
         corners[4] = frame.right; corners[5] = frame.bottom
         corners[6] = frame.left; corners[7] = frame.bottom
-        if (mode.isSelecting) {
+        if (mode.isSelecting || sliderRotating) {
             // live is in document space: screen → doc → live → screen.
             val toDoc = Matrix().also { docToScreen.invert(it) }
             toDoc.postConcat(live)
@@ -1445,6 +1602,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         canvas.drawPath(lassoPath, lassoStroke)
 
         val r = HANDLE_RADIUS_DP * density
+        if (sliderRotating) return
         if (mode == Mode.IDLE || mode == Mode.ROTATE) {
             // Rotation handle: a stem up from the top edge.
             val topMidX = (corners[0] + corners[2]) / 2
@@ -1503,6 +1661,185 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             keys.forEach(::markModified)
             redraw()
         }
+    }
+
+    // ---- Shapes and text boxes ------------------------------------------------------------------
+
+    /** Shape tool settings (set by the toolbar). */
+    var shapeKind = ShapeKind.LINE
+    var shapeColorArgb = 0xFF1B1B1F.toInt()
+    var shapeWidthPt = 2f
+
+    /**
+     * Text tool: a tap or a drag on the page. [docLeft]/[docTop] = where the box starts,
+     * [docWidth] = the dragged width (null for a tap). For a tap on an existing text box,
+     * [existing] is that box (region coordinates) and [regionKey] its region.
+     */
+    var onTextBox: (docLeft: Float, docTop: Float, docWidth: Float?, existing: TextElement?, regionKey: String?) -> Unit = { _, _, _, _, _ -> }
+
+    /** The text box being typed into on the page; the canvas leaves it out (the editor shows it). */
+    var editingElementId: String? = null
+        set(value) { field = value; redraw() }
+
+    private var shapeStartX = 0f
+    private var shapeStartY = 0f
+    private var shapeEndX = 0f
+    private var shapeEndY = 0f
+
+    private fun startShape(event: MotionEvent, index: Int, stylus: Boolean) {
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        shapeStartX = toDocX(event.getX(index)); shapeStartY = toDocY(event.getY(index))
+        shapeEndX = shapeStartX; shapeEndY = shapeStartY
+        mode = Mode.SHAPE
+    }
+
+    private fun moveShape(event: MotionEvent) {
+        val i = event.findPointerIndex(activePointerId)
+        if (i < 0) return
+        shapeEndX = toDocX(event.getX(i)); shapeEndY = toDocY(event.getY(i))
+        redraw()
+    }
+
+    /** The shape being dragged, in document coordinates; null while it's too small to count. */
+    private fun draggedShape(): ShapeElement? {
+        val dx = shapeEndX - shapeStartX
+        val dy = shapeEndY - shapeStartY
+        if (hypot(dx, dy) < MIN_SHAPE_PT) return null
+        val cx = (shapeStartX + shapeEndX) / 2
+        val cy = (shapeStartY + shapeEndY) / 2
+        return when (shapeKind) {
+            ShapeKind.LINE, ShapeKind.ARROW -> ShapeElement(
+                newId(), cx, cy, hypot(dx, dy), maxOf(shapeWidthPt * 8, 12f),
+                Math.toDegrees(atan2(dy, dx).toDouble()).toFloat(),
+                shapeKind, shapeColorArgb, shapeWidthPt, null,
+            )
+            else -> ShapeElement(
+                newId(), cx, cy, abs(dx).coerceAtLeast(1f), abs(dy).coerceAtLeast(1f), 0f,
+                shapeKind, shapeColorArgb, shapeWidthPt, null,
+            )
+        }
+    }
+
+    private fun endShape(commit: Boolean) {
+        val shape = if (commit) draggedShape() else null
+        mode = Mode.IDLE
+        if (shape != null) addElement(shape) else redraw()
+    }
+
+    private val previewBox = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFF4C6EF5.toInt()
+        strokeWidth = 1.5f * resources.displayMetrics.density
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f * resources.displayMetrics.density, 5f * resources.displayMetrics.density), 0f)
+    }
+
+    /** Live preview of a shape or text box being dragged out. */
+    private fun drawShapePreview(canvas: Canvas) {
+        if (mode == Mode.TEXT_DRAG) {
+            canvas.drawRect(minOf(tapDownX, dragX), minOf(tapDownY, dragY), maxOf(tapDownX, dragX), maxOf(tapDownY, dragY), previewBox)
+            return
+        }
+        if (mode != Mode.SHAPE) return
+        val shape = draggedShape() ?: return
+        val save = canvas.save()
+        canvas.concat(docToScreen)
+        ElementPainter.draw(canvas, shape, null)
+        canvas.restoreToCount(save)
+    }
+
+    /** Adds an object given in document coordinates to the region under its centre. One undo step. */
+    fun addObject(docElement: Element) {
+        val to = regionForNewStroke(docElement.cx, docElement.cy) ?: return
+        val placed = docElement.placed(docElement.cx - to.originX, docElement.cy - to.originY, docElement.width, docElement.height, docElement.rotation)
+        to.elements.add(placed)
+        ChangeSet().apply { addElement(to.key, placed) }.commit()
+    }
+
+    private fun addElement(docElement: Element) = addObject(docElement)
+
+    /** Replaces object [old] in region [regionKey] with [new] (region coordinates), or removes it if [new] is null. One undo step. */
+    fun replaceObject(regionKey: String, old: Element, new: Element?) {
+        val region = region(regionKey, create = false) ?: return
+        val index = region.elements.indexOfFirst { it.id == old.id }
+        if (index < 0) return
+        clearSelection()
+        val changes = ChangeSet()
+        changes.removeElement(regionKey, region.elements[index])
+        if (new == null) region.elements.removeAt(index) else {
+            region.elements[index] = new
+            changes.addElement(regionKey, new)
+        }
+        changes.commit()
+    }
+
+    /** Where region [key] starts in the document, or null if it doesn't exist. */
+    fun regionOrigin(key: String): Pair<Float, Float>? = region(key, create = false)?.let { it.originX to it.originY }
+
+    /** Current zoom in screen pixels per point. */
+    val pxPerPt: Float get() = scale
+
+    fun screenX(docX: Float) = docX * scale + offsetX
+    fun screenY(docY: Float) = docY * scale + offsetY
+
+    /** Scrolls the page up by [dy] screen pixels (e.g. to keep a text box above the keyboard). */
+    fun scrollByScreen(dy: Float) {
+        offsetY -= dy
+        clampViewport()
+    }
+
+    private var tapDownX = 0f
+    private var tapDownY = 0f
+    private var dragX = 0f
+    private var dragY = 0f
+
+    private fun startTextTap(event: MotionEvent, index: Int, stylus: Boolean) {
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        tapDownX = event.getX(index); tapDownY = event.getY(index)
+        dragX = tapDownX; dragY = tapDownY
+        mode = Mode.TEXT_TAP
+    }
+
+    private fun moveTextTap(event: MotionEvent) {
+        val i = event.findPointerIndex(activePointerId)
+        if (i < 0) return
+        dragX = event.getX(i); dragY = event.getY(i)
+        // Past a small wobble, a tap becomes a drag that draws the text box's width.
+        if (mode == Mode.TEXT_TAP && hypot(dragX - tapDownX, dragY - tapDownY) > 12 * density) mode = Mode.TEXT_DRAG
+        if (mode == Mode.TEXT_DRAG) redraw()
+    }
+
+    private fun endTextTap() {
+        if (mode == Mode.TEXT_DRAG) {
+            val left = toDocX(minOf(tapDownX, dragX))
+            val top = toDocY(minOf(tapDownY, dragY))
+            val width = (abs(dragX - tapDownX) / scale).coerceAtLeast(TextMeasure.MIN_WIDTH)
+            mode = Mode.IDLE
+            redraw()
+            onTextBox(left, top, width, null, null)
+            return
+        }
+        val docX = toDocX(tapDownX)
+        val docY = toDocY(tapDownY)
+        val hit = textBoxAt(docX, docY)
+        onTextBox(docX, docY, null, hit?.second, hit?.first)
+    }
+
+    /** The topmost text box under a document point, with its region key. */
+    private fun textBoxAt(docX: Float, docY: Float): Pair<String, TextElement>? {
+        for (region in regionsIn(docX - 1, docY - 1, docX + 1, docY + 1)) {
+            for (e in region.elements.asReversed()) {
+                if (e !is TextElement) continue
+                val a = Math.toRadians(-e.rotation.toDouble())
+                val px = docX - region.originX - e.cx
+                val py = docY - region.originY - e.cy
+                val lx = px * cos(a) - py * sin(a)
+                val ly = px * sin(a) + py * cos(a)
+                if (abs(lx) <= e.width / 2 + 6 && abs(ly) <= e.height / 2 + 6) return region.key to e
+            }
+        }
+        return null
     }
 
     // ---- Undo / redo -------------------------------------------------------------------------
@@ -1593,6 +1930,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private companion object {
         const val PAGE_SIDE_MARGIN_DP = 20f
+        /** A shape drag shorter than this (points) is ignored, so a stray tap draws nothing. */
+        const val MIN_SHAPE_PT = 4f
+        /** How far a duplicate lands from the original (down and right), points. */
+        const val DUPLICATE_OFFSET_PT = 20f
         /** Pulling past the end moves the pull meter at half the finger's speed. */
         const val PULL_RESISTANCE = 0.5f
         /** Releasing a pull faster than this (dp/s, upwards) doesn't add a page. */

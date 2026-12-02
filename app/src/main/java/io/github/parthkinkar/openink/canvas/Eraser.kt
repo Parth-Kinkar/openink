@@ -121,3 +121,80 @@ object Eraser {
         return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
     }
 }
+
+/**
+ * Whether an eraser swipe touches an object (region coordinates). Text boxes are hit anywhere
+ * inside; shapes only on their outline (like erasing a drawn line). Pictures and PDF pages are
+ * never erased (delete them with the lasso).
+ */
+object ObjectEraser {
+
+    fun touches(e: io.github.parthkinkar.openink.model.Element, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
+        // The swipe in the object's own frame: centred on it, rotation undone.
+        val a = Math.toRadians(-e.rotation.toDouble())
+        val c = kotlin.math.cos(a).toFloat()
+        val s = kotlin.math.sin(a).toFloat()
+        fun lx(x: Float, y: Float) = (x - e.cx) * c - (y - e.cy) * s
+        fun ly(x: Float, y: Float) = (x - e.cx) * s + (y - e.cy) * c
+        val p = floatArrayOf(lx(ax, ay), ly(ax, ay), lx(bx, by), ly(bx, by))
+        val hw = e.width / 2
+        val hh = e.height / 2
+        return when (e) {
+            is io.github.parthkinkar.openink.model.TextElement -> segmentNearBox(p, hw + r, hh + r)
+            is io.github.parthkinkar.openink.model.ShapeElement -> {
+                val reach = r + e.strokeWidth / 2
+                when (e.shape) {
+                    io.github.parthkinkar.openink.model.ShapeKind.LINE,
+                    io.github.parthkinkar.openink.model.ShapeKind.ARROW -> segDist(p, -hw, 0f, hw, 0f) <= reach
+                    io.github.parthkinkar.openink.model.ShapeKind.RECTANGLE ->
+                        segDist(p, -hw, -hh, hw, -hh) <= reach || segDist(p, hw, -hh, hw, hh) <= reach ||
+                            segDist(p, hw, hh, -hw, hh) <= reach || segDist(p, -hw, hh, -hw, -hh) <= reach
+                    io.github.parthkinkar.openink.model.ShapeKind.ELLIPSE -> {
+                        val n = 48
+                        (0 until n).any { i ->
+                            val t0 = 2 * Math.PI * i / n
+                            val t1 = 2 * Math.PI * (i + 1) / n
+                            segDist(p, (hw * kotlin.math.cos(t0)).toFloat(), (hh * kotlin.math.sin(t0)).toFloat(),
+                                (hw * kotlin.math.cos(t1)).toFloat(), (hh * kotlin.math.sin(t1)).toFloat()) <= reach
+                        }
+                    }
+                }
+            }
+            else -> false
+        }
+    }
+
+    /** The swipe passes within the rectangle |x| ≤ hw, |y| ≤ hh. */
+    private fun segmentNearBox(p: FloatArray, hw: Float, hh: Float): Boolean {
+        val inside = { x: Float, y: Float -> kotlin.math.abs(x) <= hw && kotlin.math.abs(y) <= hh }
+        if (inside(p[0], p[1]) || inside(p[2], p[3])) return true
+        return segDist(p, -hw, -hh, hw, -hh) == 0f || segDist(p, hw, -hh, hw, hh) == 0f ||
+            segDist(p, hw, hh, -hw, hh) == 0f || segDist(p, -hw, hh, -hw, -hh) == 0f
+    }
+
+    /** Shortest distance between segment [p] (x0,y0,x1,y1) and segment (cx,cy)–(dx,dy); 0 if they cross. */
+    private fun segDist(p: FloatArray, cx: Float, cy: Float, dx: Float, dy: Float): Float {
+        if (crosses(p[0], p[1], p[2], p[3], cx, cy, dx, dy)) return 0f
+        return minOf(
+            pointSeg(p[0], p[1], cx, cy, dx, dy), pointSeg(p[2], p[3], cx, cy, dx, dy),
+            pointSeg(cx, cy, p[0], p[1], p[2], p[3]), pointSeg(dx, dy, p[0], p[1], p[2], p[3]),
+        )
+    }
+
+    private fun pointSeg(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val vx = bx - ax
+        val vy = by - ay
+        val len2 = vx * vx + vy * vy
+        val t = if (len2 == 0f) 0f else (((px - ax) * vx + (py - ay) * vy) / len2).coerceIn(0f, 1f)
+        return hypot(px - (ax + t * vx), py - (ay + t * vy))
+    }
+
+    private fun crosses(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float): Boolean {
+        fun side(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float) = (qx - px) * (ry - py) - (qy - py) * (rx - px)
+        val d1 = side(cx, cy, dx, dy, ax, ay)
+        val d2 = side(cx, cy, dx, dy, bx, by)
+        val d3 = side(ax, ay, bx, by, cx, cy)
+        val d4 = side(ax, ay, bx, by, dx, dy)
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+    }
+}

@@ -34,6 +34,9 @@ object ElementCodec {
             is ImageElement -> o.put("type", "image").put("asset", e.asset)
             is TextElement -> o.put("type", "text").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.colorArgb)
+                .put("font", e.font).put("bold", e.bold).put("italic", e.italic)
+                .put("underline", e.underline).put("strike", e.strike).put("align", e.align)
+                .put("background", e.backgroundArgb ?: JSONObject.NULL)
             is ShapeElement -> o.put("type", "shape").put("shape", e.shape.name)
                 .put("stroke", e.strokeArgb).put("strokeWidth", e.strokeWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("lineStyle", e.lineStyle)
@@ -51,7 +54,12 @@ object ElementCodec {
         val rot = o.optDouble("rot", 0.0).toFloat()
         return when (o.optString("type")) {
             "image" -> ImageElement(id, cx, cy, w, h, rot, o.getString("asset"))
-            "text" -> TextElement(id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(), o.optInt("color"))
+            "text" -> TextElement(
+                id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(), o.optInt("color"),
+                font = o.optString("font", "SANS"), bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),
+                underline = o.optBoolean("underline"), strike = o.optBoolean("strike"), align = o.optString("align", "LEFT"),
+                backgroundArgb = if (o.isNull("background")) null else o.optInt("background"),
+            )
             "shape" -> ShapeElement(
                 id, cx, cy, w, h, rot,
                 shape = ShapeKind.entries.firstOrNull { it.name == o.optString("shape") } ?: ShapeKind.RECTANGLE,

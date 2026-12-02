@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.text.Layout
+import android.graphics.Typeface
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
@@ -105,7 +106,8 @@ object ElementPainter {
         strokeWidth = 1f
     }
 
-    fun draw(canvas: Canvas, e: Element, assets: AssetSource?) {
+    /** [hiddenWords]: character ranges of a text box drawn invisible (being erased). */
+    fun draw(canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList()) {
         val save = canvas.save()
         canvas.translate(e.cx, e.cy)
         canvas.rotate(e.rotation)
@@ -113,7 +115,7 @@ object ElementPainter {
         when (e) {
             is ImageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, 0))
             is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
-            is TextElement -> drawText(canvas, box, e)
+            is TextElement -> drawText(canvas, box, e, hiddenWords)
             is ShapeElement -> drawShape(canvas, box, e)
         }
         canvas.restoreToCount(save)
@@ -128,17 +130,12 @@ object ElementPainter {
         }
     }
 
-    private fun drawText(canvas: Canvas, box: RectF, e: TextElement) {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = e.colorArgb
-            textSize = e.fontSize
-        }
-        val layout = StaticLayout.Builder.obtain(e.text, 0, e.text.length, paint, box.width().toInt().coerceAtLeast(1))
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .build()
+    private fun drawText(canvas: Canvas, box: RectF, e: TextElement, hiddenWords: Collection<IntRange>) {
+        e.backgroundArgb?.let { canvas.drawRect(box, Paint().apply { color = it }) }
+        val layout = TextMeasure.layout(e, box.width(), hiddenWords)
         canvas.save()
         canvas.clipRect(box)
-        canvas.translate(box.left, box.top)
+        canvas.translate(box.left + TextMeasure.PAD, box.top + TextMeasure.PAD)
         layout.draw(canvas)
         canvas.restore()
     }
@@ -223,4 +220,73 @@ object ElementGeometry {
         transform.mapPoints(center)
         return e.placed(center[0] - toX, center[1] - toY, e.width * scale, e.height * scale, e.rotation + angle)
     }
+}
+
+/** Fonts offered for text boxes (Android's built-in families, so nothing is downloaded). */
+enum class TextFont(val label: String, val family: String) {
+    SANS("Sans", "sans-serif"),
+    SERIF("Serif", "serif"),
+    MONO("Mono", "monospace"),
+    CONDENSED("Condensed", "sans-serif-condensed"),
+    HANDWRITING("Handwriting", "casual"),
+    SCRIPT("Script", "cursive");
+
+    companion object {
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: SANS
+    }
+}
+
+/**
+ * Lays out and sizes text boxes. The on-page editor, drawing, PDF export and sizing all use this,
+ * so a box looks the same everywhere. All values in points.
+ */
+object TextMeasure {
+    /** Inner margin between a box's edge (and background) and its text. */
+    const val PAD = 4f
+    /** Width of a text box made with a tap (a drag sets the width). */
+    const val DEFAULT_WIDTH = 240f
+    const val MIN_WIDTH = 24f
+
+    fun typeface(e: TextElement): Typeface {
+        val style = when {
+            e.bold && e.italic -> Typeface.BOLD_ITALIC
+            e.bold -> Typeface.BOLD
+            e.italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        return Typeface.create(Typeface.create(TextFont.of(e.font).family, Typeface.NORMAL), style)
+    }
+
+    fun paint(e: TextElement) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = e.colorArgb
+        textSize = e.fontSize
+        typeface = typeface(e)
+        isUnderlineText = e.underline
+        isStrikeThruText = e.strike
+    }
+
+    /**
+     * The text laid out for a box [boxWidth] wide (inside its margins). Empty text measures as one
+     * line. [hidden] character ranges are laid out but drawn invisible (words being erased).
+     */
+    fun layout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList()): StaticLayout {
+        val text: CharSequence = if (hidden.isEmpty()) e.text.ifEmpty { " " } else android.text.SpannableString(e.text).apply {
+            for (r in hidden) if (r.last < length) setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.TRANSPARENT), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val inner = (boxWidth - 2 * PAD).toInt().coerceAtLeast(1)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(e), inner)
+            .setAlignment(
+                when (e.align) {
+                    "CENTER" -> Layout.Alignment.ALIGN_CENTER
+                    "RIGHT" -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                },
+            )
+            .setJustificationMode(if (e.align == "JUSTIFY") Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE)
+            .setIncludePad(false)
+            .build()
+    }
+
+    /** Height a box [width] wide needs for its text. */
+    fun height(e: TextElement, width: Float = e.width): Float = layout(e, width).height + 2 * PAD
 }

@@ -10,6 +10,27 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import io.github.parthkinkar.openink.canvas.TextFont
+import io.github.parthkinkar.openink.canvas.TextMeasure
+import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.TextElement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -85,6 +106,11 @@ private object ToolMemory {
     var eraserSize = EraserSize.MEDIUM
     var stylusOnly = false
     var selectMode = SelectMode.FREEHAND
+    var shapeKind = ShapeKind.LINE
+    var textStyle = TextStyleChoice()
+    var textColor: Color? = null
+    /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
+    var optionsOpen = true
     private var loaded = false
 
     /** Reads the saved choices once per app start; unknown or missing values keep the defaults. */
@@ -100,12 +126,33 @@ private object ToolMemory {
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
+        shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
+        o.optJSONObject("text")?.let { t ->
+            textStyle = TextStyleChoice(
+                font = TextFont.of(t.optString("font")),
+                size = t.optInt("size", DEFAULT_TEXT_SIZE),
+                bold = t.optBoolean("bold"), italic = t.optBoolean("italic"),
+                underline = t.optBoolean("underline"), strike = t.optBoolean("strike"),
+                align = t.optString("align", "LEFT"),
+                backgroundArgb = if (t.has("background")) t.getInt("background") else null,
+            )
+            if (t.has("color")) textColor = Color(t.getInt("color"))
+        }
+        optionsOpen = o.optBoolean("optionsOpen", optionsOpen)
     }
 
     fun toJson(): String = JSONObject()
         .put("tool", tool.name).put("color", color.toArgb()).put("penSize", penSize.name)
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
+        .put("shapeKind", shapeKind.name).put("optionsOpen", optionsOpen)
+        .put("text", JSONObject()
+            .put("font", textStyle.font.name).put("size", textStyle.size)
+            .put("bold", textStyle.bold).put("italic", textStyle.italic)
+            .put("underline", textStyle.underline).put("strike", textStyle.strike)
+            .put("align", textStyle.align)
+            .apply { textStyle.backgroundArgb?.let { put("background", it) } }
+            .apply { textColor?.let { put("color", it.toArgb()) } })
         .toString()
 }
 
@@ -114,6 +161,8 @@ private fun Tool.toolId() = when (this) {
     Tool.HIGHLIGHTER -> ToolId.HIGHLIGHTER
     Tool.ERASER -> ToolId.ERASER
     Tool.LASSO -> ToolId.LASSO
+    Tool.SHAPE -> ToolId.SHAPE
+    Tool.TEXT -> ToolId.TEXT
 }
 
 @Composable
@@ -147,10 +196,16 @@ fun EditorScreen(
     var eraserSize by remember { mutableStateOf(ToolMemory.eraserSize) }
     var stylusOnly by remember { mutableStateOf(ToolMemory.stylusOnly) }
     var selectMode by remember { mutableStateOf(ToolMemory.selectMode) }
+    var shapeKind by remember { mutableStateOf(ToolMemory.shapeKind) }
+    var textStyle by remember { mutableStateOf(ToolMemory.textStyle) }
+    var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
+    var optionsOpen by remember { mutableStateOf(ToolMemory.optionsOpen) }
+    // The text box being typed into on the page (null = none), and its text.
+    var textEditing by remember { mutableStateOf<TextEditing?>(null) }
+    var textValue by remember { mutableStateOf(TextFieldValue("")) }
     var viewOnly by remember(notebookId) { mutableStateOf(meta?.viewOnly ?: false) }
     // Bumped whenever the selection (or the ink clipboard) changes.
     var selectionTick by remember { mutableIntStateOf(0) }
-    var showRotate by remember { mutableStateOf(false) }
     var showScreenshot by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showTemplateEditor by remember { mutableStateOf(false) }
@@ -188,6 +243,72 @@ fun EditorScreen(
         }
     }
 
+    // ---- Text boxes typed right on the page ----------------------------------------------------
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    /** Ends typing: saves the box (an emptied box is removed), as one undo step. */
+    fun commitText() {
+        val ed = textEditing ?: return
+        textEditing = null
+        surface.editingElementId = null
+        keyboard?.hide()
+        val text = textValue.text.trimEnd()
+        val typed = ed.element.copy(text = text)
+        // Keep the top edge where it is; the height follows the text.
+        val h = TextMeasure.height(typed)
+        val shift = (h - typed.height) / 2
+        val a = Math.toRadians(typed.rotation.toDouble())
+        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        val key = ed.regionKey
+        if (ed.original != null && key != null) {
+            val (ox, oy) = surface.regionOrigin(key) ?: return
+            val updated = if (text.isBlank()) null else doc.copy(cx = doc.cx - ox, cy = doc.cy - oy)
+            if (updated != ed.original) surface.replaceObject(key, ed.original, updated)
+        } else if (text.isNotBlank()) {
+            surface.addObject(doc)
+        }
+    }
+
+    fun startNewText(tapLeft: Float, top: Float, width: Float?) {
+        val w = width ?: TextMeasure.DEFAULT_WIDTH
+        // A tapped box (default width) near the right edge moves left so it starts fully on screen.
+        val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
+        val visibleRight = cx + visibleW / 2 - 8f
+        val left = if (width == null && tapLeft + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else tapLeft
+        val blank = textStyle.applyTo(TextElement(newId(), 0f, 0f, w, 0f, 0f, "", DEFAULT_TEXT_SIZE.toFloat(), textColor.toArgb()))
+        val h = TextMeasure.height(blank)
+        textValue = TextFieldValue("")
+        textEditing = TextEditing(blank.copy(cx = left + w / 2, cy = top + h / 2, height = h), null, null)
+    }
+
+    fun editExistingText(key: String, e: TextElement) {
+        val (ox, oy) = surface.regionOrigin(key) ?: return
+        textValue = TextFieldValue(e.text, TextRange(e.text.length))
+        textStyle = TextStyleChoice.of(e)
+        textColor = Color(e.colorArgb)
+        textEditing = TextEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
+        surface.editingElementId = e.id
+    }
+
+    // The canvas reports taps and drags of the text tool.
+    SideEffect {
+        surface.onTextBox = { left, top, width, existing, key ->
+            val current = textEditing
+            if (current == null || existing?.id != current.element.id) { // tapping the box being typed in: keep typing
+                val wasTyping = current != null
+                commitText()
+                when {
+                    existing != null && key != null -> editExistingText(key, existing)
+                    width != null -> startNewText(left, top, width)
+                    !wasTyping -> startNewText(left, top, null) // a tap away from a box only finishes typing
+                }
+            }
+        }
+    }
+    val commitTextNow by rememberUpdatedState(::commitText)
+    // Finish typing when switching tools, going view-only, or leaving.
+    LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) commitText() }
+
     LaunchedEffect(notebookId) {
         app.settings.noteOpened(notebookId)
         session.load()
@@ -198,16 +319,19 @@ fun EditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) session.flush()
+            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            commitTextNow()
             session.flush()
         }
     }
 
     BackHandler(onBack = onClose)
+    // Registered after the one above, so while typing, Back finishes the text box instead of leaving.
+    BackHandler(enabled = textEditing != null) { commitText() }
     // Close the PDF files and free their bitmaps when the notebook closes.
     DisposableEffect(surface) {
         onDispose { (surface as? PagedCanvasView)?.pdfPages?.close() }
@@ -228,7 +352,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, penSize, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly) {
+    LaunchedEffect(surface, tool, color, penSize, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen) {
         ToolMemory.tool = tool
         ToolMemory.color = color
         ToolMemory.penSize = penSize
@@ -236,6 +360,10 @@ fun EditorScreen(
         ToolMemory.eraserSize = eraserSize
         ToolMemory.stylusOnly = stylusOnly
         ToolMemory.selectMode = selectMode
+        ToolMemory.shapeKind = shapeKind
+        ToolMemory.textStyle = textStyle
+        ToolMemory.textColor = textColor
+        ToolMemory.optionsOpen = optionsOpen
         app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
@@ -243,6 +371,9 @@ fun EditorScreen(
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
         surface.viewOnly = viewOnly
+        surface.shapeKind = shapeKind
+        surface.shapeColorArgb = color.toArgb()
+        surface.shapeWidthPt = penSize.penPt * 1.5f
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
         surface.brush = Brushes.create(tool, color.toArgb(), penSize)
@@ -250,7 +381,10 @@ fun EditorScreen(
 
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
     val palette = viewportTick.let { inkPaletteFor(surface.currentPaperArgb()) }
-    LaunchedEffect(palette) { color = color.inPalette(palette) }
+    LaunchedEffect(palette) {
+        color = color.inPalette(palette)
+        textColor = textColor.inPalette(palette)
+    }
 
     // Where the floating bars are, so pages are laid out next to them, not under them.
     val position = settings.toolbarPosition
@@ -306,10 +440,16 @@ fun EditorScreen(
         eraserMode = eraserMode, onEraserMode = { eraserMode = it },
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
         selectMode = selectMode, onSelectMode = { selectMode = it },
+        shapeKind = shapeKind, onShapeKind = { shapeKind = it },
+        textStyle = textStyle,
+        onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
+        textColor = textColor,
+        onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
+        optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
         canPaste = selectionTick.let { !InkClipboard.isEmpty() },
         onPaste = surface::paste,
         canUndo = canUndo, canRedo = canRedo,
-        onUndo = surface::undo, onRedo = surface::redo,
+        onUndo = { commitText(); surface.undo() }, onRedo = { commitText(); surface.redo() },
         onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
     )
     val layoutMenu: @Composable () -> Unit = {
@@ -336,7 +476,7 @@ fun EditorScreen(
             onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
             onSettings = onOpenSettings,
             notebookId = notebookId,
-            onOpenNotebook = { if (it != notebookId) onOpenNotebook(it) },
+            onOpenNotebook = { if (it != notebookId) { commitText(); onOpenNotebook(it) } },
         )
     }
 
@@ -354,23 +494,43 @@ fun EditorScreen(
         }
         if (!viewOnly) {
             when (position) {
+                // The tool-settings bar opens next to the toolbar, on the side facing the page.
                 ToolbarPosition.TOP -> TopBars(
                     modifier = Modifier.fillMaxWidth().then(edge),
                     side = sideCluster,
-                    toolbar = { Toolbar(toolbarState, visibleTools, vertical = false) },
+                    toolbar = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Toolbar(toolbarState, visibleTools, false, Icons.Outlined.KeyboardArrowDown, Icons.Outlined.KeyboardArrowUp)
+                            if (optionsOpen) { Spacer(Modifier.height(6.dp)); ToolOptionsBar(toolbarState, vertical = false) }
+                        }
+                    },
                     right = rightCluster,
                 )
-                ToolbarPosition.BOTTOM -> Box(Modifier.align(Alignment.BottomCenter).then(edge)) {
-                    Toolbar(toolbarState, visibleTools, vertical = false)
+                ToolbarPosition.BOTTOM -> Column(
+                    Modifier.align(Alignment.BottomCenter).then(edge),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = false); Spacer(Modifier.height(6.dp)) }
+                    Toolbar(toolbarState, visibleTools, false, Icons.Outlined.KeyboardArrowUp, Icons.Outlined.KeyboardArrowDown)
                 }
                 ToolbarPosition.LEFT -> Box(
                     Modifier.fillMaxSize().padding(start = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterStart,
-                ) { Toolbar(toolbarState, visibleTools, vertical = true) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Toolbar(toolbarState, visibleTools, true, Icons.AutoMirrored.Outlined.KeyboardArrowRight, Icons.AutoMirrored.Outlined.KeyboardArrowLeft)
+                        if (optionsOpen) { Spacer(Modifier.width(6.dp)); ToolOptionsBar(toolbarState, vertical = true) }
+                    }
+                }
                 ToolbarPosition.RIGHT -> Box(
                     Modifier.fillMaxSize().padding(end = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterEnd,
-                ) { Toolbar(toolbarState, visibleTools, vertical = true) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = true); Spacer(Modifier.width(6.dp)) }
+                        Toolbar(toolbarState, visibleTools, true, Icons.AutoMirrored.Outlined.KeyboardArrowLeft, Icons.AutoMirrored.Outlined.KeyboardArrowRight)
+                    }
+                }
             }
         }
 
@@ -381,13 +541,9 @@ fun EditorScreen(
                 SelectionActionBar(
                     surface = surface,
                     colors = palette,
-                    onRotate = { showRotate = true },
                     onScreenshot = { showScreenshot = true },
                 )
             }
-        }
-        if (showRotate) {
-            RotateDialog(onRotate = surface::rotateSelection, onDismiss = { showRotate = false })
         }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
@@ -429,6 +585,19 @@ fun EditorScreen(
                         onMenuOpenChange = { chipMenuOpen = it },
                     )
                 }
+            }
+        }
+
+        // The text box being typed into, right on the page (above the canvas, below the bars).
+        textEditing?.let { ed ->
+            TextEditOverlay(surface, ed, textValue, { textValue = it }, viewportTick)
+            // Keep it above the on-screen keyboard.
+            val imeBottom = WindowInsets.ime.getBottom(density)
+            LaunchedEffect(imeBottom, ed.element.id) {
+                if (imeBottom <= 0) return@LaunchedEffect
+                val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
+                val visibleBottom = surface.height - imeBottom
+                if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
             }
         }
 

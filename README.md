@@ -11,10 +11,15 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
 
 - **Ink that keeps up with the pen**: front-buffered, low-latency drawing with motion prediction
   (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
-- **Pen, highlighter, eraser** (partial or whole stroke, three sizes), pen colours that adapt to
-  dark paper, and a colour wheel for any colour
-- **Lasso** (freehand or rectangle): move, resize, rotate (also by a typed angle), recolour,
-  change thickness or line style (dashed, dotted), copy, cut, paste, delete, screenshot
+- **Pen, highlighter, eraser** (partial or whole stroke, three sizes; also erases shapes and
+  text word by word), pen colours that adapt to dark paper, and a colour wheel for any colour.
+  Each tool's settings sit in a fold-away bar, so the toolbar stays short
+- **Shapes**: lines, arrows, rectangles and ellipses
+- **Text boxes typed right on the page**: draw a box and type (or write into it with the
+  stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
+  background
+- **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), duplicate,
+  recolour, change thickness or line style (dashed, dotted), copy, cut, paste, delete, screenshot
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -35,7 +40,7 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
 
 ## Planned
 
-- Handwriting to text, speech to text, shapes, text boxes
+- Better picture tools, a page organizer, handwriting to text, speech to text
 - Optional AI summaries, on-device or with your own API key
 
 See the [issues](../../issues) for what's being worked on.
