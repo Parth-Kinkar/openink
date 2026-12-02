@@ -23,6 +23,7 @@ import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
@@ -333,8 +334,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val contentW = bounds.width() * scale
         val contentH = bounds.height() * scale
         val availableW = width - padLeft - padRight
+        val freeW = width - chrome.left - chrome.right
         offsetX = if (contentW <= availableW) {
             padLeft + (availableW - contentW) / 2 - bounds.left * scale
+        } else if (contentW <= freeW + 1f) {
+            // Content as wide as the screen (e.g. after "Zoom to fit content"): fixed sideways,
+            // so it only moves up and down.
+            chrome.left + (freeW - contentW) / 2 - bounds.left * scale
         } else {
             offsetX.coerceIn(width - padRight - bounds.right * scale, padLeft - bounds.left * scale)
         }
@@ -412,6 +418,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         override fun onDraw(canvas: Canvas) {
             drawContent(canvas)
             drawSelection(canvas)
+            drawCrop(canvas)
             drawShapePreview(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
@@ -476,6 +483,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (crop != null) { handleCropTouch(event); return true }
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -948,7 +956,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Selection bounds on screen, or null when nothing is selected or it's being dragged. */
     fun selectionScreenRect(): RectF? {
-        if (selection.isEmpty() || mode.isSelecting) return null
+        if (selection.isEmpty() || mode.isSelecting || crop != null) return null
         return RectF(selectionBounds).also { docToScreen.mapRect(it) }
     }
 
@@ -969,6 +977,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun clearSelection() {
         if (selection.isEmpty() && hidden.isEmpty() && hiddenElements.isEmpty()) return
         if (sliderRotating) endRotatePreview(commit = true) // tapping away keeps the slider's rotation
+        if (crop != null) endCrop(commit = true)
+        endImagePreview(commit = true)
         selection = emptyList()
         hidden.clear()
         hiddenElements.clear()
@@ -1281,7 +1291,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (e) {
                 is TextElement -> e.copy(colorArgb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
-                else -> e // pictures and PDF pages have no single colour
+                // A picture's colour is its border's; picking one adds a thin border if it had none.
+                is ImageElement -> e.copy(borderArgb = colorArgb, borderWidth = if (e.borderWidth > 0f) e.borderWidth else IMAGE_BORDER_WIDTHS[1])
+                else -> e
             }
         },
     )
@@ -1291,9 +1303,254 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val (pen, highlighter) = Brushes.selectionWidths[index]
         restyle(
             stroke = { it.copy(size = if (Brushes.isHighlighter(it.family)) highlighter else pen) },
-            element = { e -> if (e is ShapeElement) e.copy(strokeWidth = pen * 1.2f) else e },
+            element = { e ->
+                when (e) {
+                    is ShapeElement -> e.copy(strokeWidth = pen * 1.2f)
+                    is ImageElement -> e.copy(borderWidth = IMAGE_BORDER_WIDTHS[index])
+                    else -> e
+                }
+            },
         )
     }
+
+    /** Removes the border of selected pictures. */
+    fun removeImageBorders() = restyle(stroke = { it }, element = { e -> if (e is ImageElement && e.borderWidth > 0f) e.copy(borderWidth = 0f) else e })
+
+    // ---- Pictures in the selection: live previews and cropping ----------------------------------
+
+    fun selectionHasImages() = selection.any { it.element is ImageElement }
+    fun selectionCount() = selection.size
+    fun selectionOnlyImages() = selection.isNotEmpty() && selection.all { it.element is ImageElement }
+    /** The first selected picture (for the sliders' starting values). */
+    fun selectedImage(): ImageElement? = selection.firstNotNullOfOrNull { it.element as? ImageElement }
+
+    /** Selected pictures before a slider started: element id → (region key, element). */
+    private var imagePreviewOriginals: Map<String, Pair<String, ImageElement>>? = null
+
+    /** Starts a live change of the selected pictures (corner radius, opacity sliders). */
+    fun beginImagePreview() {
+        if (imagePreviewOriginals != null) return
+        imagePreviewOriginals = selection.mapNotNull { item -> (item.element as? ImageElement)?.let { it.id to (item.key to it) } }.toMap()
+    }
+
+    /** Shows every selected picture changed by [change] (applied to its look before the slider started). */
+    fun previewImages(change: (ImageElement) -> ImageElement) {
+        val originals = imagePreviewOriginals ?: return
+        selection = selection.map { item ->
+            val e = item.element as? ImageElement ?: return@map item
+            val (_, original) = originals[e.id] ?: return@map item
+            val region = region(item.key, create = false) ?: return@map item
+            val updated = change(original).placed(e.cx, e.cy, e.width, e.height, e.rotation)
+            val i = region.elements.indexOfFirst { it.id == e.id }
+            if (i >= 0) region.elements[i] = updated
+            Selected(item.key, element = updated)
+        }
+        redraw()
+    }
+
+    /** Ends the live change: one undo step ([commit]) or back to how they were. */
+    fun endImagePreview(commit: Boolean) {
+        val originals = imagePreviewOriginals ?: return
+        imagePreviewOriginals = null
+        val changes = ChangeSet()
+        selection = selection.map { item ->
+            val e = item.element as? ImageElement ?: return@map item
+            val (key, original) = originals[e.id] ?: return@map item
+            if (e == original) return@map item
+            val region = region(key, create = false) ?: return@map item
+            if (commit) {
+                changes.removeElement(key, original)
+                changes.addElement(key, e)
+                item
+            } else {
+                val i = region.elements.indexOfFirst { it.id == e.id }
+                if (i >= 0) region.elements[i] = original
+                Selected(key, element = original)
+            }
+        }
+        if (commit) changes.commit() else redraw()
+    }
+
+    /** Cropping one picture: the full picture shows dimmed, with a frame the user drags. */
+    private class CropSession(
+        val key: String, val original: ImageElement,
+        /** The whole, uncropped picture: size and centre (region coordinates). */
+        val fullW: Float, val fullH: Float, val fullCx: Float, val fullCy: Float,
+        var l: Float, var t: Float, var r: Float, var b: Float,
+    )
+    private var crop: CropSession? = null
+    private var cropHandle = 0 // 0 none, 1 TL, 2 TR, 3 BR, 4 BL, 5 L, 6 T, 7 R, 8 B, 9 move
+    private var cropLastX = 0f
+    private var cropLastY = 0f
+
+    /** Called when cropping starts or ends (the editor shows Crop's buttons meanwhile). */
+    var onCropChanged: (Boolean) -> Unit = {}
+    val isCropping get() = crop != null
+
+    /** Starts cropping the selected picture (exactly one picture selected). */
+    fun beginCrop(): Boolean {
+        if (crop != null) return true
+        val item = selection.singleOrNull() ?: return false
+        val e = item.element as? ImageElement ?: return false
+        endImagePreview(commit = true)
+        val fullW = e.width / (e.cropRight - e.cropLeft)
+        val fullH = e.height / (e.cropBottom - e.cropTop)
+        // Where the whole picture's centre is: the crop's centre, shifted back (in the picture's rotated frame).
+        val dx = ((e.cropLeft + e.cropRight) / 2 - 0.5f) * fullW
+        val dy = ((e.cropTop + e.cropBottom) / 2 - 0.5f) * fullH
+        val a = Math.toRadians(e.rotation.toDouble())
+        val fullCx = e.cx - (dx * cos(a) - dy * sin(a)).toFloat()
+        val fullCy = e.cy - (dx * sin(a) + dy * cos(a)).toFloat()
+        crop = CropSession(item.key, e, fullW, fullH, fullCx, fullCy, e.cropLeft, e.cropTop, e.cropRight, e.cropBottom)
+        hiddenElements += e.id
+        redraw()
+        onSelectionChanged()
+        onCropChanged(true)
+        return true
+    }
+
+    /** Crop frame back to the whole picture. */
+    fun resetCrop() {
+        crop?.apply { l = 0f; t = 0f; r = 1f; b = 1f }
+        redraw()
+    }
+
+    /** Ends cropping: applies the frame (one undo step) or leaves the picture as it was. */
+    fun endCrop(commit: Boolean) {
+        val c = crop ?: return
+        crop = null
+        hiddenElements -= c.original.id
+        val e = c.original
+        if (commit && (c.l != e.cropLeft || c.t != e.cropTop || c.r != e.cropRight || c.b != e.cropBottom)) {
+            val dx = ((c.l + c.r) / 2 - 0.5f) * c.fullW
+            val dy = ((c.t + c.b) / 2 - 0.5f) * c.fullH
+            val a = Math.toRadians(e.rotation.toDouble())
+            val cropped = e.copy(
+                cx = c.fullCx + (dx * cos(a) - dy * sin(a)).toFloat(),
+                cy = c.fullCy + (dx * sin(a) + dy * cos(a)).toFloat(),
+                width = (c.r - c.l) * c.fullW, height = (c.b - c.t) * c.fullH,
+                cropLeft = c.l, cropTop = c.t, cropRight = c.r, cropBottom = c.b,
+            )
+            val region = region(c.key, create = false)
+            val i = region?.elements?.indexOfFirst { it.id == e.id } ?: -1
+            if (region != null && i >= 0) {
+                region.elements[i] = cropped
+                ChangeSet().apply { removeElement(c.key, e); addElement(c.key, cropped) }.commit()
+                setSelection(listOf(Selected(c.key, element = cropped)))
+            }
+        } else {
+            redraw()
+        }
+        onSelectionChanged()
+        onCropChanged(false)
+    }
+
+    /** Screen point → position in the whole picture, in its own frame (points from its centre). */
+    private fun cropLocal(c: CropSession, sx: Float, sy: Float): Pair<Float, Float> {
+        val origin = regionOrigin(c.key) ?: (0f to 0f)
+        val px = toDocX(sx) - origin.first - c.fullCx
+        val py = toDocY(sy) - origin.second - c.fullCy
+        val a = Math.toRadians(-c.original.rotation.toDouble())
+        return (px * cos(a) - py * sin(a)).toFloat() to (px * sin(a) + py * cos(a)).toFloat()
+    }
+
+    private fun handleCropTouch(event: MotionEvent) {
+        val c = crop ?: return
+        val (lx, ly) = cropLocal(c, event.x, event.y)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val tol = 24 * density / scale
+                val x0 = (c.l - 0.5f) * c.fullW; val x1 = (c.r - 0.5f) * c.fullW
+                val y0 = (c.t - 0.5f) * c.fullH; val y1 = (c.b - 0.5f) * c.fullH
+                fun near(x: Float, y: Float) = hypot(lx - x, ly - y) <= tol
+                val inX = lx in x0..x1
+                val inY = ly in y0..y1
+                cropHandle = when {
+                    near(x0, y0) -> 1; near(x1, y0) -> 2; near(x1, y1) -> 3; near(x0, y1) -> 4
+                    abs(lx - x0) <= tol && inY -> 5; abs(ly - y0) <= tol && inX -> 6
+                    abs(lx - x1) <= tol && inY -> 7; abs(ly - y1) <= tol && inX -> 8
+                    inX && inY -> 9
+                    else -> 0
+                }
+                cropLastX = lx; cropLastY = ly
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (cropHandle == 0) return
+                val nx = lx / c.fullW + 0.5f
+                val ny = ly / c.fullH + 0.5f
+                val min = MIN_CROP
+                when (cropHandle) {
+                    1 -> { c.l = nx.coerceIn(0f, c.r - min); c.t = ny.coerceIn(0f, c.b - min) }
+                    2 -> { c.r = nx.coerceIn(c.l + min, 1f); c.t = ny.coerceIn(0f, c.b - min) }
+                    3 -> { c.r = nx.coerceIn(c.l + min, 1f); c.b = ny.coerceIn(c.t + min, 1f) }
+                    4 -> { c.l = nx.coerceIn(0f, c.r - min); c.b = ny.coerceIn(c.t + min, 1f) }
+                    5 -> c.l = nx.coerceIn(0f, c.r - min)
+                    6 -> c.t = ny.coerceIn(0f, c.b - min)
+                    7 -> c.r = nx.coerceIn(c.l + min, 1f)
+                    8 -> c.b = ny.coerceIn(c.t + min, 1f)
+                    9 -> {
+                        val dx = ((lx - cropLastX) / c.fullW).coerceIn(-c.l, 1f - c.r)
+                        val dy = ((ly - cropLastY) / c.fullH).coerceIn(-c.t, 1f - c.b)
+                        c.l += dx; c.r += dx; c.t += dy; c.b += dy
+                    }
+                }
+                cropLastX = lx; cropLastY = ly
+                redraw()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cropHandle = 0
+        }
+    }
+
+    private val cropDim = Paint().apply { color = 0x66000000 }
+    // Blue frame with a white halo: visible on light and dark pictures and paper.
+    private val cropFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xFF4C6EF5.toInt()
+    }
+    private val cropFrameShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xE6FFFFFF.toInt()
+    }
+
+    /** The whole picture dimmed, the kept part bright, and the crop frame with handles. */
+    private fun drawCrop(canvas: Canvas) {
+        val c = crop ?: return
+        val origin = regionOrigin(c.key) ?: return
+        val m = Matrix().apply {
+            setRotate(c.original.rotation)
+            postTranslate(origin.first + c.fullCx, origin.second + c.fullCy)
+            postConcat(docToScreen)
+        }
+        val full = c.original.copy(cx = 0f, cy = 0f, width = c.fullW, height = c.fullH, rotation = 0f,
+            cropLeft = 0f, cropTop = 0f, cropRight = 1f, cropBottom = 1f, borderWidth = 0f, cornerRadius = 0f)
+        val keep = RectF((c.l - 0.5f) * c.fullW, (c.t - 0.5f) * c.fullH, (c.r - 0.5f) * c.fullW, (c.b - 0.5f) * c.fullH)
+        val save = canvas.save()
+        canvas.concat(m)
+        ElementPainter.draw(canvas, full, assets)
+        // Dim everything outside the kept part.
+        canvas.save()
+        canvas.clipOutRect(keep)
+        canvas.drawRect(-c.fullW / 2, -c.fullH / 2, c.fullW / 2, c.fullH / 2, cropDim)
+        canvas.restore()
+        val px = 1f / scale
+        cropFrameShadow.strokeWidth = 4 * density * px
+        cropFrame.strokeWidth = 2 * density * px
+        canvas.drawRect(keep, cropFrameShadow)
+        canvas.drawRect(keep, cropFrame)
+        // L-shaped corner handles.
+        val len = 18 * density * px
+        cropFrame.strokeWidth = 5 * density * px
+        for ((x, y, sx, sy) in listOf(
+            floatArrayOf(keep.left, keep.top, 1f, 1f), floatArrayOf(keep.right, keep.top, -1f, 1f),
+            floatArrayOf(keep.right, keep.bottom, -1f, -1f), floatArrayOf(keep.left, keep.bottom, 1f, -1f),
+        )) {
+            canvas.drawLine(x, y, x + sx * len, y, cropFrame)
+            canvas.drawLine(x, y, x, y + sy * len, cropFrame)
+        }
+        canvas.restoreToCount(save)
+    }
+
 
     /** Applies to pen strokes and shapes; highlighter strokes and pictures keep their look. */
     fun setSelectionLineStyle(style: LineStyle) = restyle(
@@ -1564,7 +1821,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.drawPath(lassoPath, lassoFill)
             canvas.drawPath(lassoPath, lassoStroke)
         }
-        if (selection.isEmpty()) return
+        if (selection.isEmpty() || crop != null) return
 
         // Selected items being dragged, drawn with the live transform (objects first, ink on top).
         if (hidden.isNotEmpty() || hiddenElements.isNotEmpty()) {
@@ -1932,6 +2189,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val PAGE_SIDE_MARGIN_DP = 20f
         /** A shape drag shorter than this (points) is ignored, so a stray tap draws nothing. */
         const val MIN_SHAPE_PT = 4f
+        /** Picture border widths for the selection bar's five thickness choices, points. */
+        val IMAGE_BORDER_WIDTHS = floatArrayOf(1f, 2f, 4f, 6f, 10f)
+        /** Smallest crop, as a fraction of the picture. */
+        const val MIN_CROP = 0.05f
         /** How far a duplicate lands from the original (down and right), points. */
         const val DUPLICATE_OFFSET_PT = 20f
         /** Pulling past the end moves the pull meter at half the finger's speed. */

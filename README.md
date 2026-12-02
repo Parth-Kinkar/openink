@@ -32,7 +32,8 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
   an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere.
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
-- **Pictures**: insert from the gallery, then move, resize and rotate them with the lasso
+- **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a
+  border, rounded corners or transparency
 - **Page overview** with thumbnails of every page, and a **notebook switcher** (recent notebooks
   and the rest of the folder) without going back to the library
 - Nested folders, autosave, undo/redo, full-screen mode, app dark mode, view-only mode, and a
@@ -40,7 +41,7 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
 
 ## Planned
 
-- Better picture tools, a page organizer, handwriting to text, speech to text
+- A page organizer, handwriting to text, speech to text
 - Optional AI summaries, on-device or with your own API key
 
 See the [issues](../../issues) for what's being worked on.

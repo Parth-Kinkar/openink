@@ -37,6 +37,9 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Opacity
+import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.ControlPointDuplicate
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.LocalContentColor
@@ -140,32 +143,65 @@ fun SelectionActionBar(
     onScreenshot: () -> Unit,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
-    // Rotation slider (shown just above the bar); the selection turns live while sliding.
-    var rotating by remember { mutableStateOf(false) }
-    var angle by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(surface) { onDispose { surface.endRotatePreview(commit = true) } }
+    // One slider at a time, just above the bar; the selection changes live while sliding and
+    // the whole slide is one undo step.
+    var slider by remember { mutableStateOf<BarSlider?>(null) }
+    var value by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(surface) {
+        onDispose {
+            surface.endRotatePreview(commit = true)
+            surface.endImagePreview(commit = true)
+        }
+    }
     fun closeSlider() {
-        if (!rotating) return
-        rotating = false
-        surface.endRotatePreview(commit = true)
+        when (slider ?: return) {
+            BarSlider.ROTATE -> surface.endRotatePreview(commit = true)
+            BarSlider.CORNERS, BarSlider.OPACITY -> surface.endImagePreview(commit = true)
+        }
+        slider = null
+    }
+    fun apply(kind: BarSlider, v: Float) = when (kind) {
+        BarSlider.ROTATE -> surface.setRotatePreview(v)
+        BarSlider.CORNERS -> surface.previewImages { it.copy(cornerRadius = v / 100f) }
+        BarSlider.OPACITY -> surface.previewImages { it.copy(opacity = v / 100f) }
+    }
+    fun toggleSlider(kind: BarSlider) {
+        val wasOpen = slider == kind
+        closeSlider()
+        if (wasOpen) return
+        val image = surface.selectedImage()
+        value = when (kind) {
+            BarSlider.ROTATE -> 0f.also { surface.beginRotatePreview() }
+            BarSlider.CORNERS -> ((image?.cornerRadius ?: 0f) * 100f).also { surface.beginImagePreview() }
+            BarSlider.OPACITY -> ((image?.opacity ?: 1f) * 100f).also { surface.beginImagePreview() }
+        }
+        slider = kind
     }
     Box {
-    if (rotating) {
+    slider?.let { kind ->
         Popup(popupPositionProvider = AboveAnchor, onDismissRequest = ::closeSlider) {
             Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${angle.roundToInt()}°", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(44.dp))
-                    Slider(
-                        value = angle,
-                        onValueChange = {
-                            angle = it.roundToInt().toFloat()
-                            surface.setRotatePreview(angle)
+                    Text(
+                        when (kind) {
+                            BarSlider.ROTATE -> "${value.roundToInt()}°"
+                            BarSlider.CORNERS -> "Corners ${value.roundToInt()}%"
+                            BarSlider.OPACITY -> "Opacity ${value.roundToInt()}%"
                         },
-                        valueRange = 0f..360f,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.width(if (kind == BarSlider.ROTATE) 44.dp else 118.dp),
+                    )
+                    Slider(
+                        value = value,
+                        onValueChange = {
+                            value = it.roundToInt().toFloat()
+                            apply(kind, value)
+                        },
+                        valueRange = kind.range,
                         modifier = Modifier.width(300.dp),
                     )
-                    BarButton(onClick = { angle = 0f; surface.setRotatePreview(0f) }) {
-                        Icon(Icons.Outlined.RestartAlt, contentDescription = "Back to 0°")
+                    BarButton(onClick = { value = kind.reset; apply(kind, value) }) {
+                        Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset")
                     }
                     BarButton(onClick = ::closeSlider) { Icon(Icons.Outlined.Check, contentDescription = "Done") }
                 }
@@ -205,8 +241,12 @@ fun SelectionActionBar(
                 )
             }
 
-            // Width
-            MenuButton(icon = { Icon(Icons.Outlined.LineWeight, null) }, label = "Thickness") { close ->
+            // Width (for pictures: their border)
+            val images = surface.selectionHasImages()
+            MenuButton(icon = { Icon(Icons.Outlined.LineWeight, null) }, label = if (surface.selectionOnlyImages()) "Border" else "Thickness") { close ->
+                if (images) {
+                    DropdownMenuItem(text = { Text("No border") }, onClick = { surface.removeImageBorders(); close() })
+                }
                 Brushes.selectionWidths.forEachIndexed { i, _ ->
                     DropdownMenuItem(
                         text = {
@@ -221,12 +261,11 @@ fun SelectionActionBar(
                 }
             }
 
-            // Line style (pen strokes only)
+            // Line style (only when pen strokes or shapes are selected)
             val current = surface.selectionLineStyle()
-            MenuButton(
+            if (surface.selectionHasPenStrokes()) MenuButton(
                 icon = { LineStyleSample(LineStyle.DASHED, MaterialTheme.colorScheme.onSurface, width = 26.dp) },
                 label = "Line style",
-                enabled = surface.selectionHasPenStrokes(),
             ) { close ->
                 LineStyle.entries.forEach { style ->
                     DropdownMenuItem(
@@ -242,16 +281,15 @@ fun SelectionActionBar(
                 }
             }
 
-            BarButton(
-                onClick = {
-                    if (rotating) closeSlider() else {
-                        angle = 0f
-                        surface.beginRotatePreview()
-                        rotating = true
-                    }
-                },
-                modifier = if (rotating) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,
-            ) { Icon(Icons.Outlined.RotateRight, contentDescription = "Rotate", tint = if (rotating) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+            // Pictures: rounded corners, opacity, crop (crop: one picture at a time)
+            if (images) {
+                SliderButton(Icons.Outlined.RoundedCorner, "Corner radius", slider == BarSlider.CORNERS) { toggleSlider(BarSlider.CORNERS) }
+                SliderButton(Icons.Outlined.Opacity, "Opacity", slider == BarSlider.OPACITY) { toggleSlider(BarSlider.OPACITY) }
+                if (surface.selectedImage() != null && surface.selectionOnlyImages() && surface.selectionCount() == 1) {
+                    BarButton(onClick = { closeSlider(); surface.beginCrop() }) { Icon(Icons.Outlined.Crop, contentDescription = "Crop") }
+                }
+            }
+            SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
             BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {
                 Icon(Icons.Outlined.ControlPointDuplicate, contentDescription = "Duplicate")
             }
@@ -481,4 +519,19 @@ private object AboveAnchor : PopupPositionProvider {
         val y = (anchorBounds.top - popupContentSize.height - 8).coerceAtLeast(0)
         return IntOffset(x, y)
     }
+}
+
+/** The sliders the selection bar can show above itself. */
+private enum class BarSlider(val range: ClosedFloatingPointRange<Float>, val reset: Float) {
+    ROTATE(0f..360f, 0f),
+    CORNERS(0f..100f, 0f),
+    OPACITY(10f..100f, 100f),
+}
+
+@Composable
+private fun SliderButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, open: Boolean, onClick: () -> Unit) {
+    BarButton(
+        onClick = onClick,
+        modifier = if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,
+    ) { Icon(icon, contentDescription = label, tint = if (open) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
 }

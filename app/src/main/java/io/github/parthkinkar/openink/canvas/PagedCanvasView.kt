@@ -359,7 +359,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             pageBorder.color = if (value) 0x40FFFFFF else 0x1F000000
             redraw()
         }
-    private val deskColor get() = if (darkDesk) 0xFF3B3E45.toInt() else 0xFFE7EAEE.toInt()
+    /** Colour around the pages (the editor passes the library's background colour). */
+    var deskArgb: Int? = null
+        set(value) { field = value; redraw() }
+    private val deskColor get() = deskArgb ?: if (darkDesk) 0xFF3B3E45.toInt() else 0xFFE7EAEE.toInt()
     private val pageBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0x1F000000

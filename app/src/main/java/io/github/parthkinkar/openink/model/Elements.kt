@@ -23,16 +23,32 @@ sealed class Element {
     abstract fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): Element
 }
 
-/** A picture. [asset] is a file name in the notebook's `assets/` folder. */
+/**
+ * A picture. [asset] is a file name in the notebook's `assets/` folder.
+ *
+ * Look: a border [borderWidth] points wide (0 = none) in [borderArgb]; corners rounded by
+ * [cornerRadius] (0 = square … 1 = half the shorter side); [opacity] 0–1. The box shows the part
+ * [cropLeft]..[cropRight] × [cropTop]..[cropBottom] of the original picture (fractions, 0–1).
+ */
 data class ImageElement(
     override val id: String,
     override val cx: Float, override val cy: Float,
     override val width: Float, override val height: Float,
     override val rotation: Float,
     val asset: String,
+    val borderWidth: Float = 0f,
+    val borderArgb: Int = 0xFF1B1B1F.toInt(),
+    val cornerRadius: Float = 0f,
+    val opacity: Float = 1f,
+    val cropLeft: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropRight: Float = 1f,
+    val cropBottom: Float = 1f,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
-        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, borderWidth = borderWidth * (if (this.width > 0f) width / this.width else 1f))
+
+    val isCropped get() = cropLeft > 0f || cropTop > 0f || cropRight < 1f || cropBottom < 1f
 }
 
 /**

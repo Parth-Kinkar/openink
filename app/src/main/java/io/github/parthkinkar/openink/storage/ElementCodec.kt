@@ -32,6 +32,9 @@ object ElementCodec {
             .put("rot", e.rotation.toDouble())
         when (e) {
             is ImageElement -> o.put("type", "image").put("asset", e.asset)
+                .put("borderWidth", e.borderWidth.toDouble()).put("borderColor", e.borderArgb)
+                .put("cornerRadius", e.cornerRadius.toDouble()).put("opacity", e.opacity.toDouble())
+                .put("crop", JSONArray(listOf(e.cropLeft.toDouble(), e.cropTop.toDouble(), e.cropRight.toDouble(), e.cropBottom.toDouble())))
             is TextElement -> o.put("type", "text").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.colorArgb)
                 .put("font", e.font).put("bold", e.bold).put("italic", e.italic)
@@ -53,7 +56,18 @@ object ElementCodec {
         val h = o.getDouble("h").toFloat()
         val rot = o.optDouble("rot", 0.0).toFloat()
         return when (o.optString("type")) {
-            "image" -> ImageElement(id, cx, cy, w, h, rot, o.getString("asset"))
+            "image" -> {
+                val crop = o.optJSONArray("crop")
+                fun c(i: Int, default: Double) = crop?.optDouble(i, default)?.toFloat() ?: default.toFloat()
+                ImageElement(
+                    id, cx, cy, w, h, rot, o.getString("asset"),
+                    borderWidth = o.optDouble("borderWidth", 0.0).toFloat(),
+                    borderArgb = o.optInt("borderColor", 0xFF1B1B1F.toInt()),
+                    cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
+                    opacity = o.optDouble("opacity", 1.0).toFloat(),
+                    cropLeft = c(0, 0.0), cropTop = c(1, 0.0), cropRight = c(2, 1.0), cropBottom = c(3, 1.0),
+                )
+            }
             "text" -> TextElement(
                 id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(), o.optInt("color"),
                 font = o.optString("font", "SANS"), bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),

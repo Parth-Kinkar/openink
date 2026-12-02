@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -210,6 +212,8 @@ fun EditorScreen(
     var showExport by remember { mutableStateOf(false) }
     var showTemplateEditor by remember { mutableStateOf(false) }
     var showPageManager by remember { mutableStateOf(false) }
+    // Cropping a picture: the canvas shows the crop frame, the editor its buttons.
+    var cropping by remember { mutableStateOf(false) }
     var zoomLocked by remember(notebookId) { mutableStateOf(false) }
     // The page/zoom chip appears when the user scrolls or zooms, and hides 5 s later.
     var scrollTick by remember { mutableIntStateOf(0) }
@@ -233,6 +237,7 @@ fun EditorScreen(
             onViewportChanged = { viewportTick++ }
             onSelectionChanged = { selectionTick++ }
             onUserScroll = { scrollTick++ }
+            onCropChanged = { cropping = it }
             // Pictures decode in the background; redraw when each one is ready.
             assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
             if (this is PagedCanvasView) {
@@ -332,6 +337,7 @@ fun EditorScreen(
     BackHandler(onBack = onClose)
     // Registered after the one above, so while typing, Back finishes the text box instead of leaving.
     BackHandler(enabled = textEditing != null) { commitText() }
+    BackHandler(enabled = cropping) { surface.endCrop(commit = false) }
     // Close the PDF files and free their bitmaps when the notebook closes.
     DisposableEffect(surface) {
         onDispose { (surface as? PagedCanvasView)?.pdfPages?.close() }
@@ -398,7 +404,14 @@ fun EditorScreen(
     LaunchedEffect(surface, chrome) {
         with(density) { surface.setChromeInsets(chrome.left.toPx(), chrome.top.toPx(), chrome.right.toPx(), chrome.bottom.toPx()) }
     }
-    LaunchedEffect(surface, darkUi) { (surface as? PagedCanvasView)?.darkDesk = darkUi }
+    // Around the pages: the same colour as the library's background.
+    val deskColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
+    LaunchedEffect(surface, darkUi, deskColor) {
+        (surface as? PagedCanvasView)?.apply {
+            darkDesk = darkUi
+            deskArgb = deskColor
+        }
+    }
     LaunchedEffect(surface, zoomLocked) { surface.zoomLocked = zoomLocked }
     LaunchedEffect(scrollTick, chipMenuOpen) {
         if (scrollTick == 0) return@LaunchedEffect
@@ -598,6 +611,23 @@ fun EditorScreen(
                 val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
                 val visibleBottom = surface.height - imeBottom
                 if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
+            }
+        }
+
+        if (cropping) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                shape = RoundedCornerShape(24.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+            ) {
+                Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Drag the corners or edges to crop", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(12.dp))
+                    TextButton(onClick = surface::resetCrop) { Text("Reset") }
+                    TextButton(onClick = { surface.endCrop(commit = false) }) { Text("Cancel") }
+                    Button(onClick = { surface.endCrop(commit = true) }) { Text("Done") }
+                }
             }
         }
 

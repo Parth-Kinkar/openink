@@ -113,7 +113,7 @@ object ElementPainter {
         canvas.rotate(e.rotation)
         val box = RectF(-e.width / 2, -e.height / 2, e.width / 2, e.height / 2)
         when (e) {
-            is ImageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, 0))
+            is ImageElement -> drawImage(canvas, box, e, assets?.bitmap(e.asset, 0))
             is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
             is TextElement -> drawText(canvas, box, e, hiddenWords)
             is ShapeElement -> drawShape(canvas, box, e)
@@ -127,6 +127,37 @@ object ElementPainter {
         } else {
             canvas.drawRect(box, placeholderFill)
             canvas.drawRect(box, placeholderLine)
+        }
+    }
+
+    private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /** A picture: its cropped part, rounded corners, opacity, then the border on top. */
+    private fun drawImage(canvas: Canvas, box: RectF, e: ImageElement, bitmap: Bitmap?) {
+        val radius = e.cornerRadius.coerceIn(0f, 1f) * minOf(box.width(), box.height()) / 2
+        val save = canvas.save()
+        if (radius > 0f) canvas.clipPath(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
+        if (bitmap != null && !bitmap.isRecycled) {
+            val src = android.graphics.Rect(
+                (e.cropLeft * bitmap.width).toInt(), (e.cropTop * bitmap.height).toInt(),
+                (e.cropRight * bitmap.width).toInt().coerceAtLeast(1), (e.cropBottom * bitmap.height).toInt().coerceAtLeast(1),
+            )
+            imagePaint.alpha = (e.opacity.coerceIn(0f, 1f) * 255).toInt()
+            canvas.drawBitmap(bitmap, src, box, imagePaint)
+        } else {
+            canvas.drawRect(box, placeholderFill)
+            canvas.drawRect(box, placeholderLine)
+        }
+        canvas.restoreToCount(save)
+        if (e.borderWidth > 0f) {
+            val half = e.borderWidth / 2
+            val inner = RectF(box.left + half, box.top + half, box.right - half, box.bottom - half)
+            val r = (radius - half).coerceAtLeast(0f)
+            canvas.drawRoundRect(inner, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = e.borderWidth
+                color = e.borderArgb
+            })
         }
     }
 
