@@ -5,6 +5,7 @@ import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
+import io.github.parthkinkar.openink.model.Paper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,7 +116,20 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, template, kind)
         change { it.copy(notebooks = it.notebooks + meta) }
-        scope.launch(DiskDispatcher) { notebookStore.createNotebook(meta.id, kind, template) }
+        scope.launch(DiskDispatcher) {
+            notebookStore.createNotebook(meta.id, kind, template)
+            // An empty notebook still gets a thumbnail showing its paper.
+            runCatching {
+                val info = notebookStore.readInfo(meta.id)
+                val renderer = Brushes.createOffscreenRenderer()
+                val thumb = when (kind) {
+                    NotebookKind.PAGES -> PagePainter.renderThumbnail(info.pages.first().style, emptyList(), emptyList(), null, renderer, THUMB_WIDTH_PX)
+                    NotebookKind.CANVAS -> PagePainter.renderCanvas(info.style, emptyList(), emptyList(), null,
+                        android.graphics.RectF(0f, 0f, Paper.WIDTH, Paper.HEIGHT), renderer, THUMB_WIDTH_PX, THUMB_HEIGHT_PX)
+                }
+                notebookStore.writeThumbnail(meta.id, thumb)
+            }
+        }
         return meta
     }
 
@@ -259,5 +273,6 @@ internal fun JSONArray?.objects(): List<JSONObject> =
 internal fun JSONObject.optStringOrNull(key: String): String? =
     if (isNull(key)) null else optString(key).ifEmpty { null }
 
-/** Library thumbnail width, pixels (same as the editor's). */
+/** Library thumbnail size, pixels (same as the editor's). */
 private const val THUMB_WIDTH_PX = 360
+private const val THUMB_HEIGHT_PX = 509

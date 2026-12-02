@@ -66,7 +66,17 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         redraw()
     }
 
+    /** Changes the canvas template. One undo step. */
     fun applyStyle(style: PageStyle) {
+        val before = this.style
+        setStyle(style)
+        recordStructure(object : StructureUndo {
+            override fun undo() = setStyle(before)
+            override fun redo() = setStyle(style)
+        })
+    }
+
+    private fun setStyle(style: PageStyle) {
         this.style = style
         redraw()
         rebuildMinimapSoon()

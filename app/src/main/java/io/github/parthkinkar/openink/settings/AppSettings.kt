@@ -38,6 +38,8 @@ data class AppSettings(
     /** Every tool, in the user's order. Tools added in a later app version are appended. */
     val toolOrder: List<ToolId> = ToolId.entries,
     val hiddenTools: Set<ToolId> = emptySet(),
+    /** Recently opened notebooks, newest first (for the note picker). */
+    val recentNotebooks: List<String> = emptyList(),
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
 }
@@ -56,6 +58,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyToolbar = stringPreferencesKey("toolbar_position")
     private val keyOrder = stringPreferencesKey("tool_order")
     private val keyHidden = stringPreferencesKey("hidden_tools")
+    private val keyRecent = stringPreferencesKey("recent_notebooks")
+    private val keyTools = stringPreferencesKey("tool_choices")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -66,11 +70,32 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             toolOrder = order,
             hiddenTools = this[keyHidden].orEmpty().split(',')
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
+            recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
         )
     }
 
     // The settings file is tiny; reading it once at start-up avoids a flash of the wrong theme.
-    private val initial: AppSettings = runBlocking(Dispatchers.IO) { store.data.first().toSettings() }
+    private val initialPrefs: Preferences = runBlocking(Dispatchers.IO) { store.data.first() }
+    private val initial: AppSettings = initialPrefs.toSettings()
+
+    /**
+     * The editor's last pen colour, size, tool, eraser and lasso choices, as a small JSON text
+     * (the editor turns it into its own types). Kept in memory and saved on every change.
+     */
+    var toolChoices: String = initialPrefs[keyTools].orEmpty()
+        private set
+
+    fun saveToolChoices(json: String) {
+        if (json == toolChoices) return
+        toolChoices = json
+        save { it[keyTools] = json }
+    }
+
+    /** Remembers that a notebook was just opened (most recent first, up to 12). */
+    fun noteOpened(id: String) {
+        val list = (listOf(id) + state.value.recentNotebooks.filter { it != id }).take(12)
+        save { it[keyRecent] = list.joinToString(",") }
+    }
 
     val state: StateFlow<AppSettings> = store.data
         .map { it.toSettings() }

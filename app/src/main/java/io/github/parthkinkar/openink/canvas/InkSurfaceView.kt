@@ -1507,8 +1507,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Undo / redo -------------------------------------------------------------------------
 
+    /**
+     * An undoable change to the notebook's structure rather than to ink (adding a page, applying a
+     * page template). [involves] = it refers to region [key] (dropped when that region is deleted).
+     */
+    protected interface StructureUndo {
+        fun undo()
+        fun redo()
+        fun involves(key: String): Boolean = false
+    }
+
     /** One undoable action; may touch several regions (e.g. an eraser swipe across two pages). */
-    private class Edit(val changes: List<RegionChange>)
+    private class Edit(val changes: List<RegionChange>, val structure: StructureUndo? = null)
 
     private val undoStack = ArrayDeque<Edit>()
     private val redoStack = ArrayDeque<Edit>()
@@ -1520,11 +1530,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         notifyHistory()
     }
 
+    /** Records a structural change as one undo step. */
+    protected fun recordStructure(change: StructureUndo) {
+        undoStack.addLast(Edit(emptyList(), change))
+        if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+        redoStack.clear()
+        notifyHistory()
+    }
+
     /** Drops undo history for a region that no longer exists (a deleted page). */
     protected fun forgetHistory(key: String) {
         for (stack in listOf(undoStack, redoStack)) {
             val kept = stack.mapNotNull { edit ->
-                edit.changes.filter { it.key != key }.takeIf { it.isNotEmpty() }?.let(::Edit)
+                if (edit.structure?.involves(key) == true) return@mapNotNull null
+                Edit(edit.changes.filter { it.key != key }, edit.structure)
+                    .takeIf { it.changes.isNotEmpty() || it.structure != null }
             }
             stack.clear()
             stack.addAll(kept)
@@ -1545,6 +1565,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
         val edit = from.removeLastOrNull() ?: return
         clearSelection()
+        edit.structure?.let { if (reverse) it.undo() else it.redo() }
         for (change in edit.changes) {
             val region = region(change.key, create = true) ?: continue
             val (remove, add) = if (reverse) change.added to change.removed else change.removed to change.added

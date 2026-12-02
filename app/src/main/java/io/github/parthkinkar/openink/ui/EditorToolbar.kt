@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -101,21 +103,28 @@ internal fun FloatingBar(content: @Composable () -> Unit) {
     Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 3.dp, shadowElevation = 6.dp, content = content)
 }
 
-/** Rarely used controls, apart from the tools, at the top-left corner. */
+/**
+ * Controls apart from the tools, at the top-left corner: back, touch mode, page manager (page
+ * notebooks only), settings and the note picker. In view-only mode only the navigation ones show.
+ */
 @Composable
 internal fun SideCluster(
     onBack: () -> Unit,
     viewOnly: Boolean,
     stylusOnly: Boolean, onStylusOnly: (Boolean) -> Unit,
+    onPages: (() -> Unit)?,
     onSettings: () -> Unit,
+    notebookId: String,
+    onOpenNotebook: (String) -> Unit,
 ) {
+    var picking by remember { mutableStateOf(false) }
     FloatingBar {
         BarLine(vertical = false) {
             BarButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to library")
             }
+            BarDivider(vertical = false)
             if (!viewOnly) {
-                BarDivider(vertical = false)
                 BarButton(onClick = { onStylusOnly(!stylusOnly) }) {
                     Icon(
                         if (stylusOnly) Icons.Outlined.DoNotTouch else Icons.Outlined.TouchApp,
@@ -123,9 +132,22 @@ internal fun SideCluster(
                         tint = if (stylusOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }
+            }
+            if (onPages != null) {
+                BarButton(onClick = onPages) {
+                    Icon(Icons.Outlined.GridView, contentDescription = "Pages")
+                }
+            }
+            if (!viewOnly) {
                 BarButton(onClick = onSettings) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                 }
+            }
+            Box {
+                BarButton(onClick = { picking = true }) {
+                    Icon(Icons.AutoMirrored.Outlined.LibraryBooks, contentDescription = "Switch notebook")
+                }
+                NotePickerMenu(notebookId, expanded = picking, onDismiss = { picking = false }, onPick = onOpenNotebook)
             }
         }
     }

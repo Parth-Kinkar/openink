@@ -28,8 +28,10 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
 - **Pictures**: insert from the gallery, then move, resize and rotate them with the lasso
+- **Page overview** with thumbnails of every page, and a **notebook switcher** (recent notebooks
+  and the rest of the folder) without going back to the library
 - Nested folders, autosave, undo/redo, full-screen mode, app dark mode, view-only mode, and a
-  movable, customisable toolbar
+  movable, customisable toolbar that remembers your pen
 
 ## Planned
 

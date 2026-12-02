@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
 import io.github.parthkinkar.openink.ui.PdfImportDialog
@@ -122,12 +123,16 @@ class MainActivity : ComponentActivity() {
                             onImportPdf = { uri, folder -> importRequest = PdfImportRequest(uri, folder) },
                         )
                     } else {
-                        EditorScreen(
-                            notebookId = notebookId,
-                            settings = settings,
-                            onClose = { openNotebookId = null },
-                            onOpenSettings = { showSettings = true },
-                        )
+                        // key: switching notebooks (note picker) builds a fresh editor for the new one.
+                        key(notebookId) {
+                            EditorScreen(
+                                notebookId = notebookId,
+                                settings = settings,
+                                onClose = { openNotebookId = null },
+                                onOpenSettings = { showSettings = true },
+                                onOpenNotebook = { openNotebookId = it },
+                            )
+                        }
                     }
                     importRequest?.let { request ->
                         PdfImportDialog(request) { id ->

@@ -76,14 +76,17 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     /** Copy of a page's objects for saving on a background thread. */
     fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId }?.elements?.toList()
 
-    /** Snapshot of page 1, rendered later on a background thread. */
-    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
-        val first = pages.firstOrNull() ?: return null
-        val style = first.page.style
-        val strokes = first.strokes.toList()
-        val elements = first.elements.toList()
+    /** Snapshot of page 1 (the library thumbnail), rendered later on a background thread. */
+    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(0)
+
+    /** Snapshot of page [index] for a thumbnail, rendered later on a background thread. */
+    fun pageThumbnailJob(index: Int): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
+        val state = pages.getOrNull(index) ?: return null
+        val style = state.page.style
+        val strokes = state.strokes.toList()
+        val elements = state.elements.toList()
         val pictures = assets?.blocking
-        val pdf = first.page.pdf?.let { bg -> assetsDir?.let { it to bg } }
+        val pdf = state.page.pdf?.let { bg -> assetsDir?.let { it to bg } }
         return { renderer, widthPx -> PagePainter.renderThumbnail(style, strokes, elements, pictures, renderer, widthPx, pdf) }
     }
 
@@ -143,6 +146,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun applyStyle(style: PageStyle, allPages: Boolean) {
         val current = currentPageIndex()
         val oldWidth = maxWidth
+        val before = pages.associate { it.page.id to it.page }
         clearSelection()
         for ((i, state) in pages.withIndex()) {
             if (!allPages && i != current) continue
@@ -158,6 +162,22 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         }
         structureChanged()
         // A new size or orientation changes the widest page: zoom so it fits the screen again.
+        if (maxWidth != oldWidth) scale = defaultScale()
+        goToPage(current)
+
+        val after = pages.associate { it.page.id to it.page }
+        recordStructure(object : StructureUndo {
+            override fun undo() = restorePages(before)
+            override fun redo() = restorePages(after)
+        })
+    }
+
+    /** Puts back page styles from a snapshot (undo/redo of a template change); keeps the current page in view. */
+    private fun restorePages(snapshot: Map<String, Page>) {
+        val current = currentPageIndex()
+        val oldWidth = maxWidth
+        for (state in pages) snapshot[state.page.id]?.let { state.page = it }
+        structureChanged()
         if (maxWidth != oldWidth) scale = defaultScale()
         goToPage(current)
     }
@@ -256,10 +276,24 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun onPullReleased(pull: Float) {
         if (pull < pullToAdd) return
-        // The new page looks like the last one.
-        pages.add(PageState(Page(newId(), pages.last().page.style), mutableListOf()))
+        // The new page looks like the last one (a page after a PDF page gets its size, not the PDF).
+        val state = PageState(Page(newId(), pages.last().page.style), mutableListOf())
+        pages.add(state)
         structureChanged()
         goToPage(pages.lastIndex)
+        recordStructure(object : StructureUndo {
+            override fun undo() {
+                if (pages.size > 1 && pages.remove(state)) structureChanged()
+            }
+            override fun redo() {
+                if (state in pages) return
+                pages.add(state)
+                structureChanged()
+                markModified(state.page.id) // its ink files were removed when the page was
+                goToPage(pages.lastIndex)
+            }
+            override fun involves(key: String) = key == state.page.id
+        })
     }
 
     private val pullFill = Paint(Paint.ANTI_ALIAS_FLAG)

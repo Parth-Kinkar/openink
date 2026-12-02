@@ -62,6 +62,7 @@ import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.sync.OpenNotebooks
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
@@ -72,7 +73,10 @@ data class ChromeDp(val left: Dp = 0.dp, val top: Dp = 0.dp, val right: Dp = 0.d
 /** Space one floating bar takes from its edge: 6 dp gap + 44 dp bar + 2 dp. */
 private val BarSpan = 52.dp
 
-/** Toolbar state survives leaving and reopening notebooks while the app runs. */
+/**
+ * Toolbar choices: shared by all notebooks, and saved (in DataStore, via [SettingsRepository]) so
+ * they survive an app restart.
+ */
 private object ToolMemory {
     var tool = Tool.PEN
     var color = InkColors[0]
@@ -81,6 +85,28 @@ private object ToolMemory {
     var eraserSize = EraserSize.MEDIUM
     var stylusOnly = false
     var selectMode = SelectMode.FREEHAND
+    private var loaded = false
+
+    /** Reads the saved choices once per app start; unknown or missing values keep the defaults. */
+    fun load(json: String) {
+        if (loaded) return
+        loaded = true
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+        fun <E : Enum<E>> pick(key: String, values: Array<E>, default: E) = values.firstOrNull { it.name == o.optString(key) } ?: default
+        tool = pick("tool", Tool.entries.toTypedArray(), tool)
+        if (o.has("color")) color = Color(o.getInt("color"))
+        penSize = pick("penSize", PenSize.entries.toTypedArray(), penSize)
+        eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
+        eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
+        stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
+        selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
+    }
+
+    fun toJson(): String = JSONObject()
+        .put("tool", tool.name).put("color", color.toArgb()).put("penSize", penSize.name)
+        .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
+        .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
+        .toString()
 }
 
 private fun Tool.toolId() = when (this) {
@@ -91,7 +117,14 @@ private fun Tool.toolId() = when (this) {
 }
 
 @Composable
-fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit, onOpenSettings: () -> Unit) {
+fun EditorScreen(
+    notebookId: String,
+    settings: AppSettings,
+    onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
+    /** Switch to another notebook (note picker). */
+    onOpenNotebook: (String) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val meta = app.library.state.value.notebook(notebookId)
@@ -106,6 +139,7 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
     }
     var loaded by remember(notebookId) { mutableStateOf(false) }
 
+    remember { ToolMemory.load(app.settings.toolChoices) }
     var tool by remember { mutableStateOf(ToolMemory.tool) }
     var color by remember { mutableStateOf(ToolMemory.color) }
     var penSize by remember { mutableStateOf(ToolMemory.penSize) }
@@ -120,6 +154,7 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
     var showScreenshot by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showTemplateEditor by remember { mutableStateOf(false) }
+    var showPageManager by remember { mutableStateOf(false) }
     var zoomLocked by remember(notebookId) { mutableStateOf(false) }
     // The page/zoom chip appears when the user scrolls or zooms, and hides 5 s later.
     var scrollTick by remember { mutableIntStateOf(0) }
@@ -136,7 +171,8 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
             NotebookKind.CANVAS -> InfiniteCanvasView(context)
         }
         view.apply {
-            onHistoryChanged = { u, r -> canUndo = u; canRedo = r }
+            // Undo/redo can change the paper (template), so the pen palette re-checks it too.
+            onHistoryChanged = { u, r -> canUndo = u; canRedo = r; viewportTick++ }
             onRegionModified = session::regionModified
             onStructureChanged = session::structureChanged
             onViewportChanged = { viewportTick++ }
@@ -153,6 +189,7 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
     }
 
     LaunchedEffect(notebookId) {
+        app.settings.noteOpened(notebookId)
         session.load()
         loaded = true
     }
@@ -199,6 +236,7 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
         ToolMemory.eraserSize = eraserSize
         ToolMemory.stylusOnly = stylusOnly
         ToolMemory.selectMode = selectMode
+        app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
         surface.eraserSize = eraserSize
@@ -295,7 +333,10 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
             onBack = onClose,
             viewOnly = viewOnly,
             stylusOnly = stylusOnly, onStylusOnly = { stylusOnly = it },
+            onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
             onSettings = onOpenSettings,
+            notebookId = notebookId,
+            onOpenNotebook = { if (it != notebookId) onOpenNotebook(it) },
         )
     }
 
@@ -389,6 +430,10 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
                     )
                 }
             }
+        }
+
+        if (showPageManager) {
+            (surface as? PagedCanvasView)?.let { PageManagerPanel(it, onClose = { showPageManager = false }) }
         }
 
         if (showTemplateEditor) {
