@@ -1,0 +1,96 @@
+package io.github.parthkinkar.openink.model
+
+/**
+ * Objects on a page that aren't pen strokes: pictures, text boxes, shapes, imported PDF pages.
+ *
+ * Every element is a box: a centre ([cx], [cy]), a size ([width] × [height]) and a [rotation] in
+ * degrees (clockwise), all in the coordinates of the region it lives in (page or canvas tile), in
+ * points. That one shape lets the lasso move, resize, rotate, copy and delete any kind the same way;
+ * a new kind only has to say how it's drawn (canvas/ElementPainter.kt) and saved (ElementCodec).
+ *
+ * Elements are immutable: an edit replaces the element with a changed copy (same [id]), which keeps
+ * undo simple. They are drawn underneath the ink, so you can write on pictures and PDF pages.
+ */
+sealed class Element {
+    abstract val id: String
+    abstract val cx: Float
+    abstract val cy: Float
+    abstract val width: Float
+    abstract val height: Float
+    abstract val rotation: Float
+
+    /** Same element, new position/size/rotation. */
+    abstract fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): Element
+}
+
+/** A picture. [asset] is a file name in the notebook's `assets/` folder. */
+data class ImageElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val asset: String,
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
+}
+
+/** Typed text that wraps inside its box. [fontSize] is in points. */
+data class TextElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val text: String,
+    val fontSize: Float,
+    val colorArgb: Int,
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, fontSize = fontSize * scaleOf(width))
+
+    private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
+}
+
+enum class ShapeKind { RECTANGLE, ELLIPSE, LINE, ARROW }
+
+/**
+ * A clean geometric shape. LINE and ARROW run from the left-middle to the right-middle of the box
+ * (rotate the box to angle them). [lineStyle] is a LineStyle name (SOLID, DASHED, LONG_DASH, DOTTED).
+ */
+data class ShapeElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val shape: ShapeKind,
+    val strokeArgb: Int,
+    val strokeWidth: Float,
+    val fillArgb: Int?,
+    val lineStyle: String = "SOLID",
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, strokeWidth = strokeWidth * scaleOf(width))
+
+    private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
+}
+
+/** One page of an imported PDF, used as a background you can write on. [asset] is the PDF file. */
+data class PdfPageElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val asset: String,
+    val pageIndex: Int,
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
+}
+
+/** Files an element needs besides its JSON (copied along when pasting into another notebook). */
+val Element.assetFiles: List<String>
+    get() = when (this) {
+        is ImageElement -> listOf(asset)
+        is PdfPageElement -> listOf(asset)
+        else -> emptyList()
+    }

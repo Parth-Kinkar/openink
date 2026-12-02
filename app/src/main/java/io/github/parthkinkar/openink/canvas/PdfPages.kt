@@ -1,0 +1,186 @@
+package io.github.parthkinkar.openink.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfRenderer
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
+import io.github.parthkinkar.openink.model.PdfBackground
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.math.ceil
+
+/**
+ * Renders pages of imported PDFs with Android's built-in [PdfRenderer], for any thread that waits
+ * for the result (PDF export, thumbnails, screenshots). Not thread-safe: use one per thread, and
+ * [close] it afterwards. Keeps each PDF file open between pages.
+ */
+class PdfPageSource(private val dir: File) : Closeable {
+
+    private val open = HashMap<String, Pair<ParcelFileDescriptor, PdfRenderer>>()
+
+    private fun renderer(asset: String): PdfRenderer? = open[asset]?.second ?: runCatching {
+        val fd = ParcelFileDescriptor.open(File(dir, asset), ParcelFileDescriptor.MODE_READ_ONLY)
+        val pdf = PdfRenderer(fd)
+        open[asset] = fd to pdf
+        pdf
+    }.getOrNull()
+
+    /**
+     * The part [area] (PDF points; null = whole page) of a page at [pxPerPt] pixels per point.
+     * Transparent where the PDF paints nothing, so the paper colour shows through.
+     */
+    fun render(bg: PdfBackground, pxPerPt: Float, area: RectF? = null): Bitmap? = runCatching {
+        val pdf = renderer(bg.asset) ?: return null
+        if (bg.pageIndex !in 0 until pdf.pageCount) return null
+        pdf.openPage(bg.pageIndex).use { page ->
+            val r = area ?: RectF(0f, 0f, page.width.toFloat(), page.height.toFloat())
+            val w = ceil(r.width() * pxPerPt).toInt().coerceAtLeast(1)
+            val h = ceil(r.height() * pxPerPt).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val m = Matrix().apply { setTranslate(-r.left, -r.top); postScale(pxPerPt, pxPerPt) }
+            page.render(bitmap, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        }
+    }.getOrNull()
+
+    override fun close() {
+        open.values.forEach { (fd, pdf) -> runCatching { pdf.close(); fd.close() } }
+        open.clear()
+    }
+
+    companion object {
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+        /** Draws [bg] over a page of [width]×[height] points (the canvas is in page points). */
+        fun drawBlocking(canvas: Canvas, source: PdfPageSource, bg: PdfBackground, width: Float, height: Float, pxPerPt: Float) {
+            val bitmap = source.render(bg, pxPerPt) ?: return
+            canvas.drawBitmap(bitmap, null, RectF(0f, 0f, width, height), paint)
+            bitmap.recycle()
+        }
+    }
+}
+
+/**
+ * PDF page backgrounds on screen. Never blocks the UI: everything renders on one background thread
+ * (a [PdfRenderer] renders one page at a time) and [onReady] asks for a redraw.
+ *
+ * Two layers per page:
+ * - a whole-page bitmap at [BASE_PX_PER_PT] (kept for recently seen pages), shown at once while
+ *   scrolling, a little soft when zoomed in;
+ * - a sharp "detail" bitmap of just the visible part, at screen resolution, rendered once the view
+ *   stops moving ([requestDetail]).
+ */
+class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
+
+    private val source = PdfPageSource(dir) // only used on [worker]
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "openink-pdf") }
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var closed = false
+
+    private val base = object : LruCache<PdfBackground, Bitmap>(BASE_BYTES) {
+        override fun sizeOf(key: PdfBackground, value: Bitmap) = value.allocationByteCount
+    }
+    /** Pages waiting for a base bitmap, newest last; the worker takes the newest first. */
+    private val wanted = ArrayDeque<PdfBackground>()
+
+    /** Sharp bitmap of part of one page. [area] is in PDF points. */
+    class Detail(val bg: PdfBackground, val area: RectF, val pxPerPt: Float, val bitmap: Bitmap)
+    /** Main thread only. */
+    private var details: List<Detail> = emptyList()
+    private var detailGeneration = 0
+    private var lastDetailKey = ""
+
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /** Draws [bg] on a page of [width]×[height] points; the canvas must be in page points. */
+    fun draw(canvas: Canvas, bg: PdfBackground, width: Float, height: Float) {
+        val whole = base.get(bg)
+        if (whole != null) canvas.drawBitmap(whole, null, RectF(0f, 0f, width, height), paint) else requestBase(bg)
+        for (d in details) if (d.bg == bg) canvas.drawBitmap(d.bitmap, null, d.area, paint)
+    }
+
+    private fun requestBase(bg: PdfBackground) {
+        if (closed) return
+        synchronized(wanted) {
+            val known = wanted.remove(bg)
+            wanted.addLast(bg)
+            while (wanted.size > MAX_WANTED) wanted.removeFirst() // scrolled past long ago
+            if (known) return // a task for it is already queued; it just moved to the front
+        }
+        worker.execute {
+            val next = synchronized(wanted) { wanted.removeLastOrNull() } ?: return@execute
+            if (base.get(next) != null || closed) return@execute
+            val bitmap = source.render(next, BASE_PX_PER_PT) ?: return@execute
+            base.put(next, bitmap)
+            main.post { if (!closed) onReady() }
+        }
+    }
+
+    /** What a sharp detail should cover: [area] (PDF points) of [bg] at [pxPerPt]. */
+    class DetailRequest(val bg: PdfBackground, val area: RectF, val pxPerPt: Float)
+
+    /**
+     * Makes the visible parts sharp. Call when the view has stopped moving; an empty list (or a
+     * zoom where the base bitmaps are sharp enough) drops the details.
+     */
+    fun requestDetail(requests: List<DetailRequest>) {
+        if (closed) return
+        val needed = requests.filter { it.pxPerPt > BASE_PX_PER_PT * 1.05f }
+        // Already covered at this zoom? Then nothing to do.
+        if (needed.size == details.size && needed.all { r ->
+                details.any { d -> d.bg == r.bg && kotlin.math.abs(d.pxPerPt - r.pxPerPt) < 0.01f && d.area.contains(r.area) }
+            }) return
+        if (needed.isEmpty()) {
+            // Zoomed out: the whole-page bitmaps are sharp enough.
+            ++detailGeneration
+            lastDetailKey = ""
+            if (details.isNotEmpty()) {
+                details = emptyList()
+                onReady()
+            }
+            return
+        }
+        // Same request as last time (e.g. a page that fails to render): don't retry on every redraw.
+        val key = needed.joinToString { "${it.bg}|${it.area}|${it.pxPerPt}" }
+        if (key == lastDetailKey) return
+        lastDetailKey = key
+        val generation = ++detailGeneration
+        worker.execute {
+            if (closed) return@execute
+            val rendered = needed.mapNotNull { r ->
+                source.render(r.bg, r.pxPerPt, r.area)?.let { Detail(r.bg, RectF(r.area), r.pxPerPt, it) }
+            }
+            main.post {
+                if (closed || generation != detailGeneration) return@post
+                details = rendered
+                onReady()
+            }
+        }
+    }
+
+    /** Frees the bitmaps and closes the PDF files. The renderer can't be used afterwards. */
+    fun close() {
+        if (closed) return
+        closed = true
+        details = emptyList()
+        worker.execute {
+            source.close()
+            base.evictAll()
+        }
+        worker.shutdown()
+    }
+
+    companion object {
+        /** Whole-page resolution: ~144 dpi (an A4 page is about 8 MB). */
+        const val BASE_PX_PER_PT = 2f
+        private const val BASE_BYTES = 80 * 1024 * 1024
+        private const val MAX_WANTED = 8
+    }
+}

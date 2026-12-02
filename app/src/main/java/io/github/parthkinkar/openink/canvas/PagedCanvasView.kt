@@ -1,0 +1,387 @@
+package io.github.parthkinkar.openink.canvas
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.util.TypedValue
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import androidx.ink.strokes.Stroke
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.Paper
+import io.github.parthkinkar.openink.model.newId
+import kotlin.math.abs
+
+/**
+ * Notebook with pages stacked vertically on a grey desk, like Notewise. Pages can have different
+ * sizes (A3…A7); each is centred horizontally on the widest page. Each page's strokes and objects
+ * are in that page's own coordinates. Region key = page id.
+ */
+@SuppressLint("ViewConstructor")
+class PagedCanvasView(context: Context) : InkSurfaceView(context) {
+
+    class PageState(var page: Page, val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf())
+
+    private val pages = mutableListOf<PageState>()
+
+    // Layout, recomputed by relayout(): where each page sits in the document.
+    private var tops = FloatArray(0)
+    private var lefts = FloatArray(0)
+    private var maxWidth = Paper.WIDTH
+    private var totalHeight = Paper.HEIGHT
+
+    private fun relayout() {
+        maxWidth = pages.maxOfOrNull { it.page.style.width } ?: Paper.WIDTH
+        tops = FloatArray(pages.size)
+        lefts = FloatArray(pages.size)
+        var y = 0f
+        for ((i, state) in pages.withIndex()) {
+            tops[i] = y
+            lefts[i] = (maxWidth - state.page.style.width) / 2
+            y += state.page.style.height + Paper.GAP
+        }
+        totalHeight = if (pages.isEmpty()) Paper.HEIGHT else y - Paper.GAP
+    }
+
+    /** Draws imported PDF pages; set by the editor (and closed by it). */
+    var pdfPages: PdfPageRenderer? = null
+    /** Notebook assets folder, for rendering PDF pages on background threads. */
+    var assetsDir: java.io.File? = null
+
+    fun setPages(content: List<PageState>) {
+        clearSelection()
+        pages.clear()
+        pages += content
+        relayout()
+        clearHistory()
+        resetViewport()
+        redraw()
+    }
+
+    /** Opening zoom: the widest page fills the free width (100% is defined by A4). */
+    override fun defaultScale(): Float = fitScale * Paper.WIDTH / maxWidth
+
+    fun pageCount() = pages.size
+
+    fun pageList(): List<Page> = pages.map { it.page }
+
+    /** Copy of a page's strokes for saving on a background thread. */
+    fun strokesOf(pageId: String): List<Stroke>? = pages.firstOrNull { it.page.id == pageId }?.strokes?.toList()
+
+    /** Copy of a page's objects for saving on a background thread. */
+    fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId }?.elements?.toList()
+
+    /** Snapshot of page 1, rendered later on a background thread. */
+    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
+        val first = pages.firstOrNull() ?: return null
+        val style = first.page.style
+        val strokes = first.strokes.toList()
+        val elements = first.elements.toList()
+        val pictures = assets?.blocking
+        val pdf = first.page.pdf?.let { bg -> assetsDir?.let { it to bg } }
+        return { renderer, widthPx -> PagePainter.renderThumbnail(style, strokes, elements, pictures, renderer, widthPx, pdf) }
+    }
+
+    /** Index of the page nearest the vertical middle of the free screen area. */
+    fun currentPageIndex(): Int {
+        if (pages.isEmpty()) return 0
+        val docY = toDocY((height + padTop - padBottom) / 2f)
+        return pages.indices.minByOrNull { i ->
+            val top = tops[i]
+            val bottom = top + pages[i].page.style.height
+            if (docY in top..bottom) 0f else minOf(abs(docY - top), abs(docY - bottom))
+        } ?: 0
+    }
+
+    fun currentPageIsPdf(): Boolean = pages.getOrNull(currentPageIndex())?.page?.pdf != null
+
+    fun currentPageStyle(): PageStyle = pages.getOrNull(currentPageIndex())?.page?.style ?: PageStyle()
+
+    /** Scrolls so page [index] starts at the top of the free area. */
+    fun goToPage(index: Int) {
+        if (index !in pages.indices) return
+        offsetY = padTop + 8 * density - tops[index] * scale
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
+
+    /** Zooms so the current page fits entirely on screen. */
+    override fun zoomToFitPage() {
+        val i = currentPageIndex()
+        if (i !in pages.indices) return
+        val style = pages[i].page.style
+        showRect(RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height))
+    }
+
+    /** Zooms so the current page's width fills the screen width, with no desk showing at the sides. */
+    override fun zoomToFitContent() {
+        val i = currentPageIndex()
+        if (i !in pages.indices) return
+        fitWidth(lefts[i], lefts[i] + pages[i].page.style.width)
+    }
+
+    /** Deletes the current page (never the last remaining one). Its undo history goes with it. */
+    fun deleteCurrentPage() {
+        if (pages.size <= 1) return
+        clearSelection()
+        val removed = pages.removeAt(currentPageIndex())
+        forgetHistory(removed.page.id)
+        structureChanged()
+    }
+
+    /**
+     * Applies a page style to the current page, or to every page. Ink keeps its position from the
+     * page's top-left corner (a smaller page can cut off ink near its edges).
+     */
+    fun applyStyle(style: PageStyle, allPages: Boolean) {
+        val current = currentPageIndex()
+        val oldWidth = maxWidth
+        clearSelection()
+        for ((i, state) in pages.withIndex()) {
+            if (!allPages && i != current) continue
+            // PDF pages always keep the PDF's size. A look taken from a PDF-sized page (custom size)
+            // changes colour and pattern only; a chosen paper size (A3…A7) resizes the page.
+            val own = state.page.style
+            val keepSize = state.page.pdf != null || style.hasCustomSize
+            state.page = state.page.copy(
+                style = if (keepSize) {
+                    style.copy(size = own.size, landscape = own.landscape, customWidth = own.customWidth, customHeight = own.customHeight)
+                } else style,
+            )
+        }
+        structureChanged()
+        // A new size or orientation changes the widest page: zoom so it fits the screen again.
+        if (maxWidth != oldWidth) scale = defaultScale()
+        goToPage(current)
+    }
+
+    fun clearCurrentPage() {
+        val state = pages.getOrNull(currentPageIndex()) ?: return
+        if (state.strokes.isEmpty() && state.elements.isEmpty()) return
+        clearSelection()
+        val removed = state.strokes.toList()
+        val removedElements = state.elements.toList()
+        state.strokes.clear()
+        state.elements.clear()
+        record(listOf(RegionChange(state.page.id, removed, emptyList(), removedElements, emptyList())))
+        markModified(state.page.id)
+        redraw()
+    }
+
+    private fun structureChanged() {
+        relayout()
+        clampViewport()
+        redraw()
+        onStructureChanged()
+    }
+
+    /** Page nearest to document y-coordinate [docY]. */
+    private fun pageIndexAt(docY: Float): Int {
+        if (pages.isEmpty()) return 0
+        for (i in pages.indices) {
+            if (docY < tops[i] + pages[i].page.style.height + Paper.GAP / 2) return i
+        }
+        return pages.lastIndex
+    }
+
+    private fun access(index: Int): RegionAccess? = pages.getOrNull(index)?.let {
+        RegionAccess(it.page.id, lefts[index], tops[index], it.strokes, it.elements)
+    }
+
+    // ---- InkSurfaceView ----------------------------------------------------------------------
+
+    override fun scrollBounds(out: RectF) {
+        out.set(0f, 0f, maxWidth, totalHeight)
+    }
+
+    override fun regionForNewStroke(docX: Float, docY: Float) =
+        if (pages.isEmpty()) null else access(pageIndexAt(docY))
+
+    override fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess> {
+        if (pages.isEmpty()) return emptyList()
+        return (pageIndexAt(top)..pageIndexAt(bottom)).mapNotNull(::access)
+    }
+
+    override fun region(key: String, create: Boolean): RegionAccess? {
+        val index = pages.indexOfFirst { it.page.id == key }
+        return if (index < 0) null else access(index)
+    }
+
+    override fun backgroundPainter(area: RectF): (Canvas, Float) -> Unit {
+        // Pages under the area, captured now (the painter runs on a background thread).
+        val under = pages.indices.mapNotNull { i ->
+            val style = pages[i].page.style
+            val r = RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
+            if (RectF.intersects(r, area)) r to style else null
+        }
+        val desk = deskColor
+        val pdfs = pages.indices.associate { pages[it].page.id to pages[it].page.pdf }
+        val ids = pages.indices.mapNotNull { i ->
+            val style = pages[i].page.style
+            val r = RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
+            if (RectF.intersects(r, area)) pages[i].page.id else null
+        }
+        val dir = assetsDir
+        return { canvas, pxPerPt ->
+            canvas.drawColor(desk)
+            val source = dir?.let { PdfPageSource(it) }
+            for ((k, pair) in under.withIndex()) {
+                val (r, style) = pair
+                val save = canvas.save()
+                canvas.translate(r.left, r.top)
+                canvas.clipRect(0f, 0f, style.width, style.height)
+                val bg = pdfs[ids[k]]
+                PagePainter.drawPaper(canvas, style, background = if (bg != null && source != null) {
+                    { c -> PdfPageSource.drawBlocking(c, source, bg, style.width, style.height, pxPerPt) }
+                } else null)
+                canvas.restoreToCount(save)
+            }
+            source?.close()
+        }
+    }
+
+    // ---- Pull up at the end to add a page ------------------------------------------------------
+
+    override fun canPull() = !viewOnly && pages.isNotEmpty()
+
+    /** Pull distance (screen px) that adds a page when released. */
+    private val pullToAdd get() = 120 * density
+
+    override fun onPullReleased(pull: Float) {
+        if (pull < pullToAdd) return
+        // The new page looks like the last one.
+        pages.add(PageState(Page(newId(), pages.last().page.style), mutableListOf()))
+        structureChanged()
+        goToPage(pages.lastIndex)
+    }
+
+    private val pullFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pullRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pullText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics)
+    }
+    private val pullOval = RectF()
+
+    /**
+     * While pulling past the last page: a circle that grows and fills its ring as the pull builds
+     * up, and turns into a "+" once releasing will add a page.
+     */
+    override fun drawOverlay(canvas: Canvas) {
+        if (pull <= 0f) return
+        val progress = (pull / pullToAdd).coerceAtMost(1f)
+        val ready = progress >= 1f
+        val accent = 0xFF4C6EF5.toInt()
+        val panel = if (darkDesk) 0xF22A2C31.toInt() else 0xF2FFFFFF.toInt()
+        val ink = if (darkDesk) 0xFFE9ECEF.toInt() else 0xFF212529.toInt()
+
+        val cx = (width + padLeft - padRight) / 2f
+        val label = if (ready) "Release to add a page" else "Pull up to add a page"
+        val textW = pullText.measureText(label)
+        // Label pill near the bottom, the circle above it.
+        val pillH = 36 * density
+        val pillBottom = height - padBottom + 24 * density
+        pullOval.set(cx - textW / 2 - 16 * density, pillBottom - pillH, cx + textW / 2 + 16 * density, pillBottom)
+        pullFill.color = panel
+        canvas.drawRoundRect(pullOval, pillH / 2, pillH / 2, pullFill)
+        pullText.color = ink
+        canvas.drawText(label, cx, pullOval.centerY() - (pullText.ascent() + pullText.descent()) / 2, pullText)
+
+        val maxR = 28 * density
+        val r = maxR * (0.45f + 0.55f * progress)
+        val cy = pullOval.top - 12 * density - maxR
+        pullFill.color = if (ready) accent else panel
+        canvas.drawCircle(cx, cy, r, pullFill)
+        pullRing.color = accent
+        pullRing.strokeWidth = 3 * density
+        pullOval.set(cx - r, cy - r, cx + r, cy + r)
+        pullOval.inset(3 * density, 3 * density)
+        if (!ready) canvas.drawArc(pullOval, -90f, 360f * progress, false, pullRing)
+        // "+" (white on the filled circle, accent while still pulling)
+        pullRing.color = if (ready) 0xFFFFFFFF.toInt() else accent
+        pullRing.strokeWidth = 2.5f * density
+        val arm = r * 0.38f
+        canvas.drawLine(cx - arm, cy, cx + arm, cy, pullRing)
+        canvas.drawLine(cx, cy - arm, cx, cy + arm, pullRing)
+    }
+
+    /**
+     * Grey desk around the pages; a mid grey in app dark mode (the paper keeps its colour), light
+     * enough that charcoal and black pages stand out from it.
+     */
+    var darkDesk = false
+        set(value) {
+            field = value
+            pageBorder.color = if (value) 0x40FFFFFF else 0x1F000000
+            redraw()
+        }
+    private val deskColor get() = if (darkDesk) 0xFF3B3E45.toInt() else 0xFFE7EAEE.toInt()
+    private val pageBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x1F000000
+        strokeWidth = 1f
+    }
+    private val pageRect = RectF()
+    private val pageToScreen = Matrix()
+
+    override fun drawContent(canvas: Canvas) {
+        canvas.drawColor(deskColor)
+        for ((i, state) in pages.withIndex()) {
+            val style = state.page.style
+            pageRect.set(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
+            docToScreen.mapRect(pageRect)
+            if (pageRect.bottom < 0 || pageRect.top > height) continue // off screen
+
+            canvas.drawRect(pageRect, pageBorder)
+            pageToScreen.set(docToScreen)
+            pageToScreen.preTranslate(lefts[i], tops[i])
+            val save = canvas.save()
+            canvas.concat(pageToScreen)
+            canvas.clipRect(0f, 0f, style.width, style.height)
+            val bg = state.page.pdf
+            val pdf = pdfPages
+            PagePainter.drawPaper(canvas, style, background = if (bg != null && pdf != null) {
+                { c -> pdf.draw(c, bg, style.width, style.height) }
+            } else null)
+            drawElements(canvas, state.elements)
+            for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, stroke, pageToScreen)
+            canvas.restoreToCount(save)
+        }
+        // Once the view stops moving, render the visible parts of PDF pages sharply.
+        if (pdfPages != null) {
+            removeCallbacks(sharpenPdf)
+            postDelayed(sharpenPdf, SHARPEN_DELAY_MS)
+        }
+    }
+
+    private val sharpenPdf = Runnable {
+        val pdf = pdfPages ?: return@Runnable
+        // Visible document area, with a quarter screen extra above and below for small scrolls.
+        val extra = height * 0.25f
+        val visible = RectF(toDocX(0f), toDocY(-extra), toDocX(width.toFloat()), toDocY(height + extra))
+        val requests = pages.indices.mapNotNull { i ->
+            val bg = pages[i].page.pdf ?: return@mapNotNull null
+            val style = pages[i].page.style
+            val r = RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
+            if (!r.intersect(visible)) return@mapNotNull null
+            r.offset(-lefts[i], -tops[i]) // into page points
+            PdfPageRenderer.DetailRequest(bg, r, scale)
+        }
+        pdf.requestDetail(requests)
+    }
+
+    private companion object {
+        /** How long the view must be still before PDF pages are re-rendered sharply. */
+        const val SHARPEN_DELAY_MS = 150L
+    }
+}

@@ -1,0 +1,1590 @@
+package io.github.parthkinkar.openink.canvas
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.os.Build
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.OverScroller
+import androidx.ink.authoring.InProgressStrokeId
+import androidx.ink.authoring.InProgressStrokesFinishedListener
+import androidx.ink.authoring.InProgressStrokesView
+import androidx.ink.brush.Brush
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import androidx.ink.strokes.Stroke
+import androidx.input.motionprediction.MotionEventPredictor
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.ShapeElement
+import io.github.parthkinkar.openink.model.TextElement
+import io.github.parthkinkar.openink.model.assetFiles
+import io.github.parthkinkar.openink.model.newId
+import io.github.parthkinkar.openink.model.Paper
+import java.util.Collections
+import java.util.IdentityHashMap
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * Shared base of every writing surface: pen input with low-latency ink, the eraser, pan, pinch-zoom,
+ * fling and undo/redo. Subclasses decide the layout:
+ * - [PagedCanvasView]: fixed-size pages stacked vertically.
+ * - [InfiniteCanvasView]: one endless canvas split into tiles.
+ *
+ * Both keep strokes in "regions" (a page, or a canvas tile). Each region has an origin in document
+ * coordinates; its strokes are stored relative to that origin.
+ *
+ * Coordinates: screen pixels ↔ document points via [docToScreen] (pan + zoom).
+ *
+ * Layers:
+ * 1. [contentLayer] draws background + finished strokes (implemented by [drawContent]).
+ * 2. [inProgressLayer] (Jetpack Ink) draws the stroke under the pen straight to the display's front
+ *    buffer for minimum latency, then hands it to layer 1 when the pen lifts.
+ *
+ * Input:
+ * - Stylus draws (or erases when the eraser tool, the pen's eraser end, or its side button is used).
+ * - One finger draws too, unless "stylus only" is on; then it scrolls.
+ * - Two fingers always pan and pinch-zoom.
+ */
+@SuppressLint("ViewConstructor")
+abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgressStrokesFinishedListener {
+
+    /** Read/write access to one region's strokes, plus its origin in document coordinates. */
+    protected class RegionAccess(
+        val key: String,
+        val originX: Float,
+        val originY: Float,
+        val strokes: MutableList<Stroke>,
+        /** Objects (pictures, text, shapes…), drawn under the ink. */
+        val elements: MutableList<Element>,
+    )
+
+    /** Strokes and objects removed from / added to one region by one action. */
+    protected class RegionChange(
+        val key: String,
+        val removed: List<Stroke>,
+        val added: List<Stroke>,
+        val removedElements: List<Element> = emptyList(),
+        val addedElements: List<Element> = emptyList(),
+    )
+
+    /** Pictures for this notebook's objects; set by the editor. */
+    var assets: AssetCache? = null
+
+    /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
+    protected fun drawElements(canvas: Canvas, elements: List<Element>) {
+        for (e in elements) if (!isHidden(e)) ElementPainter.draw(canvas, e, assets)
+    }
+
+    // ---- Settings from the toolbar -----------------------------------------------------------
+
+    var tool: Tool = Tool.PEN
+    var eraserMode: EraserMode = EraserMode.PARTIAL
+    var eraserSize: EraserSize = EraserSize.MEDIUM
+    lateinit var brush: Brush
+    var stylusOnly: Boolean = false
+    var selectMode: SelectMode = SelectMode.FREEHAND
+    /** View-only mode: nothing can be drawn, erased or selected; pen and fingers only scroll and zoom. */
+    var viewOnly: Boolean = false
+        set(value) {
+            field = value
+            if (value) clearSelection()
+        }
+
+    // ---- Callbacks to the screen -------------------------------------------------------------
+
+    /** A region's strokes changed (needs saving). */
+    var onRegionModified: (key: String) -> Unit = {}
+    /** Layout changed: pages added/removed/reordered, or a template changed (needs saving). */
+    var onStructureChanged: () -> Unit = {}
+    var onHistoryChanged: (canUndo: Boolean, canRedo: Boolean) -> Unit = { _, _ -> }
+    /** Pan or zoom changed. */
+    var onViewportChanged: () -> Unit = {}
+    /** Selection appeared, changed, disappeared, or started/stopped being dragged. */
+    var onSelectionChanged: () -> Unit = {}
+
+    // ---- What subclasses provide -------------------------------------------------------------
+
+    /** Area the user may scroll over, in document coordinates. */
+    protected abstract fun scrollBounds(out: RectF)
+
+    /** Draws the background and every finished stroke. [canvas] is in screen coordinates. */
+    protected abstract fun drawContent(canvas: Canvas)
+
+    /** Region a stroke starting at this document point belongs to, or null if it can't start here. */
+    protected abstract fun regionForNewStroke(docX: Float, docY: Float): RegionAccess?
+
+    /** Regions whose ink may overlap this document rectangle. */
+    protected abstract fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess>
+
+    /** A region by key; with [create], an empty one is made if needed (infinite canvas tiles). */
+    protected abstract fun region(key: String, create: Boolean): RegionAccess?
+
+    /**
+     * Paints the paper/background for [area] (document coordinates) on a canvas that is already in
+     * document coordinates at the given px-per-point scale. Used for selection screenshots; it
+     * runs on a background thread, so it must only use data captured when it was created.
+     */
+    protected abstract fun backgroundPainter(area: RectF): (Canvas, Float) -> Unit
+
+    /** Called after a region's strokes changed, before listeners hear about it (to refresh caches). */
+    protected open fun onRegionContentChanged(key: String) {}
+
+    /** Drawn on top of everything, in screen coordinates (e.g. the minimap). */
+    protected open fun drawOverlay(canvas: Canvas) {}
+
+    /** Lets a subclass take a touch first (e.g. dragging on the minimap). */
+    protected open fun handleOverlayTouch(event: MotionEvent): Boolean = false
+
+    /** The user panned, zoomed or flung the view. */
+    protected open fun onUserMovedViewport() {}
+
+    /** The user scrolled or zoomed (finger, pen in view-only, fling, minimap, zoom menu…). */
+    var onUserScroll: () -> Unit = {}
+
+    protected fun notifyUserScroll() {
+        onUserMovedViewport()
+        onUserScroll()
+    }
+
+    /** When locked, pinching doesn't change the zoom (two fingers still scroll). */
+    var zoomLocked = false
+
+    /** Zoom used when a notebook opens. */
+    protected open fun defaultScale(): Float = fitScale
+
+    /** Fits the current page on screen (pages only; the infinite canvas has no pages). */
+    open fun zoomToFitPage() {}
+
+    /** Pages: the current page's width fills the screen width. Canvas: all ink and objects fit. */
+    open fun zoomToFitContent() {}
+
+    // ---- Pull past the end ---------------------------------------------------------------------
+    // Scrolling on after the end of the document builds up a "pull" (screen px) instead of moving.
+    // Page notebooks use it for "pull up to add a page".
+
+    /** How far the user has dragged past the bottom end in the current gesture, screen px. */
+    protected var pull = 0f
+        private set
+
+    /** Whether dragging past the bottom builds up a [pull]. */
+    protected open fun canPull(): Boolean = false
+
+    /** The gesture ended with [pull] > 0 (the pull is reset afterwards). */
+    protected open fun onPullReleased(pull: Float) {}
+
+    /** A downward drag first undoes the pull; returns what's left of [dy] to scroll. */
+    private fun consumePull(dy: Float): Float {
+        if (pull <= 0f || dy <= 0f) return dy
+        val used = minOf(dy, pull)
+        pull -= used
+        redraw()
+        return dy - used
+    }
+
+    /**
+     * Pulling only counts in a gesture that started with the view already at the end, so a long
+     * swipe or fling that reaches the end never adds a page by accident.
+     */
+    private var pullArmed = false
+
+    private fun atBottomEnd(): Boolean {
+        scrollBounds(bounds)
+        return offsetY <= height - padBottom - bounds.bottom * scale + 1f ||
+            bounds.height() * scale <= height - padTop - padBottom
+    }
+
+    /** After clamping: [wantedOffsetY] lower than the clamped offset means the drag went past the end. */
+    private fun addPull(wantedOffsetY: Float) {
+        val over = offsetY - wantedOffsetY
+        if (over > 0f && pullArmed && canPull()) {
+            pull += over * PULL_RESISTANCE
+            redraw()
+        }
+    }
+
+    private fun endPull(release: Boolean) {
+        if (pull <= 0f) return
+        val p = pull
+        pull = 0f
+        redraw()
+        if (release) onPullReleased(p)
+    }
+
+    /** Paper colour under the middle of the screen; the pen palette follows it. */
+    open fun currentPaperArgb(): Int = android.graphics.Color.WHITE
+
+    /** Sets the zoom to [percent] (100 = default), keeping the middle of the screen in place. */
+    fun setZoomPercent(percent: Int) {
+        if (width == 0) return
+        val cx = (width + padLeft - padRight) / 2f
+        val cy = (height + padTop - padBottom) / 2f
+        val docX = toDocX(cx)
+        val docY = toDocY(cy)
+        scale = (fitScale * percent / 100f).coerceIn(fitScale * minZoom, fitScale * maxZoom)
+        offsetX = cx - docX * scale
+        offsetY = cy - docY * scale
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    /** Called at the end of every viewport change. */
+    protected open fun onViewportClamped() {}
+
+    protected open val minZoom = 0.35f // relative to the default zoom
+    protected open val maxZoom = 6f
+    protected val density = resources.displayMetrics.density
+
+    /** Breathing room around the content (desk margins). Subclasses override. */
+    protected open val sideMargin = 20 * density
+    protected open val topMargin = 12 * density
+    protected open val bottomMargin = 40 * density
+
+    /** Screen space covered by floating bars (toolbar etc.), in pixels; set by the editor screen. */
+    private val chrome = RectF(0f, 56 * density, 0f, 0f)
+
+    // Effective padding = desk margin + whatever the floating bars cover on that side.
+    protected val padLeft get() = chrome.left + sideMargin
+    protected val padRight get() = chrome.right + sideMargin
+    protected val padTop get() = chrome.top + topMargin
+    protected val padBottom get() = chrome.bottom + bottomMargin
+
+    /**
+     * Tells the canvas which edges the floating bars cover, so pages are laid out next to them
+     * (e.g. a left-side toolbar pushes the page to the right). Values in pixels.
+     */
+    fun setChromeInsets(left: Float, top: Float, right: Float, bottom: Float) {
+        if (chrome.left == left && chrome.top == top && chrome.right == right && chrome.bottom == bottom) return
+        val firstLayout = width == 0
+        val relativeZoom = scale / fitScale
+        val topDocY = (padTop - offsetY) / scale
+        val leftDocX = (padLeft - offsetX) / scale
+        chrome.set(left, top, right, bottom)
+        if (firstLayout) return
+        fitScale = computeFitScale(width)
+        scale = fitScale * relativeZoom
+        offsetY = padTop - topDocY * scale
+        offsetX = padLeft - leftDocX * scale
+        clampViewport()
+    }
+
+    // ---- Viewport (pan / zoom) ---------------------------------------------------------------
+
+    protected var scale = 1f
+    protected var offsetX = 0f
+    protected var offsetY = 0f
+    /** Default zoom: an A4 page width fills the free width. Same for both layouts, so ink sizes match. */
+    protected var fitScale = 1f
+    protected val docToScreen = Matrix()
+    private val bounds = RectF()
+
+    /** Zoom relative to the default, in percent. */
+    fun zoomPercent(): Int = (scale / fitScale * 100).roundToInt()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (oldw == 0) {
+            resetViewport()
+        } else {
+            // Rotation: keep the same relative zoom and the same spot at the top-left.
+            val relativeZoom = scale / fitScale
+            val topDocY = (padTop - offsetY) / scale
+            val leftDocX = (padLeft - offsetX) / scale
+            fitScale = computeFitScale(w)
+            scale = fitScale * relativeZoom
+            offsetY = padTop - topDocY * scale
+            offsetX = padLeft - leftDocX * scale
+            clampViewport()
+        }
+    }
+
+    private fun computeFitScale(w: Int) =
+        ((w - chrome.left - chrome.right - 2 * PAGE_SIDE_MARGIN_DP * density) / Paper.WIDTH).coerceAtLeast(0.1f)
+
+    /** Default zoom, scrolled to the top-left of the scroll area. */
+    protected fun resetViewport() {
+        if (width == 0) return
+        fitScale = computeFitScale(width)
+        scale = defaultScale()
+        scrollBounds(bounds)
+        offsetX = padLeft - bounds.left * scale
+        offsetY = padTop - bounds.top * scale
+        clampViewport()
+    }
+
+    /** Keeps the view inside [scrollBounds], centring content that is smaller than the free area. */
+    protected fun clampViewport() {
+        scrollBounds(bounds)
+        val contentW = bounds.width() * scale
+        val contentH = bounds.height() * scale
+        val availableW = width - padLeft - padRight
+        offsetX = if (contentW <= availableW) {
+            padLeft + (availableW - contentW) / 2 - bounds.left * scale
+        } else {
+            offsetX.coerceIn(width - padRight - bounds.right * scale, padLeft - bounds.left * scale)
+        }
+        val availableH = height - padTop - padBottom
+        offsetY = if (contentH <= availableH) {
+            padTop - bounds.top * scale
+        } else {
+            offsetY.coerceIn(height - padBottom - bounds.bottom * scale, padTop - bounds.top * scale)
+        }
+        docToScreen.setScale(scale, scale)
+        docToScreen.postTranslate(offsetX, offsetY)
+        contentLayer.invalidate()
+        onViewportClamped()
+        onViewportChanged()
+    }
+
+    /** Zooms and scrolls so [rect] (document coordinates) fills the free area. */
+    protected fun showRect(rect: RectF) {
+        if (width == 0 || rect.isEmpty) return
+        val availableW = width - chrome.left - chrome.right - 2 * PAGE_SIDE_MARGIN_DP * density
+        val availableH = height - padTop - padBottom
+        scale = minOf(availableW / rect.width(), availableH / rect.height())
+            .coerceIn(fitScale * minZoom, fitScale * maxZoom)
+        offsetX = chrome.left + (width - chrome.left - chrome.right) / 2f - rect.centerX() * scale
+        offsetY = padTop + availableH / 2f - rect.centerY() * scale
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    /**
+     * Zooms so the document x-range [left]..[right] exactly fills the free width (no side margins),
+     * keeping the document point in the middle of the screen at the same height.
+     */
+    protected fun fitWidth(left: Float, right: Float) {
+        if (width == 0 || right <= left) return
+        val cy = (height + padTop - padBottom) / 2f
+        val docY = toDocY(cy)
+        val freeW = width - chrome.left - chrome.right
+        scale = (freeW / (right - left)).coerceIn(fitScale * minZoom, fitScale * maxZoom)
+        offsetX = chrome.left + (freeW - (right - left) * scale) / 2f - left * scale
+        offsetY = cy - docY * scale
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    /** Centres the view on a document point at the current zoom. */
+    protected fun centerOn(docX: Float, docY: Float) {
+        offsetX = (width + chrome.left - chrome.right) / 2f - docX * scale
+        offsetY = (height + chrome.top - chrome.bottom) / 2f - docY * scale
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    /** Visible area in document coordinates. */
+    protected fun visibleDocRect(out: RectF) {
+        out.set(toDocX(0f), toDocY(0f), toDocX(width.toFloat()), toDocY(height.toFloat()))
+    }
+
+    protected fun toDocX(x: Float) = (x - offsetX) / scale
+    protected fun toDocY(y: Float) = (y - offsetY) / scale
+
+    // ---- Rendering ---------------------------------------------------------------------------
+
+    protected val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer.create()
+    private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x99000000.toInt()
+        strokeWidth = 1.5f * resources.displayMetrics.density
+    }
+    private var eraserCursorX = Float.NaN
+    private var eraserCursorY = Float.NaN
+
+    private val contentLayer = object : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            drawContent(canvas)
+            drawSelection(canvas)
+            if (!eraserCursorX.isNaN()) {
+                canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
+            }
+            drawOverlay(canvas)
+        }
+    }
+
+    /** Redraws the content layer (after any change to strokes or layout). */
+    protected fun redraw() = contentLayer.invalidate()
+
+    /** Redraw request from outside, e.g. when a picture finished loading. */
+    fun refresh() = redraw()
+
+    // ---- Low-latency ink ---------------------------------------------------------------------
+
+    private val inProgressLayer = InProgressStrokesView(context)
+    private val predictor = MotionEventPredictor.newInstance(this)
+    /** Which region each in-progress stroke belongs to. */
+    private val strokeRegions = mutableMapOf<InProgressStrokeId, String>()
+
+    init {
+        addView(contentLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(inProgressLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        inProgressLayer.addFinishedStrokesListener(this)
+        inProgressLayer.eagerInit()
+    }
+
+    override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
+        for ((id, stroke) in strokes) {
+            val key = strokeRegions.remove(id) ?: continue
+            val region = region(key, create = true) ?: continue
+            region.strokes += stroke
+            record(listOf(RegionChange(key, removed = emptyList(), added = listOf(stroke))))
+            markModified(key)
+        }
+        redraw()
+        // Remove from the fast layer only once the normal layer will draw them (no flicker).
+        inProgressLayer.removeFinishedStrokes(strokes.keys)
+    }
+
+    protected fun markModified(key: String) {
+        onRegionContentChanged(key)
+        onRegionModified(key)
+    }
+
+    // ---- Touch input -------------------------------------------------------------------------
+
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE }
+
+    private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
+
+    private var mode = Mode.IDLE
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var activeStrokeId: InProgressStrokeId? = null
+    private var activeIsStylus = false
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastSpan = 0f
+    private var velocityTracker: VelocityTracker? = null
+    private val scroller = OverScroller(context)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroller.forceFinished(true)
+                pullArmed = atBottomEnd()
+                beginSinglePointer(event, event.actionIndex)
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val newIsStylus = isStylus(event.getToolType(event.actionIndex))
+                when {
+                    // Pen touches down while a finger (likely a palm) is working: drop the finger's action.
+                    newIsStylus && !activeIsStylus && (mode == Mode.DRAW || mode == Mode.ERASE || mode.isSelecting) -> {
+                        abortCurrent(event)
+                        beginSinglePointer(event, event.actionIndex)
+                    }
+                    // While the pen is down, ignore extra fingers (palm).
+                    activeIsStylus && (mode == Mode.DRAW || mode == Mode.ERASE || mode.isSelecting) -> Unit
+                    else -> {
+                        abortCurrent(event)
+                        beginZoom(event)
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> when (mode) {
+                Mode.DRAW -> moveDraw(event)
+                Mode.ERASE -> moveErase(event)
+                Mode.PAN -> movePan(event)
+                Mode.ZOOM -> moveZoom(event)
+                Mode.LASSO -> moveLasso(event)
+                Mode.MOVE, Mode.SCALE, Mode.ROTATE -> moveTransform(event)
+                Mode.IDLE -> Unit
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (mode == Mode.ZOOM) {
+                    if (event.pointerCount - 1 >= 2) {
+                        beginZoom(event, excludeIndex = event.actionIndex)
+                    } else {
+                        // One finger left: keep scrolling with it, never start drawing mid-gesture.
+                        val remaining = if (event.actionIndex == 0) 1 else 0
+                        startPan(event, remaining)
+                    }
+                } else if (event.getPointerId(event.actionIndex) == activePointerId) {
+                    finishCurrent(event)
+                }
+            }
+
+            MotionEvent.ACTION_UP -> finishCurrent(event)
+
+            MotionEvent.ACTION_CANCEL -> {
+                abortCurrent(event)
+                endPull(release = false)
+            }
+        }
+        return true
+    }
+
+    private fun beginSinglePointer(event: MotionEvent, index: Int) {
+        val toolType = event.getToolType(index)
+        val stylus = isStylus(toolType)
+        val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
+        when {
+            viewOnly -> startPan(event, index) // view-only: pen and finger just scroll
+            !stylus && stylusOnly -> startPan(event, index)
+            erase -> startErase(event, index, stylus)
+            tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
+            else -> startDraw(event, index, stylus)
+        }
+    }
+
+    private fun isStylus(toolType: Int) =
+        toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+
+    // Drawing
+
+    private fun startDraw(event: MotionEvent, index: Int, stylus: Boolean) {
+        val region = regionForNewStroke(toDocX(event.getX(index)), toDocY(event.getY(index))) ?: return
+        val screenToDoc = Matrix().also { docToScreen.invert(it) }
+        val strokeToDoc = Matrix().apply { setTranslate(region.originX, region.originY) }
+
+        requestUnbufferedDispatch(event)
+        predictor.record(event)
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        val id = inProgressLayer.startStroke(event, activePointerId, brush, screenToDoc, strokeToDoc)
+        strokeRegions[id] = region.key
+        activeStrokeId = id
+        mode = Mode.DRAW
+    }
+
+    private fun moveDraw(event: MotionEvent) {
+        val id = activeStrokeId ?: return
+        if (event.findPointerIndex(activePointerId) < 0) return
+        predictor.record(event)
+        val prediction = predictor.predict()
+        try {
+            inProgressLayer.addToStroke(event, activePointerId, id, prediction)
+        } finally {
+            prediction?.recycle()
+        }
+    }
+
+    // Erasing
+
+    private var eraseLastX = 0f
+    private var eraseLastY = 0f
+    private val eraseRemoved = mutableMapOf<String, MutableList<Stroke>>()
+    private val eraseAdded = mutableMapOf<String, MutableList<Stroke>>()
+
+    private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        mode = Mode.ERASE
+        eraseRemoved.clear()
+        eraseAdded.clear()
+        val x = event.getX(index)
+        val y = event.getY(index)
+        eraseLastX = toDocX(x)
+        eraseLastY = toDocY(y)
+        eraseSegment(eraseLastX, eraseLastY, eraseLastX, eraseLastY)
+        eraserCursorX = x
+        eraserCursorY = y
+        redraw()
+    }
+
+    private fun moveErase(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        // Use the in-between samples too, so fast eraser swipes don't skip strokes.
+        for (h in 0 until event.historySize) {
+            eraseTo(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)))
+        }
+        eraseTo(toDocX(event.getX(index)), toDocY(event.getY(index)))
+        eraserCursorX = event.getX(index)
+        eraserCursorY = event.getY(index)
+        redraw()
+    }
+
+    private fun eraseTo(x: Float, y: Float) {
+        eraseSegment(eraseLastX, eraseLastY, x, y)
+        eraseLastX = x
+        eraseLastY = y
+    }
+
+    private fun eraseSegment(ax: Float, ay: Float, bx: Float, by: Float) {
+        val r = eraserSize.radiusDp * density / scale
+        val regions = regionsIn(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r)
+        for (region in regions) {
+            // Eraser path in the region's own coordinates.
+            val lax = ax - region.originX
+            val lay = ay - region.originY
+            val lbx = bx - region.originX
+            val lby = by - region.originY
+            var changed = false
+            when (eraserMode) {
+                EraserMode.STROKE -> {
+                    for (stroke in Eraser.strokesTouched(region.strokes, lax, lay, lbx, lby, r)) {
+                        region.strokes.remove(stroke)
+                        trackErased(region.key, stroke)
+                        changed = true
+                    }
+                }
+                EraserMode.PARTIAL -> {
+                    val iterator = region.strokes.listIterator()
+                    while (iterator.hasNext()) {
+                        val stroke = iterator.next()
+                        val pieces = Eraser.cut(stroke, lax, lay, lbx, lby, r) ?: continue
+                        iterator.remove()
+                        trackErased(region.key, stroke)
+                        for (piece in pieces) {
+                            iterator.add(piece)
+                            eraseAdded.getOrPut(region.key) { mutableListOf() } += piece
+                        }
+                        changed = true
+                    }
+                }
+            }
+            if (changed) markModified(region.key)
+        }
+    }
+
+    /** A stroke made earlier in this same eraser swipe isn't an original, so it isn't undo history. */
+    private fun trackErased(key: String, stroke: Stroke) {
+        val added = eraseAdded[key]
+        if (added != null && added.remove(stroke)) return
+        eraseRemoved.getOrPut(key) { mutableListOf() } += stroke
+    }
+
+    private fun endErase() {
+        val changes = (eraseRemoved.keys + eraseAdded.keys).map { key ->
+            RegionChange(key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList())
+        }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() }
+        if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
+        eraseRemoved.clear()
+        eraseAdded.clear()
+        eraserCursorX = Float.NaN
+        redraw()
+    }
+
+    // Panning and zooming
+
+    private fun startPan(event: MotionEvent, index: Int) {
+        inProgressLayer.requestHandoff()
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = false
+        lastX = event.getX(index)
+        lastY = event.getY(index)
+        mode = Mode.PAN
+        velocityTracker?.recycle()
+        velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+    }
+
+    private fun movePan(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        velocityTracker?.addMovement(event)
+        offsetX += event.getX(index) - lastX
+        offsetY += consumePull(event.getY(index) - lastY)
+        val wantedY = offsetY
+        lastX = event.getX(index)
+        lastY = event.getY(index)
+        clampViewport()
+        addPull(wantedY)
+        notifyUserScroll()
+    }
+
+    private fun beginZoom(event: MotionEvent, excludeIndex: Int = -1) {
+        // Strokes waiting to move from the fast layer must land before the view moves.
+        inProgressLayer.requestHandoff()
+        val (cx, cy, span) = twoFingerState(event, excludeIndex)
+        lastX = cx
+        lastY = cy
+        lastSpan = span
+        mode = Mode.ZOOM
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    private fun moveZoom(event: MotionEvent) {
+        if (event.pointerCount < 2) return
+        val (cx, cy, span) = twoFingerState(event, -1)
+        // Keep the document point under the fingers fixed while scaling.
+        val docX = toDocX(lastX)
+        val docY = toDocY(lastY)
+        if (lastSpan > 0f && span > 0f && !zoomLocked) {
+            scale = (scale * span / lastSpan).coerceIn(fitScale * minZoom, fitScale * maxZoom)
+        }
+        offsetX = cx - docX * scale
+        offsetY = cy - docY * scale - (cy - lastY - consumePull(cy - lastY))
+        val wantedY = offsetY
+        lastX = cx
+        lastY = cy
+        lastSpan = span
+        clampViewport()
+        addPull(wantedY)
+        notifyUserScroll()
+    }
+
+    private fun twoFingerState(event: MotionEvent, excludeIndex: Int): Triple<Float, Float, Float> {
+        val indices = (0 until event.pointerCount).filter { it != excludeIndex }.take(2)
+        if (indices.size < 2) return Triple(event.getX(indices[0]), event.getY(indices[0]), 0f)
+        val (a, b) = indices
+        val cx = (event.getX(a) + event.getX(b)) / 2
+        val cy = (event.getY(a) + event.getY(b)) / 2
+        val span = hypot(event.getX(a) - event.getX(b), event.getY(a) - event.getY(b))
+        return Triple(cx, cy, span)
+    }
+
+    private val flingStep = object : Runnable {
+        override fun run() {
+            if (scroller.computeScrollOffset()) {
+                offsetX = scroller.currX.toFloat()
+                offsetY = scroller.currY.toFloat()
+                clampViewport()
+                notifyUserScroll()
+                postOnAnimation(this)
+            }
+        }
+    }
+
+    private fun fling(vx: Float, vy: Float) {
+        scrollBounds(bounds)
+        val minX = (width - padRight - bounds.right * scale).coerceAtMost(offsetX)
+        val maxX = (padLeft - bounds.left * scale).coerceAtLeast(offsetX)
+        val minY = (height - padBottom - bounds.bottom * scale).coerceAtMost(offsetY)
+        val maxY = (padTop - bounds.top * scale).coerceAtLeast(offsetY)
+        scroller.fling(
+            offsetX.roundToInt(), offsetY.roundToInt(), vx.roundToInt(), vy.roundToInt(),
+            minX.roundToInt(), maxX.roundToInt(), minY.roundToInt(), maxY.roundToInt(),
+        )
+        postOnAnimation(flingStep)
+    }
+
+    // Ending a gesture
+
+    private fun finishCurrent(event: MotionEvent) {
+        when (mode) {
+            Mode.DRAW -> {
+                val id = activeStrokeId
+                if (id != null) {
+                    // Android marks touches it decided were a palm as canceled (Android 13+).
+                    val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                    if (canceled) {
+                        inProgressLayer.cancelStroke(id, event)
+                        strokeRegions.remove(id)
+                    } else {
+                        predictor.record(event)
+                        inProgressLayer.finishStroke(event, activePointerId, id)
+                    }
+                }
+            }
+            Mode.ERASE -> endErase()
+            Mode.LASSO -> endLasso()
+            Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
+            Mode.PAN -> velocityTracker?.let {
+                it.addMovement(event)
+                it.computeCurrentVelocity(1000)
+                val vy = it.getYVelocity(activePointerId)
+                if (pull > 0f) {
+                    // A quick flick at the end is just scrolling; only a pull that is let go counts.
+                    endPull(release = vy > -FLICK_VELOCITY_DP * density)
+                } else if (event.findPointerIndex(activePointerId) >= 0) {
+                    fling(it.getXVelocity(activePointerId), vy)
+                }
+            } ?: endPull(release = true)
+            Mode.ZOOM -> endPull(release = true)
+            Mode.IDLE -> Unit
+        }
+        resetPointer()
+    }
+
+    private fun abortCurrent(event: MotionEvent) {
+        when (mode) {
+            Mode.DRAW -> activeStrokeId?.let {
+                inProgressLayer.cancelStroke(it, event)
+                strokeRegions.remove(it)
+            }
+            Mode.ERASE -> endErase() // keep what was erased; it's in undo history
+            Mode.LASSO -> cancelLasso()
+            Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
+            else -> Unit
+        }
+        resetPointer()
+    }
+
+    private fun resetPointer() {
+        mode = Mode.IDLE
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        activeStrokeId = null
+        activeIsStylus = false
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    // ---- Selection (lasso tool) --------------------------------------------------------------
+
+    /** A selected stroke or object, and the region it lives in. Exactly one of the two is set. */
+    private class Selected(val key: String, val stroke: Stroke? = null, val element: Element? = null)
+
+    private var selection: List<Selected> = emptyList()
+    /** Bounds of everything selected, document coordinates. */
+    private val selectionBounds = RectF()
+    /** Strokes drawn by the selection overlay (with the live transform) instead of by [drawContent]. */
+    private val hidden: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
+    /** Same for objects, by id. */
+    private val hiddenElements = mutableSetOf<String>()
+    /** Transform being dragged right now (document → document); applied for real on release. */
+    private val live = Matrix()
+    private var liveSizeScale = 1f
+    private var liveAngle = 0f
+
+    /** Lasso path while it's being drawn. */
+    private var lassoXs = FloatArray(256)
+    private var lassoYs = FloatArray(256)
+    private var lassoCount = 0
+    private val lassoPath = Path()
+
+    // Gesture anchors (document coordinates).
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
+    private var anchorX = 0f
+    private var anchorY = 0f
+    private var startDistance = 1f
+    private var gestureMoved = false
+
+    /** Subclasses skip these while drawing; the selection overlay draws them instead. */
+    protected fun isHidden(stroke: Stroke) = hidden.isNotEmpty() && stroke in hidden
+    protected fun isHidden(element: Element) = hiddenElements.isNotEmpty() && element.id in hiddenElements
+
+    fun hasSelection() = selection.isNotEmpty()
+
+    /** Selection bounds on screen, or null when nothing is selected or it's being dragged. */
+    fun selectionScreenRect(): RectF? {
+        if (selection.isEmpty() || mode.isSelecting) return null
+        return RectF(selectionBounds).also { docToScreen.mapRect(it) }
+    }
+
+    /** Pen strokes or shapes are selected (things a line style applies to). */
+    /** Colour of the first selected stroke (to start the colour picker from), or null. */
+    fun selectionColor(): Int? = selection.firstNotNullOfOrNull { it.stroke?.brush?.colorIntArgb }
+
+    fun selectionHasPenStrokes() = selection.any {
+        (it.stroke != null && !Brushes.isHighlighter(it.stroke.brush.family)) || it.element is ShapeElement
+    }
+
+    /** Line style shared by every selected pen stroke and shape, or null if mixed. */
+    fun selectionLineStyle(): LineStyle? = selection.mapNotNull { item ->
+        item.stroke?.let { Brushes.lineStyleOf(it.brush.family) }
+            ?: (item.element as? ShapeElement)?.let { s -> LineStyle.entries.firstOrNull { it.name == s.lineStyle } }
+    }.distinct().singleOrNull()
+
+    fun clearSelection() {
+        if (selection.isEmpty() && hidden.isEmpty() && hiddenElements.isEmpty()) return
+        selection = emptyList()
+        hidden.clear()
+        hiddenElements.clear()
+        redraw()
+        onSelectionChanged()
+    }
+
+    private fun setSelection(items: List<Selected>) {
+        selection = items
+        recomputeSelectionBounds()
+        redraw()
+        onSelectionChanged()
+    }
+
+    /** Bounds of one selected item in document coordinates. */
+    private fun itemBounds(item: Selected, out: RectF): Boolean {
+        val region = region(item.key, create = false) ?: return false
+        item.stroke?.let { return SelectionMath.bounds(it, region.originX, region.originY, out) }
+        item.element?.let { ElementGeometry.bounds(it, region.originX, region.originY, out); return true }
+        return false
+    }
+
+    private fun recomputeSelectionBounds() {
+        val r = RectF()
+        var first = true
+        for (item in selection) {
+            if (!itemBounds(item, r)) continue
+            if (first) selectionBounds.set(r) else selectionBounds.union(r)
+            first = false
+        }
+        if (first) selection = emptyList()
+    }
+
+    private fun startSelectGesture(event: MotionEvent, index: Int, stylus: Boolean) {
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        val x = event.getX(index)
+        val y = event.getY(index)
+        gestureStartX = toDocX(x)
+        gestureStartY = toDocY(y)
+        gestureMoved = false
+
+        if (selection.isNotEmpty()) {
+            val handle = hitHandle(x, y)
+            if (handle != null) {
+                beginTransform(handle)
+                return
+            }
+            clearSelection()
+        }
+        // Start a new lasso.
+        mode = Mode.LASSO
+        lassoCount = 0
+        addLassoPoint(gestureStartX, gestureStartY)
+        redraw()
+    }
+
+    private enum class Handle { MOVE, ROTATE, TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT }
+
+    /** Selection frame on screen, padded so handles sit just outside the ink. */
+    private fun screenFrame(out: RectF) {
+        out.set(selectionBounds)
+        docToScreen.mapRect(out)
+        out.inset(-FRAME_PAD_DP * density, -FRAME_PAD_DP * density)
+    }
+
+    private fun hitHandle(x: Float, y: Float): Handle? {
+        val f = RectF().also(::screenFrame)
+        val touch = HANDLE_TOUCH_DP * density
+        fun near(px: Float, py: Float) = hypot(x - px, y - py) <= touch
+        return when {
+            near(f.centerX(), f.top - ROTATE_HANDLE_DP * density) -> Handle.ROTATE
+            near(f.left, f.top) -> Handle.TOP_LEFT
+            near(f.right, f.top) -> Handle.TOP_RIGHT
+            near(f.right, f.bottom) -> Handle.BOTTOM_RIGHT
+            near(f.left, f.bottom) -> Handle.BOTTOM_LEFT
+            f.contains(x, y) -> Handle.MOVE
+            else -> null
+        }
+    }
+
+    private fun beginTransform(handle: Handle) {
+        live.reset()
+        liveSizeScale = 1f
+        liveAngle = 0f
+        val b = selectionBounds
+        mode = when (handle) {
+            Handle.MOVE -> Mode.MOVE
+            Handle.ROTATE -> Mode.ROTATE
+            else -> Mode.SCALE
+        }
+        when (handle) {
+            Handle.ROTATE -> { anchorX = b.centerX(); anchorY = b.centerY() }
+            // Resize about the opposite corner.
+            Handle.TOP_LEFT -> { anchorX = b.right; anchorY = b.bottom }
+            Handle.TOP_RIGHT -> { anchorX = b.left; anchorY = b.bottom }
+            Handle.BOTTOM_RIGHT -> { anchorX = b.left; anchorY = b.top }
+            Handle.BOTTOM_LEFT -> { anchorX = b.right; anchorY = b.top }
+            Handle.MOVE -> Unit
+        }
+        startDistance = hypot(gestureStartX - anchorX, gestureStartY - anchorY).coerceAtLeast(0.01f)
+        hidden.clear()
+        hiddenElements.clear()
+        selection.forEach { item ->
+            item.stroke?.let { hidden += it }
+            item.element?.let { hiddenElements += it.id }
+        }
+        redraw()
+        onSelectionChanged()
+    }
+
+    private fun moveTransform(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        val x = toDocX(event.getX(index))
+        val y = toDocY(event.getY(index))
+        if (!gestureMoved && hypot(x - gestureStartX, y - gestureStartY) * scale > TOUCH_SLOP_DP * density) gestureMoved = true
+        if (!gestureMoved) return
+        when (mode) {
+            Mode.MOVE -> live.setTranslate(x - gestureStartX, y - gestureStartY)
+            Mode.SCALE -> {
+                liveSizeScale = (hypot(x - anchorX, y - anchorY) / startDistance).coerceIn(0.1f, 10f)
+                live.setScale(liveSizeScale, liveSizeScale, anchorX, anchorY)
+            }
+            Mode.ROTATE -> {
+                val start = Math.toDegrees(atan2(gestureStartY - anchorY, gestureStartX - anchorX).toDouble())
+                val now = Math.toDegrees(atan2(y - anchorY, x - anchorX).toDouble())
+                var angle = normalizeDegrees((now - start).toFloat())
+                // Snap to multiples of 45° when close.
+                val snap = (angle / 45f).roundToInt() * 45f
+                if (abs(angle - snap) < SNAP_DEGREES) angle = snap
+                liveAngle = angle
+                live.setRotate(angle, anchorX, anchorY)
+            }
+            else -> Unit
+        }
+        redraw()
+    }
+
+    private fun endTransform(commit: Boolean) {
+        val apply = commit && gestureMoved
+        hidden.clear()
+        hiddenElements.clear()
+        if (apply) applyTransform(Matrix(live), liveSizeScale) else redraw()
+        live.reset()
+        onSelectionChanged()
+    }
+
+    /** Rotates the selection by [degrees] about its centre (positive = clockwise). */
+    fun rotateSelection(degrees: Float) {
+        if (selection.isEmpty() || degrees % 360f == 0f) return
+        applyTransform(Matrix().apply { setRotate(degrees, selectionBounds.centerX(), selectionBounds.centerY()) }, 1f)
+    }
+
+    /**
+     * Moves/resizes/rotates the selection for real. Strokes are rebuilt from their pen samples,
+     * objects get a new box; each item moves to whichever region (page or tile) it now sits in.
+     * One undo step.
+     */
+    private fun applyTransform(transform: Matrix, sizeScale: Float) {
+        val changes = ChangeSet()
+        val result = ArrayList<Selected>(selection.size)
+        val r = RectF()
+        val center = FloatArray(2)
+        for (item in selection) {
+            val from = region(item.key, create = false) ?: continue
+            if (!itemBounds(item, r)) continue
+            center[0] = r.centerX(); center[1] = r.centerY()
+            transform.mapPoints(center)
+            val to = regionForNewStroke(center[0], center[1]) ?: from
+            val stroke = item.stroke
+            val element = item.element
+            if (stroke != null) {
+                val moved = SelectionMath.transformed(
+                    stroke, from.originX, from.originY, transform, sizeScale, to.originX, to.originY,
+                ) ?: continue
+                from.strokes.remove(stroke)
+                to.strokes.add(moved)
+                changes.remove(from.key, stroke)
+                changes.add(to.key, moved)
+                result += Selected(to.key, stroke = moved)
+            } else if (element != null) {
+                val moved = ElementGeometry.transformed(element, from.originX, from.originY, transform, to.originX, to.originY)
+                from.elements.remove(element)
+                to.elements.add(moved)
+                changes.removeElement(from.key, element)
+                changes.addElement(to.key, moved)
+                result += Selected(to.key, element = moved)
+            }
+        }
+        changes.commit()
+        setSelection(result)
+    }
+
+    /**
+     * Changes the look of each selected item: [stroke] gives a stroke's new brush, [element] an
+     * object's new version (return the same instance for "no change"). Items keep their place in
+     * the drawing order. One undo step.
+     */
+    private fun restyle(stroke: (Brush) -> Brush, element: (Element) -> Element) {
+        val changes = ChangeSet()
+        val result = ArrayList<Selected>(selection.size)
+        for (item in selection) {
+            val region = region(item.key, create = false) ?: continue
+            val s = item.stroke
+            val e = item.element
+            if (s != null) {
+                val brush = stroke(s.brush)
+                if (brush == s.brush) { result += item; continue }
+                val restyled = s.copy(brush)
+                val i = region.strokes.indexOf(s)
+                if (i < 0) continue
+                region.strokes[i] = restyled
+                changes.remove(item.key, s)
+                changes.add(item.key, restyled)
+                result += Selected(item.key, stroke = restyled)
+            } else if (e != null) {
+                val restyled = element(e)
+                if (restyled === e) { result += item; continue }
+                val i = region.elements.indexOf(e)
+                if (i < 0) continue
+                region.elements[i] = restyled
+                changes.removeElement(item.key, e)
+                changes.addElement(item.key, restyled)
+                result += Selected(item.key, element = restyled)
+            }
+        }
+        changes.commit()
+        setSelection(result)
+    }
+
+    fun recolorSelection(colorArgb: Int) = restyle(
+        stroke = { Brushes.recolor(it, colorArgb) },
+        element = { e ->
+            when (e) {
+                is TextElement -> e.copy(colorArgb = colorArgb)
+                is ShapeElement -> e.copy(strokeArgb = colorArgb)
+                else -> e // pictures and PDF pages have no single colour
+            }
+        },
+    )
+
+    /** [index] into [Brushes.selectionWidths]. Shapes use the pen width. */
+    fun setSelectionWidth(index: Int) {
+        val (pen, highlighter) = Brushes.selectionWidths[index]
+        restyle(
+            stroke = { it.copy(size = if (Brushes.isHighlighter(it.family)) highlighter else pen) },
+            element = { e -> if (e is ShapeElement) e.copy(strokeWidth = pen * 1.2f) else e },
+        )
+    }
+
+    /** Applies to pen strokes and shapes; highlighter strokes and pictures keep their look. */
+    fun setSelectionLineStyle(style: LineStyle) = restyle(
+        stroke = { if (Brushes.isHighlighter(it.family)) it else it.copy(family = Brushes.penFamily(style)) },
+        element = { e -> if (e is ShapeElement) e.copy(lineStyle = style.name) else e },
+    )
+
+    fun deleteSelection() {
+        if (selection.isEmpty()) return
+        val changes = ChangeSet()
+        for (item in selection) {
+            val region = region(item.key, create = false) ?: continue
+            item.stroke?.let { if (region.strokes.remove(it)) changes.remove(item.key, it) }
+            item.element?.let { if (region.elements.remove(it)) changes.removeElement(item.key, it) }
+        }
+        changes.commit()
+        clearSelection()
+    }
+
+    fun copySelection() {
+        if (selection.isEmpty()) return
+        val toOrigin = Matrix().apply { setTranslate(-selectionBounds.left, -selectionBounds.top) }
+        val strokes = ArrayList<Stroke>()
+        val elements = ArrayList<Element>()
+        for (item in selection) {
+            val region = region(item.key, create = false) ?: continue
+            item.stroke?.let { s ->
+                SelectionMath.transformed(s, region.originX, region.originY, toOrigin, 1f, 0f, 0f)?.let(strokes::add)
+            }
+            item.element?.let { e ->
+                elements += ElementGeometry.transformed(e, region.originX, region.originY, toOrigin, 0f, 0f)
+            }
+        }
+        InkClipboard.set(strokes, elements, assets?.dir, selectionBounds.width(), selectionBounds.height())
+        onSelectionChanged()
+    }
+
+    fun cutSelection() {
+        copySelection()
+        deleteSelection()
+    }
+
+    /** Pastes the clipboard in the middle of the free screen area and selects it. One undo step. */
+    fun paste() {
+        if (InkClipboard.isEmpty() || width == 0) return
+        val cx = toDocX((width + padLeft - padRight) / 2f)
+        val cy = toDocY((height + padTop - padBottom) / 2f)
+        val place = Matrix().apply { setTranslate(cx - InkClipboard.width / 2, cy - InkClipboard.height / 2) }
+        importClipboardAssets()
+        val changes = ChangeSet()
+        val pasted = ArrayList<Selected>()
+        val r = RectF()
+        val center = FloatArray(2)
+        for (stroke in InkClipboard.strokes) {
+            if (!SelectionMath.bounds(stroke, 0f, 0f, r)) continue
+            center[0] = r.centerX(); center[1] = r.centerY()
+            place.mapPoints(center)
+            val to = regionForNewStroke(center[0], center[1]) ?: continue
+            val placed = SelectionMath.transformed(stroke, 0f, 0f, place, 1f, to.originX, to.originY) ?: continue
+            to.strokes.add(placed)
+            changes.add(to.key, placed)
+            pasted += Selected(to.key, stroke = placed)
+        }
+        for (element in InkClipboard.elements) {
+            center[0] = element.cx; center[1] = element.cy
+            place.mapPoints(center)
+            val to = regionForNewStroke(center[0], center[1]) ?: continue
+            // A pasted object is a new object: give it a new id.
+            val placed = ElementGeometry.transformed(element, 0f, 0f, place, to.originX, to.originY).withNewId()
+            to.elements.add(placed)
+            changes.addElement(to.key, placed)
+            pasted += Selected(to.key, element = placed)
+        }
+        changes.commit()
+        setSelection(pasted)
+    }
+
+    /** Pictures copied from another notebook are copied into this notebook's assets folder. */
+    private fun importClipboardAssets() {
+        val target = assets?.dir ?: return
+        val source = InkClipboard.assetDir ?: return
+        if (source == target) return
+        for (name in InkClipboard.elements.flatMap { it.assetFiles }.distinct()) {
+            val dest = java.io.File(target, name)
+            if (!dest.exists()) runCatching { java.io.File(source, name).copyTo(dest) }
+        }
+    }
+
+    /**
+     * Adds an object centred at a document point and selects it. One undo step.
+     * [element]'s own cx/cy are ignored.
+     */
+    fun insertElement(element: Element, docX: Float, docY: Float) {
+        val to = regionForNewStroke(docX, docY) ?: return
+        val placed = element.placed(docX - to.originX, docY - to.originY, element.width, element.height, element.rotation)
+        to.elements.add(placed)
+        ChangeSet().apply { addElement(to.key, placed) }.commit()
+        setSelection(listOf(Selected(to.key, element = placed)))
+    }
+
+    /** Middle of the free screen area, in document coordinates, and its size in points. */
+    fun visibleCenterAndSize(): FloatArray = floatArrayOf(
+        toDocX((width + padLeft - padRight) / 2f),
+        toDocY((height + padTop - padBottom) / 2f),
+        (width - padLeft - padRight) / scale,
+        (height - padTop - padBottom) / scale,
+    )
+
+    /**
+     * Snapshot of the selection as a picture, rendered later on a background thread with an
+     * offscreen renderer. [includeBackground] adds the paper and its template under the ink.
+     */
+    fun selectionImageJob(includeBackground: Boolean): ((CanvasStrokeRenderer) -> Bitmap)? {
+        if (selection.isEmpty()) return null
+        val area = RectF(selectionBounds).apply { inset(-SHOT_PADDING, -SHOT_PADDING) }
+        val strokes = selection.mapNotNull { item ->
+            val s = item.stroke ?: return@mapNotNull null
+            region(item.key, create = false)?.let { Triple(s, it.originX, it.originY) }
+        }
+        val elements = selection.mapNotNull { item ->
+            val e = item.element ?: return@mapNotNull null
+            region(item.key, create = false)?.let { Triple(e, it.originX, it.originY) }
+        }
+        val background = if (includeBackground) backgroundPainter(area) else null
+        val pictures = assets?.blocking
+        return { renderer ->
+            // Sharp but bounded: up to 4 px per point, longest side at most 2400 px.
+            val pxPerPt = minOf(4f, 2400f / maxOf(area.width(), area.height())).coerceAtLeast(0.25f)
+            val bitmap = Bitmap.createBitmap(
+                (area.width() * pxPerPt).roundToInt().coerceAtLeast(1),
+                (area.height() * pxPerPt).roundToInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            val canvas = Canvas(bitmap)
+            val docToBitmap = Matrix().apply {
+                setTranslate(-area.left, -area.top)
+                postScale(pxPerPt, pxPerPt)
+            }
+            canvas.setMatrix(docToBitmap)
+            background?.invoke(canvas, pxPerPt)
+            for ((e, ox, oy) in elements) {
+                canvas.setMatrix(Matrix(docToBitmap).apply { preTranslate(ox, oy) })
+                ElementPainter.draw(canvas, e, pictures)
+            }
+            for ((stroke, ox, oy) in strokes) {
+                val m = Matrix(docToBitmap).apply { preTranslate(ox, oy) }
+                canvas.setMatrix(m)
+                renderer.draw(canvas, stroke, m)
+            }
+            bitmap
+        }
+    }
+
+    // Lasso drawing
+
+    private fun addLassoPoint(x: Float, y: Float) {
+        if (lassoCount == lassoXs.size) {
+            lassoXs = lassoXs.copyOf(lassoCount * 2)
+            lassoYs = lassoYs.copyOf(lassoCount * 2)
+        }
+        lassoXs[lassoCount] = x
+        lassoYs[lassoCount] = y
+        lassoCount++
+    }
+
+    private fun moveLasso(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        if (selectMode == SelectMode.FREEHAND) {
+            for (h in 0 until event.historySize) {
+                addLassoPoint(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)))
+            }
+        }
+        val x = toDocX(event.getX(index))
+        val y = toDocY(event.getY(index))
+        if (selectMode == SelectMode.FREEHAND) addLassoPoint(x, y) else setRectangle(x, y)
+        redraw()
+    }
+
+    /** Rectangle mode keeps the lasso as the 4 corners from the start point to [x], [y]. */
+    private fun setRectangle(x: Float, y: Float) {
+        lassoCount = 0
+        addLassoPoint(gestureStartX, gestureStartY)
+        addLassoPoint(x, gestureStartY)
+        addLassoPoint(x, y)
+        addLassoPoint(gestureStartX, y)
+    }
+
+    private fun endLasso() {
+        val n = lassoCount
+        lassoCount = 0
+        if (n < 3) {
+            redraw()
+            return
+        }
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            minX = minOf(minX, lassoXs[i]); maxX = maxOf(maxX, lassoXs[i])
+            minY = minOf(minY, lassoYs[i]); maxY = maxOf(maxY, lassoYs[i])
+        }
+        val picked = ArrayList<Selected>()
+        val r = RectF()
+        for (region in regionsIn(minX, minY, maxX, maxY)) {
+            for (element in region.elements) {
+                // An object is picked when its centre and at least 2 corners are inside the loop.
+                val c = ElementGeometry.corners(element, region.originX, region.originY)
+                var inside = 0
+                for (i in 0..3) if (SelectionMath.inside(c[i * 2], c[i * 2 + 1], lassoXs, lassoYs, n)) inside++
+                val centerInside = SelectionMath.inside(element.cx + region.originX, element.cy + region.originY, lassoXs, lassoYs, n)
+                if (centerInside && inside >= 2) picked += Selected(region.key, element = element)
+            }
+            for (stroke in region.strokes) {
+                if (!SelectionMath.bounds(stroke, region.originX, region.originY, r)) continue
+                if (r.right < minX || r.left > maxX || r.bottom < minY || r.top > maxY) continue
+                if (SelectionMath.strokeInside(stroke, region.originX, region.originY, lassoXs, lassoYs, n)) {
+                    picked += Selected(region.key, stroke = stroke)
+                }
+            }
+        }
+        if (picked.isEmpty()) {
+            redraw()
+            onSelectionChanged()
+        } else {
+            setSelection(picked)
+        }
+    }
+
+    private fun cancelLasso() {
+        lassoCount = 0
+        redraw()
+    }
+
+    // Overlay
+
+    private val lassoStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+        color = SELECTION_COLOR
+        pathEffect = DashPathEffect(floatArrayOf(8 * density, 6 * density), 0f)
+    }
+    private val lassoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x143B5BDB }
+    private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    private val handleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+        color = SELECTION_COLOR
+    }
+    private val angleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 13 * density
+        textAlign = Paint.Align.CENTER
+    }
+    private val angleBubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SELECTION_COLOR }
+    private val frame = RectF()
+    private val corners = FloatArray(8)
+
+    private fun drawSelection(canvas: Canvas) {
+        if (mode == Mode.LASSO && lassoCount > 1) {
+            lassoPath.rewind()
+            val p = FloatArray(2)
+            for (i in 0 until lassoCount) {
+                p[0] = lassoXs[i]; p[1] = lassoYs[i]
+                docToScreen.mapPoints(p)
+                if (i == 0) lassoPath.moveTo(p[0], p[1]) else lassoPath.lineTo(p[0], p[1])
+            }
+            lassoPath.close()
+            canvas.drawPath(lassoPath, lassoFill)
+            canvas.drawPath(lassoPath, lassoStroke)
+        }
+        if (selection.isEmpty()) return
+
+        // Selected items being dragged, drawn with the live transform (objects first, ink on top).
+        if (hidden.isNotEmpty() || hiddenElements.isNotEmpty()) {
+            val m = Matrix()
+            for (pass in 0..1) for (item in selection) {
+                val region = region(item.key, create = false) ?: continue
+                m.setTranslate(region.originX, region.originY)
+                m.postConcat(live)
+                m.postConcat(docToScreen)
+                val save = canvas.save()
+                canvas.concat(m)
+                if (pass == 0) item.element?.let { ElementPainter.draw(canvas, it, assets) }
+                if (pass == 1) item.stroke?.let { renderer.draw(canvas, it, m) }
+                canvas.restoreToCount(save)
+            }
+        }
+
+        // Frame (follows the live transform, so it rotates with the ink) and handles.
+        screenFrame(frame)
+        corners[0] = frame.left; corners[1] = frame.top
+        corners[2] = frame.right; corners[3] = frame.top
+        corners[4] = frame.right; corners[5] = frame.bottom
+        corners[6] = frame.left; corners[7] = frame.bottom
+        if (mode.isSelecting) {
+            // live is in document space: screen → doc → live → screen.
+            val toDoc = Matrix().also { docToScreen.invert(it) }
+            toDoc.postConcat(live)
+            toDoc.postConcat(docToScreen)
+            toDoc.mapPoints(corners)
+        }
+        lassoPath.rewind()
+        lassoPath.moveTo(corners[0], corners[1])
+        for (i in 1..3) lassoPath.lineTo(corners[i * 2], corners[i * 2 + 1])
+        lassoPath.close()
+        canvas.drawPath(lassoPath, lassoStroke)
+
+        val r = HANDLE_RADIUS_DP * density
+        if (mode == Mode.IDLE || mode == Mode.ROTATE) {
+            // Rotation handle: a stem up from the top edge.
+            val topMidX = (corners[0] + corners[2]) / 2
+            val topMidY = (corners[1] + corners[3]) / 2
+            val cx = (corners[0] + corners[4]) / 2
+            val cy = (corners[1] + corners[5]) / 2
+            val len = hypot(topMidX - cx, topMidY - cy).coerceAtLeast(1f)
+            val hx = topMidX + (topMidX - cx) / len * ROTATE_HANDLE_DP * density
+            val hy = topMidY + (topMidY - cy) / len * ROTATE_HANDLE_DP * density
+            canvas.drawLine(topMidX, topMidY, hx, hy, handleStroke)
+            canvas.drawCircle(hx, hy, r * 1.2f, handleFill)
+            canvas.drawCircle(hx, hy, r * 1.2f, handleStroke)
+            if (mode == Mode.ROTATE) {
+                val label = "${liveAngle.roundToInt()}°"
+                val by = hy - 28 * density
+                canvas.drawRoundRect(hx - 26 * density, by - 16 * density, hx + 26 * density, by + 8 * density, 12 * density, 12 * density, angleBubble)
+                canvas.drawText(label, hx, by + 1 * density, angleText)
+            }
+        }
+        if (mode == Mode.IDLE || mode == Mode.SCALE) {
+            for (i in 0..3) {
+                canvas.drawCircle(corners[i * 2], corners[i * 2 + 1], r, handleFill)
+                canvas.drawCircle(corners[i * 2], corners[i * 2 + 1], r, handleStroke)
+            }
+        }
+    }
+
+    private fun normalizeDegrees(d: Float): Float {
+        var a = d % 360f
+        if (a > 180f) a -= 360f
+        if (a < -180f) a += 360f
+        return a
+    }
+
+    /** Collects removed/added strokes and objects per region, then records them as one undo step. */
+    private inner class ChangeSet {
+        private val removed = LinkedHashMap<String, MutableList<Stroke>>()
+        private val added = LinkedHashMap<String, MutableList<Stroke>>()
+        private val removedElements = LinkedHashMap<String, MutableList<Element>>()
+        private val addedElements = LinkedHashMap<String, MutableList<Element>>()
+
+        fun remove(key: String, stroke: Stroke) { removed.getOrPut(key) { mutableListOf() } += stroke }
+        fun add(key: String, stroke: Stroke) { added.getOrPut(key) { mutableListOf() } += stroke }
+        fun removeElement(key: String, e: Element) { removedElements.getOrPut(key) { mutableListOf() } += e }
+        fun addElement(key: String, e: Element) { addedElements.getOrPut(key) { mutableListOf() } += e }
+
+        fun commit() {
+            val keys = removed.keys + added.keys + removedElements.keys + addedElements.keys
+            if (keys.isEmpty()) return
+            record(keys.map {
+                RegionChange(
+                    it, removed[it].orEmpty(), added[it].orEmpty(),
+                    removedElements[it].orEmpty(), addedElements[it].orEmpty(),
+                )
+            })
+            keys.forEach(::markModified)
+            redraw()
+        }
+    }
+
+    // ---- Undo / redo -------------------------------------------------------------------------
+
+    /** One undoable action; may touch several regions (e.g. an eraser swipe across two pages). */
+    private class Edit(val changes: List<RegionChange>)
+
+    private val undoStack = ArrayDeque<Edit>()
+    private val redoStack = ArrayDeque<Edit>()
+
+    protected fun record(changes: List<RegionChange>) {
+        undoStack.addLast(Edit(changes))
+        if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+        redoStack.clear()
+        notifyHistory()
+    }
+
+    /** Drops undo history for a region that no longer exists (a deleted page). */
+    protected fun forgetHistory(key: String) {
+        for (stack in listOf(undoStack, redoStack)) {
+            val kept = stack.mapNotNull { edit ->
+                edit.changes.filter { it.key != key }.takeIf { it.isNotEmpty() }?.let(::Edit)
+            }
+            stack.clear()
+            stack.addAll(kept)
+        }
+        notifyHistory()
+    }
+
+    protected fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        notifyHistory()
+    }
+
+    fun undo() = step(undoStack, redoStack, reverse = true)
+
+    fun redo() = step(redoStack, undoStack, reverse = false)
+
+    private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
+        val edit = from.removeLastOrNull() ?: return
+        clearSelection()
+        for (change in edit.changes) {
+            val region = region(change.key, create = true) ?: continue
+            val (remove, add) = if (reverse) change.added to change.removed else change.removed to change.added
+            region.strokes.removeAll(remove.toSet())
+            region.strokes.addAll(add)
+            val (removeE, addE) = if (reverse) change.addedElements to change.removedElements else change.removedElements to change.addedElements
+            region.elements.removeAll(removeE.toSet())
+            region.elements.addAll(addE)
+            markModified(change.key)
+        }
+        to.addLast(edit)
+        redraw()
+        notifyHistory()
+    }
+
+    private fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
+
+    /** Copy of an element with a fresh id (pasting creates new objects). */
+    private fun Element.withNewId(): Element = when (this) {
+        is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId())
+        is TextElement -> copy(id = newId())
+        is ShapeElement -> copy(id = newId())
+        is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
+    }
+
+    private companion object {
+        const val PAGE_SIDE_MARGIN_DP = 20f
+        /** Pulling past the end moves the pull meter at half the finger's speed. */
+        const val PULL_RESISTANCE = 0.5f
+        /** Releasing a pull faster than this (dp/s, upwards) doesn't add a page. */
+        const val FLICK_VELOCITY_DP = 1500f
+        const val MAX_UNDO = 200
+        const val SELECTION_COLOR = -0xC4A425 // 0xFF3B5BDB
+        const val FRAME_PAD_DP = 8f
+        const val HANDLE_RADIUS_DP = 7f
+        const val HANDLE_TOUCH_DP = 24f
+        const val ROTATE_HANDLE_DP = 32f
+        const val TOUCH_SLOP_DP = 4f
+        const val SNAP_DEGREES = 4f
+        /** Padding around ink in selection screenshots, in points. */
+        const val SHOT_PADDING = 10f
+    }
+}

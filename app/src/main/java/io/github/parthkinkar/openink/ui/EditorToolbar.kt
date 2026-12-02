@@ -1,0 +1,432 @@
+package io.github.parthkinkar.openink.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DoNotTouch
+import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.parthkinkar.openink.canvas.EraserMode
+import io.github.parthkinkar.openink.canvas.EraserSize
+import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
+import io.github.parthkinkar.openink.canvas.PagedCanvasView
+import io.github.parthkinkar.openink.canvas.PenSize
+import io.github.parthkinkar.openink.canvas.SelectMode
+import io.github.parthkinkar.openink.canvas.Tool
+import io.github.parthkinkar.openink.settings.ToolId
+
+/** The canvas tool a toolbar button selects; null for action buttons (e.g. insert image). */
+internal fun ToolId.canvasTool(): Tool? = when (this) {
+    ToolId.PEN -> Tool.PEN
+    ToolId.HIGHLIGHTER -> Tool.HIGHLIGHTER
+    ToolId.ERASER -> Tool.ERASER
+    ToolId.LASSO -> Tool.LASSO
+    ToolId.IMAGE -> null
+}
+
+/** A row (horizontal toolbar) or column (toolbar on the left/right edge). */
+@Composable
+internal fun BarLine(vertical: Boolean, content: @Composable () -> Unit) {
+    // Scrolls if there are ever more tools than fit on the screen.
+    if (vertical) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { content() }
+    } else {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun BarDivider(vertical: Boolean) {
+    if (vertical) {
+        HorizontalDivider(Modifier.width(20.dp).padding(vertical = 3.dp))
+    } else {
+        VerticalDivider(Modifier.height(20.dp).padding(horizontal = 3.dp).width(1.dp))
+    }
+}
+
+@Composable
+internal fun FloatingBar(content: @Composable () -> Unit) {
+    Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 3.dp, shadowElevation = 6.dp, content = content)
+}
+
+/** Rarely used controls, apart from the tools, at the top-left corner. */
+@Composable
+internal fun SideCluster(
+    onBack: () -> Unit,
+    viewOnly: Boolean,
+    stylusOnly: Boolean, onStylusOnly: (Boolean) -> Unit,
+    onSettings: () -> Unit,
+) {
+    FloatingBar {
+        BarLine(vertical = false) {
+            BarButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to library")
+            }
+            if (!viewOnly) {
+                BarDivider(vertical = false)
+                BarButton(onClick = { onStylusOnly(!stylusOnly) }) {
+                    Icon(
+                        if (stylusOnly) Icons.Outlined.DoNotTouch else Icons.Outlined.TouchApp,
+                        contentDescription = if (stylusOnly) "Stylus only: fingers scroll" else "Fingers draw",
+                        tint = if (stylusOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                BarButton(onClick = onSettings) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The top-right counterpart of [SideCluster]: view-only and the page/canvas menu. In view-only
+ * mode only the eye shows (the menu can change the notebook).
+ */
+@Composable
+internal fun RightCluster(viewOnly: Boolean, onViewOnly: (Boolean) -> Unit, layoutMenu: @Composable () -> Unit) {
+    FloatingBar {
+        BarLine(vertical = false) {
+            // View-only: highlighted while on; tapping it again brings the toolbar back.
+            BarButton(
+                onClick = { onViewOnly(!viewOnly) },
+                modifier = if (viewOnly) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape) else Modifier,
+            ) {
+                Icon(
+                    Icons.Outlined.Visibility,
+                    contentDescription = if (viewOnly) "View only is on: tap to edit" else "View only",
+                    tint = if (viewOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (!viewOnly) {
+                BarDivider(vertical = false)
+                layoutMenu()
+            }
+        }
+    }
+}
+
+/** State and actions the toolbar needs. Grouped so the call site stays readable. */
+internal class ToolbarState(
+    val tool: Tool, val onTool: (Tool) -> Unit,
+    val color: Color, val onColor: (Color) -> Unit,
+    /** Preset pen colours; they follow the paper colour (light inks on dark paper). */
+    val palette: List<Color>,
+    val penSize: PenSize, val onPenSize: (PenSize) -> Unit,
+    val eraserMode: EraserMode, val onEraserMode: (EraserMode) -> Unit,
+    val eraserSize: EraserSize, val onEraserSize: (EraserSize) -> Unit,
+    val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
+    val canPaste: Boolean, val onPaste: () -> Unit,
+    val canUndo: Boolean, val canRedo: Boolean,
+    val onUndo: () -> Unit, val onRedo: () -> Unit,
+    val onInsertImage: () -> Unit,
+)
+
+@Composable
+internal fun Toolbar(
+    state: ToolbarState,
+    tools: List<ToolId>,
+    vertical: Boolean,
+) = with(state) {
+    var pickingColor by remember { mutableStateOf(false) }
+    FloatingBar {
+        BarLine(vertical) {
+            BarButton(onClick = onUndo, enabled = canUndo) {
+                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
+            }
+            BarButton(onClick = onRedo, enabled = canRedo) {
+                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo")
+            }
+            BarDivider(vertical)
+
+            // Tools in the user's order (Settings → Toolbar), hidden ones left out.
+            for (id in tools) {
+                val mode = id.canvasTool()
+                ToolButton(id.label, selected = mode != null && tool == mode, onClick = { if (mode != null) onTool(mode) else onInsertImage() }) { outline ->
+                    when (id) {
+                        ToolId.PEN -> PenIcon(outline, color)
+                        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color)
+                        ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
+                        ToolId.LASSO -> LassoIcon(outline)
+                        ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+            BarDivider(vertical)
+
+            // Options for the current tool. Vertical bars use short labels to stay narrow.
+            when (tool) {
+                Tool.LASSO -> {
+                    TextChip(if (vertical) "Free" else "Freehand", selectMode == SelectMode.FREEHAND) { onSelectMode(SelectMode.FREEHAND) }
+                    TextChip(if (vertical) "Rect" else "Rectangle", selectMode == SelectMode.RECTANGLE) { onSelectMode(SelectMode.RECTANGLE) }
+                    BarDivider(vertical)
+                    TextChip("Paste", selected = false, enabled = canPaste, onClick = onPaste)
+                }
+                Tool.ERASER -> {
+                    TextChip(if (vertical) "Part" else "Partial", eraserMode == EraserMode.PARTIAL) { onEraserMode(EraserMode.PARTIAL) }
+                    TextChip(if (vertical) "Whole" else "Whole stroke", eraserMode == EraserMode.STROKE) { onEraserMode(EraserMode.STROKE) }
+                    BarDivider(vertical)
+                    EraserSize.entries.forEach { s -> EraserSizeButton(s, selected = s == eraserSize) { onEraserSize(s) } }
+                }
+                else -> {
+                    palette.forEach { c -> ColorDot(c, selected = c == color) { onColor(c) } }
+                    ColorWheelButton(color, custom = color !in palette) { pickingColor = true }
+                    BarDivider(vertical)
+                    PenSize.entries.forEach { s -> SizeDot(s, selected = s == penSize) { onPenSize(s) } }
+                }
+            }
+        }
+    }
+    if (pickingColor) {
+        ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { pickingColor = false })
+    }
+}
+
+/** Menu for the infinite canvas: zoom to fit, background, export, clear. */
+@Composable
+internal fun CanvasMenu(canvas: InfiniteCanvasView, onExportPdf: () -> Unit, onEditTemplate: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Box {
+        BarButton(onClick = { open = true }) {
+            Icon(Icons.Outlined.AllInclusive, contentDescription = "Canvas options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Zoom to fit all ink") },
+                leadingIcon = { Icon(Icons.Outlined.FitScreen, null) },
+                onClick = { canvas.zoomToFit(); open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("Export as PDF") },
+                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                onClick = { open = false; onExportPdf() },
+            )
+            DropdownMenuItem(
+                text = { Text("Canvas template…") },
+                leadingIcon = { Icon(Icons.Outlined.Palette, null) },
+                onClick = { open = false; onEditTemplate() },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Clear canvas") },
+                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null) },
+                enabled = !canvas.isEmpty(),
+                onClick = { confirmClear = true; open = false },
+            )
+        }
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = "Clear the whole canvas?",
+            message = "All ink and objects on this canvas will be removed. You can undo this.",
+            confirmLabel = "Clear",
+            onConfirm = { canvas.clearAll(); confirmClear = false },
+            onDismiss = { confirmClear = false },
+        )
+    }
+}
+
+@Composable
+internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExportPdf: () -> Unit, onEditTemplate: () -> Unit) {
+    val pageIndex = viewportTick.let { canvas.currentPageIndex() }
+    val pageCount = canvas.pageCount()
+    var open by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    Box {
+        BarButton(onClick = { open = true }) {
+            Icon(Icons.Outlined.InsertDriveFile, contentDescription = "Page options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MenuLabel("Page ${pageIndex + 1} of $pageCount")
+            DropdownMenuItem(
+                text = { Text("Export as PDF") },
+                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                onClick = { open = false; onExportPdf() },
+            )
+            DropdownMenuItem(
+                text = { Text("Page template…") },
+                leadingIcon = { Icon(Icons.Outlined.Palette, null) },
+                onClick = { open = false; onEditTemplate() },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Clear page") },
+                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null) },
+                onClick = { confirmClear = true; open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("Delete page") },
+                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                enabled = pageCount > 1,
+                onClick = { confirmDelete = true; open = false },
+            )
+        }
+    }
+
+    if (confirmClear) {
+        ConfirmDialog(
+            title = "Clear this page?",
+            message = "All ink and objects on page ${pageIndex + 1} will be removed. You can undo this.",
+            confirmLabel = "Clear",
+            onConfirm = { canvas.clearCurrentPage(); confirmClear = false },
+            onDismiss = { confirmClear = false },
+        )
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Delete this page?",
+            message = "Page ${pageIndex + 1} and everything on it will be deleted. This can't be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { canvas.deleteCurrentPage(); confirmDelete = false },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun MenuLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+}
+
+/** A tool in the toolbar; [icon] gets the outline colour (primary when selected). */
+@Composable
+private fun ToolButton(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent
+    val outline = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    BarButton(
+        onClick = onClick,
+        modifier = Modifier.clip(CircleShape).background(bg).semantics { contentDescription = label },
+    ) {
+        icon(outline)
+    }
+}
+
+@Composable
+private fun EraserSizeButton(size: EraserSize, selected: Boolean, onClick: () -> Unit) {
+    val fraction = when (size) {
+        EraserSize.SMALL -> 0.3f
+        EraserSize.MEDIUM -> 0.55f
+        EraserSize.LARGE -> 0.85f
+    }
+    Box(
+        Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .semantics { contentDescription = "${size.name.lowercase()} eraser" },
+        contentAlignment = Alignment.Center,
+    ) {
+        EraserSizeIcon(fraction, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun TextChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = when {
+                selected -> MaterialTheme.colorScheme.primary
+                enabled -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ColorDot(color: Color, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+            .padding(4.dp)
+            .background(color, CircleShape)
+            // Thin ring so black ink stays visible on a dark toolbar.
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+    )
+}
+
+@Composable
+private fun SizeDot(size: PenSize, selected: Boolean, onClick: () -> Unit) {
+    val dot = when (size) {
+        PenSize.FINE -> 5.dp
+        PenSize.MEDIUM -> 9.dp
+        PenSize.BOLD -> 14.dp
+    }
+    Box(
+        Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(dot).background(MaterialTheme.colorScheme.onSurface, CircleShape))
+    }
+}

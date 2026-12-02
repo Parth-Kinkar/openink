@@ -1,0 +1,191 @@
+package io.github.parthkinkar.openink.export
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import androidx.ink.strokes.Stroke
+import io.github.parthkinkar.openink.canvas.AssetCache
+import io.github.parthkinkar.openink.canvas.AssetSource
+import io.github.parthkinkar.openink.canvas.Brushes
+import io.github.parthkinkar.openink.canvas.ElementGeometry
+import io.github.parthkinkar.openink.canvas.ElementPainter
+import io.github.parthkinkar.openink.canvas.PagePainter
+import io.github.parthkinkar.openink.canvas.PdfPageSource
+import io.github.parthkinkar.openink.canvas.SelectionMath
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.Paper
+import io.github.parthkinkar.openink.storage.NotebookStore
+import java.io.OutputStream
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Turns a notebook into a PDF using Android's built-in PdfDocument.
+ *
+ * Page notebooks map 1:1: one A4 PDF page per notebook page (our page coordinates are already PDF
+ * points). Ink is drawn as vector paths, so it stays sharp at any zoom; pictures are embedded.
+ * An infinite canvas is either split into A4 pages or exported as one tall page.
+ *
+ * Reads everything from disk, so it works from the library too. Slow for big notebooks: call it
+ * on a background thread (the disk thread, so it runs after any pending save).
+ */
+object PdfExporter {
+
+    enum class CanvasLayout(val label: String) {
+        SPLIT_PAGES("Split into A4 pages"),
+        SINGLE_PAGE("One long page"),
+    }
+
+    data class Options(
+        /** Paper colour and its lines/grid/dots. Off = ink and objects on plain white. */
+        val includeBackground: Boolean = true,
+        val canvasLayout: CanvasLayout = CanvasLayout.SPLIT_PAGES,
+    )
+
+    /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
+    private const val PDF_PAGE_PX_PER_PT = 3f
+
+    /** Margin around canvas content, points. */
+    private const val MARGIN = 24f
+    /** Largest page side most PDF viewers accept (200 inches). */
+    private const val MAX_PAGE_SIDE = 14400f
+
+    fun export(store: NotebookStore, notebookId: String, options: Options, out: OutputStream) {
+        val info = store.readInfo(notebookId)
+        val renderer = Brushes.createOffscreenRenderer() // bitmap/PDF canvases can't draw GPU meshes
+        val pictures = AssetCache(store.assetsDir(notebookId)).blocking
+        val doc = PdfDocument()
+        try {
+            when (info.kind) {
+                NotebookKind.PAGES -> PdfPageSource(store.assetsDir(notebookId)).use { pdfPages ->
+                    exportPages(doc, store, notebookId, info, options, renderer, pictures, pdfPages)
+                }
+                NotebookKind.CANVAS -> exportCanvas(doc, store, notebookId, info.style, options, renderer, pictures)
+            }
+            doc.writeTo(out)
+        } finally {
+            doc.close()
+        }
+    }
+
+    private fun exportPages(
+        doc: PdfDocument, store: NotebookStore, id: String, info: NotebookStore.Info,
+        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
+    ) {
+        info.pages.forEachIndexed { i, page ->
+            // Each PDF page has the notebook page's own size (A3…A7).
+            val style = page.style
+            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(style.width.toInt(), style.height.toInt(), i + 1).create())
+            val canvas = outPage.canvas
+            canvas.clipRect(0f, 0f, style.width, style.height)
+            // An imported PDF page is part of the document, so it's always included (as a picture).
+            val bg = page.pdf
+            val pdfPage: ((Canvas) -> Unit)? = bg?.let {
+                { c -> PdfPageSource.drawBlocking(c, pdfPages, it, style.width, style.height, PDF_PAGE_PX_PER_PT) }
+            }
+            if (options.includeBackground) {
+                PagePainter.drawPaper(canvas, style, background = pdfPage)
+            } else {
+                canvas.drawColor(Color.WHITE)
+                pdfPage?.invoke(canvas)
+            }
+            drawContent(canvas, Matrix(), store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures)
+            doc.finishPage(outPage)
+        }
+    }
+
+    private fun exportCanvas(
+        doc: PdfDocument, store: NotebookStore, id: String, style: PageStyle,
+        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource,
+    ) {
+        val tiles = store.readTiles(id).values
+        val strokes = tiles.flatMap { it.strokes }
+        val elements = tiles.flatMap { it.elements }
+
+        // Area to export: all content plus a margin (a blank A4 sheet for an empty canvas).
+        val area = contentBounds(strokes, elements)?.apply { inset(-MARGIN, -MARGIN) }
+            ?: RectF(0f, 0f, Paper.WIDTH, Paper.HEIGHT)
+
+        when (options.canvasLayout) {
+            CanvasLayout.SINGLE_PAGE -> {
+                val scale = min(1f, MAX_PAGE_SIDE / max(area.width(), area.height()))
+                val w = ceil(area.width() * scale).toInt().coerceAtLeast(1)
+                val h = ceil(area.height() * scale).toInt().coerceAtLeast(1)
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, 1).create())
+                val m = Matrix().apply { setTranslate(-area.left, -area.top); postScale(scale, scale) }
+                drawCanvasPart(page.canvas, m, area, scale, style, options, elements, strokes, renderer, pictures)
+                doc.finishPage(page)
+            }
+            CanvasLayout.SPLIT_PAGES -> {
+                // Shrink wide content to the A4 width (never enlarge), then cut it into A4-tall slices.
+                val scale = min(1f, Paper.WIDTH / area.width())
+                val sliceHeight = Paper.HEIGHT / scale
+                val count = ceil(area.height() / sliceHeight).toInt().coerceAtLeast(1)
+                for (i in 0 until count) {
+                    val top = area.top + i * sliceHeight
+                    val slice = RectF(area.left, top, area.left + Paper.WIDTH / scale, top + sliceHeight)
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(Paper.WIDTH.toInt(), Paper.HEIGHT.toInt(), i + 1).create())
+                    val m = Matrix().apply { setTranslate(-slice.left, -slice.top); postScale(scale, scale) }
+                    drawCanvasPart(page.canvas, m, slice, scale, style, options, elements, strokes, renderer, pictures)
+                    doc.finishPage(page)
+                }
+            }
+        }
+    }
+
+    /** Draws the part [visible] of the canvas; [m] maps canvas → PDF page points. */
+    private fun drawCanvasPart(
+        canvas: Canvas, m: Matrix, visible: RectF, scale: Float, style: PageStyle, options: Options,
+        elements: List<Element>, strokes: List<Stroke>, renderer: CanvasStrokeRenderer, pictures: AssetSource,
+    ) {
+        canvas.drawColor(if (options.includeBackground) style.paperArgb else Color.WHITE)
+        if (options.includeBackground) {
+            val save = canvas.save()
+            canvas.concat(m)
+            PagePainter.drawPattern(canvas, style, visible, scale)
+            canvas.restoreToCount(save)
+        }
+        // Skip what's entirely outside this page.
+        val r = RectF()
+        val visibleElements = elements.filter { RectF.intersects(ElementGeometry.bounds(it, 0f, 0f, r), visible) }
+        val visibleStrokes = strokes.filter { SelectionMath.bounds(it, 0f, 0f, r) && RectF.intersects(r, visible) }
+        drawContent(canvas, m, visibleElements, visibleStrokes, renderer, pictures)
+    }
+
+    /** Objects first, ink on top (same order as on screen). [m] maps region → page coordinates. */
+    private fun drawContent(
+        canvas: Canvas, m: Matrix, elements: List<Element>, strokes: List<Stroke>,
+        renderer: CanvasStrokeRenderer, pictures: AssetSource,
+    ) {
+        val save = canvas.save()
+        canvas.concat(m)
+        for (e in elements) ElementPainter.draw(canvas, e, pictures)
+        canvas.restoreToCount(save)
+        for (stroke in strokes) {
+            val s = canvas.save()
+            canvas.concat(m)
+            renderer.draw(canvas, stroke, m)
+            canvas.restoreToCount(s)
+        }
+    }
+
+    private fun contentBounds(strokes: List<Stroke>, elements: List<Element>): RectF? {
+        var union: RectF? = null
+        val r = RectF()
+        for (s in strokes) {
+            if (!SelectionMath.bounds(s, 0f, 0f, r)) continue
+            if (union == null) union = RectF(r) else union.union(r)
+        }
+        for (e in elements) {
+            ElementGeometry.bounds(e, 0f, 0f, r)
+            if (union == null) union = RectF(r) else union.union(r)
+        }
+        return union
+    }
+}

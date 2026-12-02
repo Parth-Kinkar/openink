@@ -1,0 +1,402 @@
+package io.github.parthkinkar.openink.canvas
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import androidx.ink.strokes.Stroke
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.PageTemplate
+import io.github.parthkinkar.openink.storage.NotebookStore
+import java.util.concurrent.Executors
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * One endless canvas (Notewise doesn't have this). It starts one screen big and grows to the right
+ * and downwards as you write near its edge, like Nebo: you can always scroll one screen past
+ * the furthest ink.
+ *
+ * Storage and drawing split the canvas into square tiles of [TILE] points. A stroke belongs to the
+ * tile where the pen first touched down (strokes stay in canvas coordinates, so a stroke may stick
+ * out of its tile; each tile caches the bounds of its actual ink). Only tiles whose ink is on screen get drawn, so a huge canvas stays fast.
+ * Region key = "tx_ty" tile index.
+ *
+ * A minimap appears while scrolling or zooming (bottom-right). Drag on it to jump around.
+ */
+@SuppressLint("ViewConstructor")
+class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
+
+    private class Tile(val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf()) {
+        /** Union of the bounds of the tile's ink and objects; null when empty. Recomputed when stale. */
+        var bounds: RectF? = null
+        var boundsValid = false
+    }
+
+    private val tiles = mutableMapOf<String, Tile>()
+
+    /** Look of the whole canvas: paper colour and pattern (size isn't used: the canvas is endless). */
+    var style: PageStyle = PageStyle(template = PageTemplate.DOTTED)
+        private set
+
+    override val minZoom = 0.12f
+    // The canvas is paper edge to edge; only the floating bars take space.
+    override val sideMargin = 0f
+    override val topMargin = 0f
+    override val bottomMargin = 0f
+
+    fun setContent(style: PageStyle, content: Map<String, NotebookStore.RegionContent>) {
+        this.style = style
+        clearSelection()
+        tiles.clear()
+        for ((key, c) in content) tiles[key] = Tile(c.strokes.toMutableList(), c.elements.toMutableList())
+        contentBoundsValid = false
+        clearHistory()
+        resetViewport()
+        rebuildMinimapSoon()
+        redraw()
+    }
+
+    fun applyStyle(style: PageStyle) {
+        this.style = style
+        redraw()
+        rebuildMinimapSoon()
+        onStructureChanged()
+    }
+
+    /** Copy of a tile's strokes for saving on a background thread (empty = delete the tile file). */
+    fun strokesOf(key: String): List<Stroke> = tiles[key]?.strokes?.toList().orEmpty()
+
+    /** Copy of a tile's objects for saving. */
+    fun elementsOf(key: String): List<Element> = tiles[key]?.elements?.toList().orEmpty()
+
+    fun isEmpty() = tiles.values.all { it.strokes.isEmpty() && it.elements.isEmpty() }
+
+    /** Zooms out (or in) so all the ink fits on screen. */
+    override fun zoomToFitContent() = zoomToFit()
+
+    override fun currentPaperArgb(): Int = style.paperArgb
+
+    fun zoomToFit() {
+        val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
+        showRect(area)
+    }
+
+    /** Removes all ink. Undoable. */
+    fun clearAll() {
+        clearSelection()
+        val changes = tiles.filterValues { it.strokes.isNotEmpty() || it.elements.isNotEmpty() }.map { (key, tile) ->
+            RegionChange(key, tile.strokes.toList(), emptyList(), tile.elements.toList(), emptyList()).also {
+                tile.strokes.clear()
+                tile.elements.clear()
+            }
+        }
+        if (changes.isEmpty()) return
+        record(changes)
+        changes.forEach { markModified(it.key) }
+        redraw()
+    }
+
+    /** Snapshot of the whole canvas, rendered later on a background thread. */
+    fun thumbnailJob(): (CanvasStrokeRenderer, Int, Int) -> Bitmap {
+        val style = style
+        val strokes = tiles.values.flatMap { it.strokes }
+        val elements = tiles.values.flatMap { it.elements }
+        val pictures = assets?.blocking
+        val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
+        return { renderer, w, h -> PagePainter.renderCanvas(style, strokes, elements, pictures, area, renderer, w, h) }
+    }
+
+    // ---- Geometry ----------------------------------------------------------------------------
+
+    private fun tileKey(x: Float, y: Float) = "${floor(x / TILE).toInt()}_${floor(y / TILE).toInt()}"
+
+    private fun tileBounds(tile: Tile): RectF? {
+        if (!tile.boundsValid) {
+            var union: RectF? = null
+            for (stroke in tile.strokes) {
+                val b = stroke.shape.computeBoundingBox() ?: continue
+                val r = RectF(b.xMin, b.yMin, b.xMax, b.yMax)
+                if (union == null) union = r else union.union(r)
+            }
+            for (e in tile.elements) {
+                val r = ElementGeometry.bounds(e, 0f, 0f, RectF())
+                if (union == null) union = r else union.union(r)
+            }
+            tile.bounds = union
+            tile.boundsValid = true
+        }
+        return tile.bounds
+    }
+
+    private var contentBoundsCache: RectF? = null
+    private var contentBoundsValid = false
+
+    /** Bounds of all ink, or null for an empty canvas. */
+    private fun contentBounds(): RectF? {
+        if (!contentBoundsValid) {
+            var union: RectF? = null
+            for (tile in tiles.values) {
+                val b = tileBounds(tile) ?: continue
+                if (union == null) union = RectF(b) else union.union(b)
+            }
+            contentBoundsCache = union
+            contentBoundsValid = true
+        }
+        return contentBoundsCache
+    }
+
+    /** The starting canvas: exactly one screen at the default zoom. */
+    private fun initialArea() = RectF(0f, 0f, (width - padLeft - padRight) / fitScale, (height - padTop - padBottom) / fitScale)
+
+    /** Visible area after the last viewport change. Kept in the scroll area so erasing never makes the view jump. */
+    private val lastVisible = RectF()
+
+    override fun scrollBounds(out: RectF) {
+        out.set(initialArea())
+        contentBounds()?.let { ink ->
+            // Grow: always allow one more screen past the furthest ink to the right and below.
+            out.left = minOf(out.left, ink.left)
+            out.top = minOf(out.top, ink.top)
+            out.right = max(out.right, ink.right + width / fitScale)
+            out.bottom = max(out.bottom, ink.bottom + height / fitScale)
+        }
+        if (!lastVisible.isEmpty) out.union(lastVisible)
+    }
+
+    override fun onViewportClamped() {
+        visibleDocRect(lastVisible)
+        // Only the part not covered by floating bars counts as visible.
+        lastVisible.set(toDocX(padLeft), toDocY(padTop), toDocX(width - padRight), toDocY(height - padBottom))
+    }
+
+    // ---- Regions -----------------------------------------------------------------------------
+
+    private fun access(key: String, tile: Tile) = RegionAccess(key, 0f, 0f, tile.strokes, tile.elements)
+
+    override fun regionForNewStroke(docX: Float, docY: Float): RegionAccess {
+        val key = tileKey(docX, docY)
+        return access(key, tiles.getOrPut(key) { Tile(mutableListOf()) })
+    }
+
+    override fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess> =
+        tiles.mapNotNull { (key, tile) ->
+            val b = tileBounds(tile) ?: return@mapNotNull null
+            if (b.right < left || b.left > right || b.bottom < top || b.top > bottom) null else access(key, tile)
+        }
+
+    override fun region(key: String, create: Boolean): RegionAccess? {
+        val tile = if (create) tiles.getOrPut(key) { Tile(mutableListOf()) } else tiles[key]
+        return tile?.let { access(key, it) }
+    }
+
+    override fun onRegionContentChanged(key: String) {
+        // Strokes stay in the tile they started in (eraser fragments too); only the cached bounds change.
+        tiles[key]?.boundsValid = false
+        contentBoundsValid = false
+        rebuildMinimapSoon()
+    }
+
+    // ---- Drawing -----------------------------------------------------------------------------
+
+    override fun backgroundPainter(area: RectF): (Canvas, Float) -> Unit {
+        val style = style
+        return { canvas, pxPerPt ->
+            canvas.drawColor(style.paperArgb)
+            PagePainter.drawPattern(canvas, style, area, pxPerPt)
+        }
+    }
+
+    private val visible = RectF()
+    private val strokeRect = RectF()
+
+    override fun drawContent(canvas: Canvas) {
+        canvas.drawColor(style.paperArgb)
+        visibleDocRect(visible)
+        val save = canvas.save()
+        canvas.concat(docToScreen)
+        PagePainter.drawPattern(canvas, style, visible, scale)
+        for (tile in tiles.values) {
+            val b = tileBounds(tile) ?: continue
+            if (!RectF.intersects(b, visible)) continue
+            drawElements(canvas, tile.elements)
+        }
+        // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
+        for (tile in tiles.values) {
+            val b = tileBounds(tile) ?: continue
+            if (!RectF.intersects(b, visible)) continue
+            for (stroke in tile.strokes) {
+                val sb = stroke.shape.computeBoundingBox() ?: continue
+                strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
+                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) renderer.draw(canvas, stroke, docToScreen)
+            }
+        }
+        canvas.restoreToCount(save)
+    }
+
+    // ---- Minimap -----------------------------------------------------------------------------
+
+    private var minimap: Bitmap? = null
+    /** Canvas area the minimap bitmap shows. */
+    private val minimapArea = RectF()
+    private val minimapRect = RectF()
+    private var minimapAlpha = 0f
+    private var minimapHideAt = 0L
+    private var minimapDragging = false
+    private var fade: ValueAnimator? = null
+    private var minimapGeneration = 0
+    private val minimapRenderer by lazy { Brushes.createOffscreenRenderer() }
+
+    private val minimapFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * resources.displayMetrics.density
+        color = 0x33000000
+    }
+    private val minimapViewportPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * resources.displayMetrics.density
+        color = 0xFF3B5BDB.toInt()
+    }
+    private val minimapViewportFill = Paint().apply { color = 0x223B5BDB }
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        setShadowLayer(6f * resources.displayMetrics.density, 0f, 2f, 0x40000000)
+    }
+
+    private val rebuildMinimap = Runnable { startMinimapRender() }
+
+    private fun rebuildMinimapSoon() {
+        removeCallbacks(rebuildMinimap)
+        postDelayed(rebuildMinimap, 400)
+    }
+
+    private fun startMinimapRender() {
+        if (width == 0) return
+        val area = RectF(contentBounds() ?: initialArea()).apply {
+            union(initialArea())
+            inset(-FIT_PADDING, -FIT_PADDING)
+        }
+        val maxPx = (MINIMAP_MAX_DP * density).roundToInt()
+        val ratio = area.width() / area.height()
+        val w = if (ratio >= 1) maxPx else (maxPx * ratio).roundToInt().coerceAtLeast(1)
+        val h = if (ratio >= 1) (maxPx / ratio).roundToInt().coerceAtLeast(1) else maxPx
+        val strokes = tiles.values.flatMap { it.strokes }
+        val elements = tiles.values.flatMap { it.elements }
+        val pictures = assets?.blocking
+        val style = style
+        val generation = ++minimapGeneration
+        minimapExecutor.execute {
+            val bitmap = PagePainter.renderCanvas(style, strokes, elements, pictures, area, minimapRenderer, w, h)
+            post {
+                if (generation != minimapGeneration) {
+                    bitmap.recycle()
+                    return@post
+                }
+                minimap?.recycle()
+                minimap = bitmap
+                minimapArea.set(area)
+                redraw()
+            }
+        }
+    }
+
+    override fun onUserMovedViewport() {
+        minimapHideAt = SystemClock.uptimeMillis() + MINIMAP_SHOW_MS
+        if (minimapAlpha < 1f) {
+            fade?.cancel()
+            minimapAlpha = 1f
+        }
+        removeCallbacks(hideMinimap)
+        postDelayed(hideMinimap, MINIMAP_SHOW_MS)
+    }
+
+    private val hideMinimap = Runnable {
+        if (minimapDragging || SystemClock.uptimeMillis() < minimapHideAt) return@Runnable
+        fade = ValueAnimator.ofFloat(minimapAlpha, 0f).apply {
+            duration = 300
+            addUpdateListener {
+                minimapAlpha = it.animatedValue as Float
+                redraw()
+            }
+            start()
+        }
+    }
+
+    override fun drawOverlay(canvas: Canvas) {
+        val bitmap = minimap ?: return
+        if (minimapAlpha <= 0f) return
+        val margin = 16 * density
+        val w = bitmap.width.toFloat()
+        val h = bitmap.height.toFloat()
+        val right = width - padRight - margin
+        val bottom = height - padBottom - margin
+        minimapRect.set(right - w, bottom - h, right, bottom)
+
+        val alpha = (minimapAlpha * 255).roundToInt()
+        val save = canvas.saveLayerAlpha(minimapRect.left - margin, minimapRect.top - margin, minimapRect.right + margin, minimapRect.bottom + margin, alpha)
+        canvas.drawRect(minimapRect, shadowPaint)
+        canvas.drawBitmap(bitmap, null, minimapRect, bitmapPaint)
+        canvas.drawRect(minimapRect, minimapFramePaint)
+
+        // Visible area, clipped to the minimap.
+        val sx = w / minimapArea.width()
+        val sy = h / minimapArea.height()
+        val vr = RectF(
+            minimapRect.left + (lastVisible.left - minimapArea.left) * sx,
+            minimapRect.top + (lastVisible.top - minimapArea.top) * sy,
+            minimapRect.left + (lastVisible.right - minimapArea.left) * sx,
+            minimapRect.top + (lastVisible.bottom - minimapArea.top) * sy,
+        )
+        canvas.save()
+        canvas.clipRect(minimapRect)
+        canvas.drawRect(vr, minimapViewportFill)
+        canvas.drawRect(vr, minimapViewportPaint)
+        canvas.restore()
+        canvas.restoreToCount(save)
+    }
+
+    override fun handleOverlayTouch(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            minimapDragging = minimapAlpha > 0.5f && minimap != null && minimapRect.contains(event.x, event.y)
+        }
+        if (!minimapDragging) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val docX = minimapArea.left + (event.x - minimapRect.left) / minimapRect.width() * minimapArea.width()
+                val docY = minimapArea.top + (event.y - minimapRect.top) / minimapRect.height() * minimapArea.height()
+                centerOn(docX, docY)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                minimapDragging = false
+                onUserMovedViewport()
+            }
+        }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(rebuildMinimap)
+        removeCallbacks(hideMinimap)
+        fade?.cancel()
+    }
+
+    private companion object {
+        /** Tile edge in points (~18 cm). */
+        const val TILE = 512f
+        const val FIT_PADDING = 24f
+        const val MINIMAP_MAX_DP = 180f
+        const val MINIMAP_SHOW_MS = 1500L
+        val minimapExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "openink-minimap") }
+    }
+}

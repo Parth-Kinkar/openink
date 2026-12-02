@@ -1,0 +1,135 @@
+package io.github.parthkinkar.openink
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.core.content.IntentCompat
+import io.github.parthkinkar.openink.ui.PdfImportDialog
+import io.github.parthkinkar.openink.ui.PdfImportRequest
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import io.github.parthkinkar.openink.ui.EditorScreen
+import io.github.parthkinkar.openink.ui.LibraryScreen
+import io.github.parthkinkar.openink.ui.SettingsPanel
+import io.github.parthkinkar.openink.ui.OpeninkTheme
+import io.github.parthkinkar.openink.ui.isDarkUi
+
+class MainActivity : ComponentActivity() {
+
+    /** A PDF another app shared with us or asked us to open, waiting to be imported. */
+    private var incomingPdf by mutableStateOf<Uri?>(null)
+
+    private fun takePdf(intent: Intent?) {
+        val uri = when (intent?.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        }
+        if (uri != null) incomingPdf = uri
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takePdf(intent)
+    }
+
+    /**
+     * Full screen ("immersive" mode): the status bar and navigation bar are hidden. Swiping in from
+     * the top or bottom edge shows them for a moment, then they hide again by themselves.
+     */
+    private fun enterFullScreen() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Some system UI (keyboard, share sheet, permission prompts) can bring the bars back.
+        if (hasFocus) enterFullScreen()
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Draw into the camera cutout area too, like full-screen reading/writing apps.
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        enterFullScreen()
+        // Only on a fresh start: after a restart Android re-delivers the same intent.
+        if (savedInstanceState == null) takePdf(intent)
+        setContent {
+            val app = application as OpeninkApp
+            val settings by app.settings.state.collectAsState()
+            OpeninkTheme(dark = isDarkUi(settings.theme)) {
+                // The settings panel floats over whichever screen is open.
+                var showSettings by rememberSaveable { mutableStateOf(false) }
+                // Navigation: which folder the library shows, and which notebook (if any) is open.
+                // rememberSaveable keeps both if Android restarts the app in the background.
+                var folderId by rememberSaveable { mutableStateOf<String?>(null) }
+                var openNotebookId by rememberSaveable { mutableStateOf<String?>(null) }
+
+                // PDF import (library button or another app): import, then open the new notebook.
+                var importRequest by remember { mutableStateOf<PdfImportRequest?>(null) }
+                val shared = incomingPdf
+                LaunchedEffect(shared) {
+                    if (shared != null) {
+                        importRequest = PdfImportRequest(shared, folderId)
+                        incomingPdf = null
+                    }
+                }
+
+                val notebookId = openNotebookId
+                // The app-wide Surface gives all text the theme's colour (light text in dark mode).
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize()) {
+                    if (notebookId == null) {
+                        LibraryScreen(
+                            folderId = folderId,
+                            onOpenFolder = { folderId = it },
+                            onOpenNotebook = { openNotebookId = it },
+                            onOpenSettings = { showSettings = true },
+                            onImportPdf = { uri, folder -> importRequest = PdfImportRequest(uri, folder) },
+                        )
+                    } else {
+                        EditorScreen(
+                            notebookId = notebookId,
+                            settings = settings,
+                            onClose = { openNotebookId = null },
+                            onOpenSettings = { showSettings = true },
+                        )
+                    }
+                    importRequest?.let { request ->
+                        PdfImportDialog(request) { id ->
+                            importRequest = null
+                            if (id != null) openNotebookId = id
+                        }
+                    }
+                    if (showSettings) {
+                        SettingsPanel(settings, app.settings, onClose = { showSettings = false })
+                    }
+                }
+                }
+            }
+        }
+    }
+}

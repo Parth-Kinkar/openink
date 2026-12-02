@@ -1,0 +1,6 @@
+<resources>
+    <!-- Shown for a split second while the app starts, before Compose draws. Dark to avoid a white flash. -->
+    <style name="Theme.Openink" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF121316</item>
+    </style>
+</resources>
