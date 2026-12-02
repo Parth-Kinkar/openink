@@ -128,10 +128,14 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                     TextButton(onClick = repo::resetToolbar) { Text("Reset toolbar to default") }
 
                     Spacer(Modifier.height(12.dp))
+                    Section("Google Drive")
+                    DriveSyncSettings()
+
+                    Spacer(Modifier.height(12.dp))
                     Section("About")
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                    Hint("Openink $version. Notes are stored on this tablet; Google Drive sync is coming.")
+                    Hint("Openink $version. Free and open source (GPL-3.0). Your notes are stored on this tablet, and in your Google Drive only if you connect it.")
                     Spacer(Modifier.height(16.dp))
                 }
             }

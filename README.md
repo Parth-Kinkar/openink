@@ -23,13 +23,16 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS
 - **PDF export** of any notebook (with or without the paper background)
+- **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
+  an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere.
+  Openink can only see the files it created there. Works across devices; when two devices change
+  the same notebook, both versions are kept
 - **Pictures**: insert from the gallery, then move, resize and rotate them with the lasso
 - Nested folders, autosave, undo/redo, full-screen mode, app dark mode, view-only mode, and a
   movable, customisable toolbar
 
 ## Planned
 
-- Optional Google Drive sync (every notebook also saved as a PDF copy)
 - Handwriting to text, speech to text, shapes, text boxes
 - Optional AI summaries, on-device or with your own API key
 
@@ -38,8 +41,8 @@ See the [issues](../../issues) for what's being worked on.
 ## Privacy
 
 Openink works fully offline and doesn't need an account. It has no ads, analytics or tracking.
-Cloud features such as Google Drive sync will always be optional: off by default, and nothing is
-sent anywhere unless you turn them on.
+Cloud features such as Google Drive sync are optional: off by default, and nothing is sent
+anywhere unless you turn them on. Disconnecting keeps your notes, on the device and in Drive.
 
 ## Building
 
@@ -50,7 +53,10 @@ You need JDK 17 and the Android SDK (platform 35). Android Studio works, or the 
 ./gradlew installDebug       # install on a connected device with USB debugging on
 ```
 
-Requires Android 10 (API 29) or newer. Built with Kotlin, Jetpack Compose and
+Requires Android 10 (API 29) or newer. Google Drive sync needs Google Play Services, and Google
+only accepts builds whose signing key is registered for the app: in your own builds, register your
+key in your own Google Cloud project (Drive API + an Android OAuth client for
+`io.github.parthkinkar.openink`), or simply leave sync off. Built with Kotlin, Jetpack Compose and
 [Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink).
 
 ## Contributing

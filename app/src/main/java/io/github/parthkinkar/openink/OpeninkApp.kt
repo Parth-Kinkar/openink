@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.parthkinkar.openink.settings.SettingsRepository
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
+import io.github.parthkinkar.openink.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import java.io.File
@@ -22,14 +23,20 @@ class OpeninkApp : Application() {
         private set
     lateinit var settings: SettingsRepository
         private set
+    /** Optional Google Drive sync (off until the user connects it in Settings). */
+    lateinit var sync: SyncManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
         // Private app storage: other apps can't read it. Removed if the app is uninstalled
-        // (Google Drive sync will be the backup).
+        // (optional Google Drive sync is the backup).
         val root = File(filesDir, "library")
         notebookStore = NotebookStore(root)
         library = LibraryRepository(root, notebookStore, appScope)
         settings = SettingsRepository(this, appScope)
+        sync = SyncManager(this, appScope)
+        library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
+        library.onNotebooksDeleted = { sync.notebooksDeleted(it) }
     }
 }

@@ -30,7 +30,11 @@ class LibraryRepository(
     private val notebookStore: NotebookStore,
     private val scope: CoroutineScope,
 ) {
-    data class State(val folders: List<Folder>, val notebooks: List<NotebookMeta>) {
+    /**
+     * [rev] counts structural changes (folders, titles, moves, new and deleted notebooks), so
+     * Drive sync can tell whether the library changed since it last uploaded it.
+     */
+    data class State(val folders: List<Folder>, val notebooks: List<NotebookMeta>, val rev: Long = 0) {
         fun foldersIn(parentId: String?) = folders.filter { it.parentId == parentId }.sortedBy { it.name.lowercase() }
         fun notebooksIn(folderId: String?) = notebooks.filter { it.folderId == folderId }.sortedByDescending { it.modifiedAt }
         fun folder(id: String?) = folders.firstOrNull { it.id == id }
@@ -67,6 +71,11 @@ class LibraryRepository(
     private val _state = MutableStateFlow(load())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Called after every change made by the user (not by sync). [content] = only a notebook's contents changed. */
+    var onChanged: ((content: Boolean) -> Unit)? = null
+    /** Called when the user deletes notebooks (directly or with their folder). */
+    var onNotebooksDeleted: ((List<String>) -> Unit)? = null
+
     // ---- Folders -----------------------------------------------------------------------------
 
     fun createFolder(name: String, parentId: String?): Folder {
@@ -97,6 +106,7 @@ class LibraryRepository(
             )
         }
         scope.launch(DiskDispatcher) { doomedNotebooks.forEach(notebookStore::deleteNotebook) }
+        if (doomedNotebooks.isNotEmpty()) onNotebooksDeleted?.invoke(doomedNotebooks)
     }
 
     // ---- Notebooks ---------------------------------------------------------------------------
@@ -139,56 +149,95 @@ class LibraryRepository(
 
     fun setViewOnly(id: String, viewOnly: Boolean) = updateNotebook(id) { it.copy(viewOnly = viewOnly) }
 
-    fun markModified(id: String) = updateNotebook(id) { it.copy(modifiedAt = System.currentTimeMillis()) }
+    /** The notebook's contents were saved. Not a structural change. */
+    fun markModified(id: String) = change(structural = false) { s ->
+        s.copy(notebooks = s.notebooks.map { if (it.id == id) it.copy(modifiedAt = System.currentTimeMillis()) else it })
+    }
 
     fun deleteNotebook(id: String) {
         change { s -> s.copy(notebooks = s.notebooks.filter { it.id != id }) }
         scope.launch(DiskDispatcher) { notebookStore.deleteNotebook(id) }
+        onNotebooksDeleted?.invoke(listOf(id))
     }
 
     private fun updateNotebook(id: String, transform: (NotebookMeta) -> NotebookMeta) = change { s ->
         s.copy(notebooks = s.notebooks.map { if (it.id == id) transform(it) else it })
     }
 
+    // ---- Changes coming from Drive sync (main thread; not reported back to sync) ---------------
+
+    /** Adds or replaces a notebook's entry (after its files were downloaded). */
+    fun upsertFromSync(meta: NotebookMeta) = change(structural = false, fromSync = true) { s ->
+        s.copy(notebooks = s.notebooks.filter { it.id != meta.id } + meta)
+    }
+
+    /** Removes a notebook deleted on another device (its files are deleted too). */
+    fun deleteFromSync(id: String) {
+        change(structural = false, fromSync = true) { s -> s.copy(notebooks = s.notebooks.filter { it.id != id }) }
+        scope.launch(DiskDispatcher) { notebookStore.deleteNotebook(id) }
+    }
+
+    /**
+     * Merges the library from Drive: folders missing here are always added. With [adoptRemote]
+     * (only the other device changed things since the last sync), names, parents, titles and
+     * folders of existing items follow the other device too.
+     */
+    fun mergeFromSync(remote: State, adoptRemote: Boolean) = change(structural = false, fromSync = true) { s ->
+        val remoteFolders = remote.folders.associateBy { it.id }
+        val localIds = s.folders.map { it.id }.toSet()
+        val folders = s.folders.map { f -> if (adoptRemote) remoteFolders[f.id] ?: f else f } +
+            remote.folders.filter { it.id !in localIds }
+        val remoteNotebooks = remote.notebooks.associateBy { it.id }
+        val notebooks = if (!adoptRemote) s.notebooks else s.notebooks.map { n ->
+            remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly) } ?: n
+        }
+        s.copy(folders = folders, notebooks = notebooks)
+    }
+
     // ---- Persistence -------------------------------------------------------------------------
 
-    private fun change(transform: (State) -> State) {
-        _state.update(transform)
+    private fun change(structural: Boolean = true, fromSync: Boolean = false, transform: (State) -> State) {
+        _state.update { old -> transform(old).let { if (structural) it.copy(rev = old.rev + 1) else it } }
         val snapshot = _state.value
         scope.launch(DiskDispatcher) { save(snapshot) }
+        if (!fromSync) onChanged?.invoke(!structural)
     }
 
-    private fun load(): State {
-        if (!file.exists()) return State(emptyList(), emptyList())
-        val json = JSONObject(file.readText())
-        val folders = json.optJSONArray("folders").objects().map {
-            Folder(
-                id = it.getString("id"),
-                name = it.getString("name"),
-                parentId = it.optStringOrNull("parentId"),
-                createdAt = it.optLong("createdAt"),
-            )
-        }
-        val notebooks = json.optJSONArray("notebooks").objects().map {
-            NotebookMeta(
-                id = it.getString("id"),
-                title = it.getString("title"),
-                folderId = it.optStringOrNull("folderId"),
-                createdAt = it.optLong("createdAt"),
-                modifiedAt = it.optLong("modifiedAt"),
-                template = PageTemplate.entries.firstOrNull { t -> t.name == it.optString("template") }
-                    ?: PageTemplate.BLANK,
-                kind = NotebookKind.entries.firstOrNull { k -> k.name == it.optString("kind") }
-                    ?: NotebookKind.PAGES,
-                viewOnly = it.optBoolean("viewOnly", false),
-            )
-        }
-        return State(folders, notebooks)
-    }
+    private fun load(): State = if (file.exists()) parse(JSONObject(file.readText())) else State(emptyList(), emptyList())
 
-    private fun save(state: State) {
-        val json = JSONObject()
+    private fun save(state: State) = writeAtomically(file) { it.write(toJson(state).toString(2).toByteArray()) }
+
+    companion object {
+        /** library.json → State. Also reads the copy kept in Google Drive. */
+        fun parse(json: JSONObject): State {
+            val folders = json.optJSONArray("folders").objects().map {
+                Folder(
+                    id = it.getString("id"),
+                    name = it.getString("name"),
+                    parentId = it.optStringOrNull("parentId"),
+                    createdAt = it.optLong("createdAt"),
+                )
+            }
+            val notebooks = json.optJSONArray("notebooks").objects().map {
+                NotebookMeta(
+                    id = it.getString("id"),
+                    title = it.getString("title"),
+                    folderId = it.optStringOrNull("folderId"),
+                    createdAt = it.optLong("createdAt"),
+                    modifiedAt = it.optLong("modifiedAt"),
+                    template = PageTemplate.entries.firstOrNull { t -> t.name == it.optString("template") }
+                        ?: PageTemplate.BLANK,
+                    kind = NotebookKind.entries.firstOrNull { k -> k.name == it.optString("kind") }
+                        ?: NotebookKind.PAGES,
+                    viewOnly = it.optBoolean("viewOnly", false),
+                )
+            }
+            return State(folders, notebooks, json.optLong("rev", 0))
+        }
+
+        fun toJson(state: State): JSONObject = JSONObject()
             .put("version", 1)
+            .put("rev", state.rev)
             .put("folders", JSONArray(state.folders.map {
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("parentId", it.parentId ?: JSONObject.NULL).put("createdAt", it.createdAt)
@@ -201,7 +250,6 @@ class LibraryRepository(
                     .put("kind", it.kind.name)
                     .put("viewOnly", it.viewOnly)
             }))
-        writeAtomically(file) { it.write(json.toString(2).toByteArray()) }
     }
 }
 

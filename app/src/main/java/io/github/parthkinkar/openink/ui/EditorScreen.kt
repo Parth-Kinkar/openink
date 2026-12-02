@@ -60,6 +60,7 @@ import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.sync.OpenNotebooks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +174,11 @@ fun EditorScreen(notebookId: String, settings: AppSettings, onClose: () -> Unit,
     // Close the PDF files and free their bitmaps when the notebook closes.
     DisposableEffect(surface) {
         onDispose { (surface as? PagedCanvasView)?.pdfPages?.close() }
+    }
+    // Drive sync leaves a notebook alone while it's open here.
+    DisposableEffect(notebookId) {
+        OpenNotebooks.ids += notebookId
+        onDispose { OpenNotebooks.ids -= notebookId }
     }
 
     // If the current tool was hidden in Settings, switch to the first visible drawing tool.

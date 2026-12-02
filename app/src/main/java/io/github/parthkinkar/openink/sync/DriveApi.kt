@@ -1,0 +1,186 @@
+package io.github.parthkinkar.openink.sync
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Drive said the access token is no longer valid (expired or access withdrawn). */
+class DriveAuthException(message: String) : IOException(message)
+
+/** Any other Drive error, with its HTTP status. */
+class DriveException(val status: Int, message: String) : IOException("Drive error $status: $message")
+
+/**
+ * The few Google Drive REST v3 calls sync needs, over plain HTTPS (no Google client library).
+ * Blocking: call from a background thread. [token] returns a current access token.
+ */
+class DriveApi(private val token: () -> String) {
+
+    data class DFile(
+        val id: String,
+        val name: String,
+        val mimeType: String,
+        val parents: List<String>,
+        val props: Map<String, String>,
+        val md5: String?,
+    )
+
+    // ---- Queries ---------------------------------------------------------------------------
+
+    /** Files matching the Drive query [q] (trashed files excluded), following all pages. */
+    fun list(q: String): List<DFile> {
+        val out = mutableListOf<DFile>()
+        var pageToken: String? = null
+        do {
+            val url = "$API/files?q=${enc("($q) and trashed = false")}&spaces=drive&pageSize=1000" +
+                "&fields=${enc("nextPageToken,files($FIELDS)")}" + (pageToken?.let { "&pageToken=${enc(it)}" } ?: "")
+            val json = JSONObject(call("GET", url).text())
+            json.optJSONArray("files")?.let { arr -> for (i in 0 until arr.length()) out += parse(arr.getJSONObject(i)) }
+            pageToken = json.optString("nextPageToken").ifEmpty { null }
+        } while (pageToken != null)
+        return out
+    }
+
+    /** Files in [folderId]. */
+    fun children(folderId: String) = list("'$folderId' in parents")
+
+    /** The signed-in account's e-mail address. */
+    fun userEmail(): String =
+        JSONObject(call("GET", "$API/about?fields=${enc("user(emailAddress)")}").text())
+            .getJSONObject("user").getString("emailAddress")
+
+    // ---- Changes ---------------------------------------------------------------------------
+
+    fun createFolder(name: String, parent: String?, props: Map<String, String> = emptyMap()): DFile {
+        val meta = JSONObject().put("name", name).put("mimeType", FOLDER)
+            .apply { if (parent != null) put("parents", JSONArray(listOf(parent))) }
+            .put("appProperties", JSONObject(props))
+        return parse(JSONObject(call("POST", "$API/files?fields=${enc(FIELDS)}", json = meta).text()))
+    }
+
+    /**
+     * Uploads [file] as a new file in [parent], or as new content of [existingId]. Uses Drive's
+     * resumable upload (two requests), which works for files of any size.
+     */
+    fun upload(file: File, name: String, mime: String, parent: String, props: Map<String, String>, existingId: String?): DFile {
+        val meta = JSONObject().put("name", name).put("appProperties", JSONObject(props))
+        if (existingId == null) meta.put("parents", JSONArray(listOf(parent))).put("mimeType", mime)
+        val start = if (existingId == null) "$UPLOAD/files?uploadType=resumable" else "$UPLOAD/files/$existingId?uploadType=resumable"
+        val session = call(if (existingId == null) "POST" else "PATCH", start, json = meta, headers = mapOf("X-Upload-Content-Type" to mime))
+        val location = session.header("Location") ?: throw DriveException(session.status, "No upload location")
+        val done = call("PUT", "$location&fields=${enc(FIELDS)}", body = file, contentType = mime)
+        return parse(JSONObject(done.text()))
+    }
+
+    /** Renames and/or moves a file or folder. */
+    fun update(id: String, name: String? = null, addParent: String? = null, removeParent: String? = null) {
+        val params = buildList {
+            add("fields=id")
+            if (addParent != null) add("addParents=$addParent")
+            if (removeParent != null) add("removeParents=$removeParent")
+        }.joinToString("&")
+        val meta = JSONObject().apply { if (name != null) put("name", name) }
+        call("PATCH", "$API/files/$id?$params", json = meta)
+    }
+
+    /** Moves to Drive's bin (recoverable for 30 days), never deletes outright. */
+    fun trash(id: String) {
+        call("PATCH", "$API/files/$id?fields=id", json = JSONObject().put("trashed", true))
+    }
+
+    fun download(id: String, to: File) {
+        val c = open("GET", "$API/files/$id?alt=media")
+        check(c)
+        c.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } }
+        c.disconnect()
+    }
+
+    fun downloadText(id: String): String {
+        val c = open("GET", "$API/files/$id?alt=media")
+        check(c)
+        return c.inputStream.use { it.readBytes().decodeToString() }.also { c.disconnect() }
+    }
+
+    // ---- HTTP ------------------------------------------------------------------------------
+
+    private class Response(val status: Int, private val body: String, private val headers: Map<String, List<String>>) {
+        fun text() = body
+        fun header(name: String) = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+    }
+
+    private fun open(method: String, url: String): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20_000
+        c.readTimeout = 60_000
+        if (method == "PATCH") {
+            // HttpURLConnection has no PATCH; Google's servers accept this override.
+            c.requestMethod = "POST"
+            c.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+        } else {
+            c.requestMethod = method
+        }
+        c.setRequestProperty("Authorization", "Bearer ${token()}")
+        return c
+    }
+
+    private fun call(
+        method: String, url: String, json: JSONObject? = null, body: File? = null,
+        contentType: String? = null, headers: Map<String, String> = emptyMap(),
+    ): Response {
+        val c = open(method, url)
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        when {
+            json != null -> {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                c.outputStream.use { it.write(json.toString().toByteArray()) }
+            }
+            body != null -> {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", contentType ?: "application/octet-stream")
+                c.setFixedLengthStreamingMode(body.length())
+                c.outputStream.use { out -> body.inputStream().use { it.copyTo(out) } }
+            }
+            method == "POST" -> {
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(0)
+            }
+        }
+        check(c)
+        val text = c.inputStream.use { it.readBytes().decodeToString() }
+        return Response(c.responseCode, text, c.headerFields.filterKeys { it != null }).also { c.disconnect() }
+    }
+
+    private fun check(c: HttpURLConnection) {
+        val status = c.responseCode
+        if (status in 200..299) return
+        val error = runCatching { c.errorStream?.use { it.readBytes().decodeToString() } }.getOrNull().orEmpty()
+        c.disconnect()
+        if (status == 401) throw DriveAuthException(error)
+        throw DriveException(status, error.take(300))
+    }
+
+    private fun parse(o: JSONObject) = DFile(
+        id = o.getString("id"),
+        name = o.optString("name"),
+        mimeType = o.optString("mimeType"),
+        parents = o.optJSONArray("parents")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+        props = o.optJSONObject("appProperties")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty(),
+        md5 = o.optString("md5Checksum").ifEmpty { null },
+    )
+
+    companion object {
+        const val FOLDER = "application/vnd.google-apps.folder"
+        private const val API = "https://www.googleapis.com/drive/v3"
+        private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
+        private const val FIELDS = "id,name,mimeType,parents,appProperties,md5Checksum"
+        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+        /** Quotes a value for a Drive query. */
+        fun q(value: String) = "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    }
+}

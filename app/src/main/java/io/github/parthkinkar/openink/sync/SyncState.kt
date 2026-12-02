@@ -1,0 +1,82 @@
+package io.github.parthkinkar.openink.sync
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * What sync remembers between runs (saved as `files/sync.json`). Only exists while Drive sync is
+ * switched on; disconnecting deletes it.
+ */
+class SyncState(
+    /** Google account the notes go to. */
+    var account: String,
+    /** Drive folders: "Openink", its hidden-ish data folder, and the assets folder inside that. */
+    var rootId: String? = null,
+    var dataId: String? = null,
+    var assetsId: String? = null,
+    /** Last successful sync (ms), and the last problem, if the latest run failed. */
+    var lastSync: Long = 0,
+    var lastError: String? = null,
+    /** The library's [LibraryRepository.State.rev] last uploaded, and the checksum of Drive's copy last seen. */
+    var pushedRev: Long = -1,
+    var libraryMd5: String? = null,
+    /** Notebooks deleted here that still have to be moved to Drive's bin (added from the main thread during a run). */
+    val pendingDeletes: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    /** Ids deleted on any device, kept in Drive's library copy so other devices delete them too. */
+    val tombstones: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    val notebooks: MutableMap<String, Synced> = ConcurrentHashMap(),
+    /** Library folder id → Drive folder id, for the folders of PDF copies. */
+    val pdfFolders: MutableMap<String, String> = ConcurrentHashMap(),
+) {
+    /** One notebook as last synced. */
+    class Synced(
+        var zipId: String?,
+        var pdfId: String?,
+        /** The notebook's modifiedAt here when it was last uploaded or downloaded. */
+        var localModifiedAt: Long,
+        /** The version stamp of Drive's copy at that time. */
+        var remoteStamp: String?,
+        /** Asset files already in Drive. */
+        val assets: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    )
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("account", account)
+        .put("rootId", rootId).put("dataId", dataId).put("assetsId", assetsId)
+        .put("lastSync", lastSync).put("lastError", lastError)
+        .put("pushedRev", pushedRev).put("libraryMd5", libraryMd5)
+        .put("pendingDeletes", JSONArray(pendingDeletes.toList()))
+        .put("tombstones", JSONArray(tombstones.toList()))
+        .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
+        .put("notebooks", JSONObject().apply {
+            for ((id, n) in notebooks) put(id, JSONObject()
+                .put("zipId", n.zipId).put("pdfId", n.pdfId)
+                .put("localModifiedAt", n.localModifiedAt).put("remoteStamp", n.remoteStamp)
+                .put("assets", JSONArray(n.assets.toList())))
+        })
+
+    companion object {
+        fun parse(o: JSONObject) = SyncState(
+            account = o.getString("account"),
+            rootId = o.str("rootId"), dataId = o.str("dataId"), assetsId = o.str("assetsId"),
+            lastSync = o.optLong("lastSync"), lastError = o.str("lastError"),
+            pushedRev = o.optLong("pushedRev", -1), libraryMd5 = o.str("libraryMd5"),
+            pendingDeletes = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("pendingDeletes")) },
+            tombstones = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("tombstones")) },
+            notebooks = o.optJSONObject("notebooks")?.let { all ->
+                all.keys().asSequence().associateWith { id ->
+                    val n = all.getJSONObject(id)
+                    Synced(n.str("zipId"), n.str("pdfId"), n.optLong("localModifiedAt"), n.str("remoteStamp"),
+                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) })
+                }.let { ConcurrentHashMap(it) }
+            } ?: ConcurrentHashMap(),
+            pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }
+                ?: ConcurrentHashMap(),
+        )
+
+        private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+        private fun JSONObject.strings(key: String): List<String> =
+            optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+    }
+}

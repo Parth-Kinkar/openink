@@ -1,0 +1,196 @@
+package io.github.parthkinkar.openink.sync
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.storage.writeAtomically
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/** Notebooks open in the editor right now; sync never replaces or deletes these underneath the user. */
+object OpenNotebooks {
+    val ids: MutableSet<String> = ConcurrentHashMap.newKeySet()
+}
+
+/**
+ * Optional Google Drive sync: switched on in Settings, off by default. While it's off nothing here
+ * talks to Google. Runs in the background with WorkManager (only with a network, retried later
+ * when offline): shortly after edits, when the app goes to the background, when it starts, and
+ * every few hours.
+ */
+class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope) {
+
+    /** What Settings shows. */
+    data class Status(
+        val enabled: Boolean = false,
+        val account: String? = null,
+        val running: Boolean = false,
+        val lastSync: Long = 0,
+        val error: String? = null,
+        /** Google access was withdrawn or expired: the user has to connect again. */
+        val needsReconnect: Boolean = false,
+    )
+
+    private val file = File(app.filesDir, "sync.json")
+    private val lock = Any()
+    private val runLock = Mutex()
+    private var debounce: Job? = null
+
+    /** The one live copy of the saved state (null = sync is off). Runs and the UI share it. */
+    @Volatile private var current: SyncState? = load()
+
+    private val _status = MutableStateFlow(statusOf(current))
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    // ---- Saved state -----------------------------------------------------------------------
+
+    private fun load(): SyncState? = synchronized(lock) {
+        if (!file.exists()) null else runCatching { SyncState.parse(JSONObject(file.readText())) }.getOrNull()
+    }
+
+    /** Saves [st], unless sync was switched off (or reconnected) since: then it's stale. */
+    private fun persist(st: SyncState) = synchronized(lock) {
+        if (st !== current) return@synchronized
+        writeAtomically(file) { it.write(st.toJson().toString(2).toByteArray()) }
+    }
+
+    private fun statusOf(st: SyncState?, running: Boolean = false, needsReconnect: Boolean = false) =
+        if (st == null) Status() else Status(true, st.account, running, st.lastSync, st.lastError, needsReconnect)
+
+    // ---- Switching on and off --------------------------------------------------------------
+
+    /** Called after the user picked an account and allowed Drive access in Settings. */
+    fun connect(account: String) {
+        val previous = current
+        // Same account again (e.g. after "reconnect"): keep what we know about Drive's files.
+        val st = if (previous != null && previous.account == account) previous.apply { lastError = null } else SyncState(account)
+        current = st
+        persist(st)
+        _status.value = statusOf(st)
+        val periodic = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS).setConstraints(networkOnly).build()
+        WorkManager.getInstance(app).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+        requestSync(0)
+    }
+
+    /** Stops syncing. Notes stay on this device and in Drive; Openink's access to Drive is withdrawn. */
+    suspend fun disconnect() {
+        val st = current
+        current = null
+        WorkManager.getInstance(app).apply {
+            cancelUniqueWork(ONE_TIME)
+            cancelUniqueWork(PERIODIC)
+        }
+        debounce?.cancel()
+        synchronized(lock) { file.delete() }
+        _status.value = Status()
+        if (st != null) runCatching {
+            GoogleAuth.silentToken(app, st.account)?.let { GoogleAuth.revoke(it) }
+        }
+    }
+
+    // ---- Triggers --------------------------------------------------------------------------
+
+    /** Schedules a sync [delayMs] from now (later calls push it back). Does nothing while sync is off. */
+    fun requestSync(delayMs: Long) {
+        if (!_status.value.enabled) return
+        debounce?.cancel()
+        debounce = scope.launch {
+            if (delayMs > 0) delay(delayMs)
+            val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(networkOnly).build()
+            // Appended: a sync that's already running finishes, then this one picks up the rest.
+            WorkManager.getInstance(app).enqueueUniqueWork(ONE_TIME, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+        }
+    }
+
+    /** The user deleted notebooks: move Drive's copies to the bin on the next sync. */
+    fun notebooksDeleted(ids: List<String>) {
+        val st = current ?: return
+        st.pendingDeletes += ids
+        persist(st)
+        requestSync(EDIT_DELAY_MS)
+    }
+
+    // ---- Running ---------------------------------------------------------------------------
+
+    enum class Outcome { DONE, RETRY_LATER }
+
+    /** One sync run (from [SyncWorker]). */
+    suspend fun runNow(): Outcome = runLock.withLock {
+        val st = current ?: return Outcome.DONE
+        _status.value = statusOf(st, running = true)
+        try {
+            var token = GoogleAuth.silentToken(app, st.account) ?: throw NeedsReconnect()
+            val drive = DriveApi { token }
+            val engine = SyncEngine(app, st) { persist(st) }
+            try {
+                engine.run(drive)
+            } catch (e: DriveAuthException) {
+                // The token expired mid-run: get a fresh one and go again.
+                token = GoogleAuth.silentToken(app, st.account) ?: throw NeedsReconnect()
+                engine.run(drive)
+            }
+            _status.value = statusOf(st)
+            Outcome.DONE
+        } catch (e: NeedsReconnect) {
+            st.lastError = "Google access ended. Connect again to keep syncing."
+            persist(st)
+            _status.value = statusOf(st, needsReconnect = true)
+            Outcome.DONE
+        } catch (e: DriveAuthException) {
+            st.lastError = "Google access ended. Connect again to keep syncing."
+            persist(st)
+            _status.value = statusOf(st, needsReconnect = true)
+            Outcome.DONE
+        } catch (e: IOException) {
+            // Offline or a temporary Drive problem: WorkManager tries again later.
+            st.lastError = if (e is DriveException) "Drive problem (${e.status}). Will try again." else "No connection. Will try again."
+            persist(st)
+            _status.value = statusOf(st)
+            Outcome.RETRY_LATER
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            st.lastError = "Sync failed: ${e.message ?: e.javaClass.simpleName}"
+            persist(st)
+            _status.value = statusOf(st)
+            Outcome.DONE
+        }
+    }
+
+    private class NeedsReconnect : Exception()
+
+    companion object {
+        /** Wait this long after the last edit before syncing. */
+        const val EDIT_DELAY_MS = 30_000L
+        private const val ONE_TIME = "openink-sync"
+        private const val PERIODIC = "openink-sync-periodic"
+        private val networkOnly = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    }
+}
+
+/** Runs one sync in the background (started by WorkManager, even if the app was closed). */
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = when ((applicationContext as OpeninkApp).sync.runNow()) {
+        SyncManager.Outcome.DONE -> Result.success()
+        SyncManager.Outcome.RETRY_LATER -> Result.retry()
+    }
+}

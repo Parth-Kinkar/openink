@@ -48,6 +48,8 @@ class NotebookStore(root: File) {
     private val notebooksDir = File(root, "notebooks")
 
     private fun dir(id: String) = File(notebooksDir, id)
+    /** The folder holding all of a notebook's files (for Drive sync). */
+    fun notebookDir(id: String) = dir(id)
     private fun docFile(id: String) = File(dir(id), "notebook.json")
     private fun pageFile(id: String, pageId: String) = File(dir(id), "pages/$pageId.ink")
     fun thumbnailFile(id: String) = File(dir(id), "thumb.png")

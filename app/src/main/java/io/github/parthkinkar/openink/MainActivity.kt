@@ -45,6 +45,17 @@ class MainActivity : ComponentActivity() {
         if (uri != null) incomingPdf = uri
     }
 
+    // Drive sync (if switched on): fetch other devices' changes on return, send ours on leaving.
+    override fun onStart() {
+        super.onStart()
+        (application as OpeninkApp).sync.requestSync(0)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as OpeninkApp).sync.requestSync(0)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

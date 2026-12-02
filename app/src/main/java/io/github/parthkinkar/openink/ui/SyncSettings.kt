@@ -1,0 +1,162 @@
+package io.github.parthkinkar.openink.ui
+
+import android.app.Activity
+import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.common.api.ApiException
+import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.sync.DriveApi
+import io.github.parthkinkar.openink.sync.GoogleAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Settings → Google Drive. Off by default; connecting shows Google's own account picker and
+ * permission sheet inside the app. Disconnecting keeps all notes, here and in Drive.
+ */
+@Composable
+fun DriveSyncSettings() {
+    val context = LocalContext.current
+    val app = context.applicationContext as OpeninkApp
+    val status by app.sync.status.collectAsState()
+    val scope = rememberCoroutineScope()
+    var connecting by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+
+    fun fail(e: Throwable) {
+        connecting = false
+        val message = when ((e as? ApiException)?.statusCode) {
+            // DEVELOPER_ERROR: the app isn't registered (package name + SHA-1) in Google Cloud.
+            10 -> "Google doesn't recognise this build of Openink yet (Google Cloud setup)."
+            7 -> "No connection. Try again when you're online."
+            else -> "Couldn't connect to Google Drive: ${e.message ?: e.javaClass.simpleName}"
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    suspend fun finish(result: AuthorizationResult) {
+        val token = result.accessToken ?: error("No access")
+        val email = withContext(Dispatchers.IO) { DriveApi { token }.userEmail() }
+        app.sync.connect(email)
+        connecting = false
+    }
+
+    // Google's account picker / "allow Openink to use Drive" sheet.
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode != Activity.RESULT_OK) { connecting = false; return@rememberLauncherForActivityResult }
+        scope.launch {
+            try { finish(GoogleAuth.resultFromIntent(context, res.data)) } catch (e: Exception) { fail(e) }
+        }
+    }
+
+    fun connect(email: String? = null) {
+        connecting = true
+        scope.launch {
+            try {
+                val result = GoogleAuth.authorize(context, email)
+                val pending = result.pendingIntent
+                if (result.hasResolution() && pending != null) {
+                    consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                } else {
+                    finish(result)
+                }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    if (!status.enabled) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("Off", style = MaterialTheme.typography.bodyLarge)
+                SettingsHint("Back up every notebook to your own Google Drive, with a PDF copy you can open anywhere. Optional: Openink works fully without it.")
+            }
+            Button(onClick = { connect() }, enabled = !connecting) {
+                if (connecting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Connect")
+            }
+        }
+        return
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (status.running) Icons.Outlined.CloudSync else Icons.Outlined.CloudDone, null,
+            tint = if (status.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(status.account.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+            val line = when {
+                status.running -> "Syncing…"
+                status.error != null -> status.error!!
+                status.lastSync > 0 -> "Last synced " + DateUtils.getRelativeTimeSpanString(status.lastSync, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+                else -> "Waiting to sync"
+            }
+            SettingsHint(line)
+            SettingsHint("Notebooks and PDF copies are in the \"Openink\" folder in your Drive.")
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (status.needsReconnect) {
+            Button(onClick = { connect(status.account) }, enabled = !connecting) { Text("Connect again") }
+        } else {
+            FilledTonalButton(onClick = { app.sync.requestSync(0) }, enabled = !status.running) { Text("Sync now") }
+        }
+        OutlinedButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
+    }
+
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text("Stop syncing with Google Drive?") },
+            text = { Text("Your notebooks stay on this tablet, and everything already in Drive stays there. Openink's access to your Drive is withdrawn.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDisconnect = false
+                    scope.launch { app.sync.disconnect() }
+                }) { Text("Disconnect") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingsHint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
