@@ -361,10 +361,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         fitScale = computeFitScale(width)
         scale = defaultScale()
         scrollBounds(bounds)
-        offsetX = padLeft - bounds.left * scale
-        offsetY = padTop - bounds.top * scale
+        val (left, top) = openingTopLeft(bounds)
+        offsetX = padLeft - left * scale
+        offsetY = padTop - top * scale
         clampViewport()
     }
+
+    /** Document point shown at the top-left when a notebook opens: the scroll area's corner by default. */
+    protected open fun openingTopLeft(scrollArea: RectF): Pair<Float, Float> = scrollArea.left to scrollArea.top
 
     // ---- Remembered view (reopen a notebook where it was left) ---------------------------------
 

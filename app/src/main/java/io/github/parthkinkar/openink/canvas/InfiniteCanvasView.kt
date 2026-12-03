@@ -21,7 +21,6 @@ import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.NotebookStore
 import java.util.concurrent.Executors
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -183,15 +182,21 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     private val lastVisible = RectF()
 
     override fun scrollBounds(out: RectF) {
+        // The first screen plus all ink, then one more screen in every direction (at the default
+        // zoom), so there's always room to scroll on and write: up, down, left and right. Writing
+        // in that margin moves the edge further out, so the canvas grows without end.
         out.set(initialArea())
-        contentBounds()?.let { ink ->
-            // Grow: always allow one more screen past the furthest ink to the right and below.
-            out.left = minOf(out.left, ink.left)
-            out.top = minOf(out.top, ink.top)
-            out.right = max(out.right, ink.right + width / fitScale)
-            out.bottom = max(out.bottom, ink.bottom + height / fitScale)
-        }
+        contentBounds()?.let { out.union(it) }
+        val extraX = width / fitScale
+        val extraY = height / fitScale
+        out.set(out.left - extraX, out.top - extraY, out.right + extraX, out.bottom + extraY)
         if (!lastVisible.isEmpty) out.union(lastVisible)
+    }
+
+    /** A canvas opens at its first screen, or at the top-left of the ink if some lies above or left of it. */
+    override fun openingTopLeft(scrollArea: RectF): Pair<Float, Float> {
+        val ink = contentBounds() ?: return 0f to 0f
+        return minOf(0f, ink.left) to minOf(0f, ink.top)
     }
 
     override fun onViewportClamped() {
@@ -311,6 +316,9 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         if (width == 0) return
         val area = RectF(contentBounds() ?: initialArea()).apply {
             union(initialArea())
+            // The visible area too, so the "you are here" frame is never cut off (e.g. in the
+            // empty margin above or left of the ink).
+            if (!lastVisible.isEmpty) union(lastVisible)
             inset(-FIT_PADDING, -FIT_PADDING)
         }
         val maxPx = (MINIMAP_MAX_DP * density).roundToInt()
@@ -340,6 +348,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     override fun onUserMovedViewport() {
+        // Scrolled outside the area the minimap shows: draw it again around the new view.
+        if (minimap != null && !minimapDragging && !minimapArea.contains(lastVisible)) rebuildMinimapSoon()
         minimapHideAt = SystemClock.uptimeMillis() + MINIMAP_SHOW_MS
         if (minimapAlpha < 1f) {
             fade?.cancel()
