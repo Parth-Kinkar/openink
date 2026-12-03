@@ -139,14 +139,16 @@ class LibraryRepository(
     }
 
     /**
-     * Imports a PDF as a new page notebook in [folderId] (one page per PDF page, the PDF under the
-     * ink) and makes its thumbnail. Call from the main thread; the work runs on the disk thread.
-     * Throws if the PDF can't be read ([PdfPasswordException] for password-protected files).
+     * Imports one or more PDFs, one after another, as one new page notebook in [folderId] (one page
+     * per PDF page, the PDF under the ink) and makes its thumbnail. PDFs that can't be read are
+     * skipped and returned (by index, with the error). Throws [PdfsUnreadableException] if
+     * none can be read. Call from the main thread; the work
+     * runs on the disk thread.
      */
-    suspend fun importPdf(title: String, folderId: String?, input: () -> InputStream): NotebookMeta {
+    suspend fun importPdfs(title: String, folderId: String?, inputs: List<() -> InputStream>): Pair<NotebookMeta, Map<Int, Exception>> {
         val id = newId()
-        withContext(DiskDispatcher) {
-            val info = input().use { notebookStore.createFromPdf(id, it) }
+        val failed = withContext(DiskDispatcher) {
+            val (info, failed) = notebookStore.createFromPdfs(id, inputs)
             runCatching {
                 val first = info.pages.first()
                 val thumb = PagePainter.renderThumbnail(
@@ -155,11 +157,12 @@ class LibraryRepository(
                 )
                 notebookStore.writeThumbnail(id, thumb)
             }
+            failed
         }
         val now = System.currentTimeMillis()
         val meta = NotebookMeta(id, title.trim().ifEmpty { "Imported PDF" }, folderId, now, now, PageTemplate.BLANK, NotebookKind.PAGES)
         change { it.copy(notebooks = it.notebooks + meta) }
-        return meta
+        return meta to failed
     }
 
     fun renameNotebook(id: String, title: String) = updateNotebook(id) { it.copy(title = title.trim()) }

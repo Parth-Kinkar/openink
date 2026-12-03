@@ -81,12 +81,38 @@ class NotebookStore(root: File) {
         )
     }
 
+    /** What [createFromPdfs] made, and which inputs (by index) it had to skip, with the reason. */
+    data class MergedPdfs(val info: Info, val failed: Map<Int, Exception>)
+
     /**
-     * Fills the new notebook [id] from a PDF: the file is copied into its assets, and each PDF page
-     * becomes a page of the same size with that PDF page as its background. Throws if the PDF
-     * can't be read (damaged, or password-protected: [PdfPasswordException]); nothing is left behind.
+     * Fills the new notebook [id] from one or more PDFs, one after another in the order given: each
+     * file is copied into its assets, and each PDF page becomes a page of the same size with that
+     * PDF page as its background. A PDF that can't be read (damaged, or password-protected:
+     * [PdfPasswordException]) is skipped and listed in [MergedPdfs.failed]. If none can be read,
+     * throws [PdfsUnreadableException] (with each file's error) and leaves nothing behind.
      */
-    fun createFromPdf(id: String, input: InputStream): Info {
+    fun createFromPdfs(id: String, inputs: List<() -> InputStream>): MergedPdfs {
+        val failed = LinkedHashMap<Int, Exception>()
+        try {
+            val pages = inputs.flatMapIndexed { i, input ->
+                try {
+                    input().use { addPdf(id, it) }
+                } catch (e: Exception) {
+                    failed[i] = e
+                    emptyList()
+                }
+            }
+            if (pages.isEmpty()) throw PdfsUnreadableException(failed)
+            val info = Info(NotebookKind.PAGES, pages.first().style.copy(), pages).also { writeInfo(id, it) }
+            return MergedPdfs(info, failed)
+        } catch (e: Throwable) {
+            dir(id).deleteRecursively()
+            throw e
+        }
+    }
+
+    /** Copies one PDF into the notebook's assets and returns a page for each of its pages. */
+    private fun addPdf(id: String, input: InputStream): List<Page> {
         val name = "${newId()}.pdf"
         val file = File(assetsDir(id).apply { mkdirs() }, name)
         try {
@@ -106,9 +132,9 @@ class NotebookStore(root: File) {
                 }
             }
             require(pages.isNotEmpty()) { "The PDF has no pages" }
-            return Info(NotebookKind.PAGES, pages.first().style.copy(), pages).also { writeInfo(id, it) }
+            return pages
         } catch (e: Throwable) {
-            dir(id).deleteRecursively()
+            file.delete()
             throw e
         }
     }
@@ -290,6 +316,9 @@ object StrokeCodec {
 
 /** The PDF is password-protected; Android's PDF renderer can't open those. */
 class PdfPasswordException : Exception("Password-protected PDF")
+
+/** None of the PDFs given to [NotebookStore.createFromPdfs] could be read: [failed] has each one's error, by index. */
+class PdfsUnreadableException(val failed: Map<Int, Exception>) : Exception("None of the PDFs could be read", failed.values.firstOrNull())
 
 /** A [PageStyle] as JSON (notebook.json, and the last layout chosen for new notebooks in settings). */
 object PageStyleJson {

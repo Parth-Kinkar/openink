@@ -9,7 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
-import io.github.parthkinkar.openink.ui.PdfImportDialog
+import io.github.parthkinkar.openink.ui.PdfImportFlow
 import io.github.parthkinkar.openink.ui.PdfImportRequest
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -36,16 +36,18 @@ import io.github.parthkinkar.openink.ui.isDarkUi
 
 class MainActivity : ComponentActivity() {
 
-    /** A PDF another app shared with us or asked us to open, waiting to be imported. */
-    private var incomingPdf by mutableStateOf<Uri?>(null)
+    /** PDFs another app shared with us or asked us to open, waiting to be imported. */
+    private var incomingPdfs by mutableStateOf<List<Uri>>(emptyList())
 
-    private fun takePdf(intent: Intent?) {
-        val uri = when (intent?.action) {
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            Intent.ACTION_VIEW -> intent.data
-            else -> null
+    private fun takePdfs(intent: Intent?) {
+        val uris = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull()
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            else -> emptyList()
         }
-        if (uri != null) incomingPdf = uri
+        if (uris.isNotEmpty()) incomingPdfs = uris.distinct()
     }
 
     // Drive sync (if switched on): fetch other devices' changes on return, send ours on leaving.
@@ -62,7 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        takePdf(intent)
+        takePdfs(intent)
     }
 
     /**
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
         }
         enterFullScreen()
         // Only on a fresh start: after a restart Android re-delivers the same intent.
-        if (savedInstanceState == null) takePdf(intent)
+        if (savedInstanceState == null) takePdfs(intent)
         setContent {
             val app = application as OpeninkApp
             val settings by app.settings.state.collectAsState()
@@ -120,13 +122,14 @@ class MainActivity : ComponentActivity() {
                 var folderId by rememberSaveable { mutableStateOf<String?>(null) }
                 var openNotebookId by rememberSaveable { mutableStateOf<String?>(null) }
 
-                // PDF import (library button or another app): import, then open the new notebook.
+                // PDF import (library button or another app): import, then open the new notebook
+                // (or, when several notebooks were made, show them in the library).
                 var importRequest by remember { mutableStateOf<PdfImportRequest?>(null) }
-                val shared = incomingPdf
+                val shared = incomingPdfs
                 LaunchedEffect(shared) {
-                    if (shared != null) {
+                    if (shared.isNotEmpty()) {
                         importRequest = PdfImportRequest(shared, folderId)
-                        incomingPdf = null
+                        incomingPdfs = emptyList()
                     }
                 }
 
@@ -140,7 +143,7 @@ class MainActivity : ComponentActivity() {
                             onOpenFolder = { folderId = it },
                             onOpenNotebook = { openNotebookId = it },
                             onOpenSettings = { showSettings = true },
-                            onImportPdf = { uri, folder -> importRequest = PdfImportRequest(uri, folder) },
+                            onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
                         )
                     } else {
                         // key: switching notebooks (note picker) builds a fresh editor for the new one.
@@ -155,9 +158,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     importRequest?.let { request ->
-                        PdfImportDialog(request) { id ->
+                        PdfImportFlow(request) { result ->
                             importRequest = null
-                            if (id != null) openNotebookId = id
+                            when {
+                                result == null -> {}
+                                result.openId != null -> openNotebookId = result.openId
+                                else -> {
+                                    openNotebookId = null
+                                    folderId = result.folderId
+                                }
+                            }
                         }
                     }
                     if (showSettings) {

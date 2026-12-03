@@ -108,7 +108,7 @@ fun LibraryScreen(
     onOpenFolder: (String?) -> Unit,
     onOpenNotebook: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onImportPdf: (Uri, folderId: String?) -> Unit,
+    onImportPdfs: (List<Uri>, folderId: String?) -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val library = app.library
@@ -123,9 +123,10 @@ fun LibraryScreen(
 
     val folders = state.foldersIn(currentId)
     val notebooks = state.notebooksIn(currentId)
-    // Android's file picker, PDFs only; the PDF becomes a new notebook in this folder.
-    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onImportPdf(uri, currentId)
+    // Android's file picker, PDFs only, one or several (long-press to pick more); they become new
+    // notebooks in this folder (with several, the import asks: one each, or merged into one).
+    val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onImportPdfs(uris.distinct(), currentId)
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -134,7 +135,7 @@ fun LibraryScreen(
             onOpenFolder = onOpenFolder,
             onNewFolder = { dialog = DialogState.NewFolder },
             onNewNotebook = { dialog = DialogState.NewNotebook },
-            onImportPdf = { pickPdf.launch(arrayOf("application/pdf")) },
+            onImportPdf = { pickPdfs.launch(arrayOf("application/pdf")) },
             onOpenSettings = onOpenSettings,
         )
 
