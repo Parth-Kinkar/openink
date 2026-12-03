@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Openink privacy policy</title>
+<meta name="description" content="How Openink handles your data.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Openink privacy policy</h1>
+<p>Last updated: 3 December 2026</p>
+<p>Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
+data from the app. It has no ads, analytics, tracking or crash reporting.</p>
+<h2>Your notes</h2>
+<p>Notes, imported PDFs, pictures and settings are stored in the app's private storage on your
+device. They leave it only in these cases:</p>
+<ul>
+<li><strong>You export, share or copy something.</strong> It goes where you send it.</li>
+<li><strong>You switch on Google Drive sync</strong> (see below).</li>
+<li><strong>Android's own device backup is on.</strong> Android may then include app data in the
+backup in your Google account. This is controlled in your device's settings.</li>
+</ul>
+<h2>Google Drive sync (optional, off by default)</h2>
+<p>Nothing is sent to Google by Openink unless you connect Drive in Settings.</p>
+<ul>
+<li>Openink asks only for the <code>drive.file</code> permission: it can see and change only the
+files it created itself, not the rest of your Drive.</li>
+<li>It stores your notebooks, their imported files and a PDF copy of each in an "Openink" folder in
+<strong>your own</strong> Drive, and reads them back to sync your devices.</li>
+<li>On the device it remembers the connected account's email address and which files are synced.</li>
+<li>Data goes directly between your device and Google. The developer cannot see it, and it is not
+shared with or sold to anyone, or used for advertising or training.</li>
+</ul>
+<p>Settings → Google Drive → Disconnect withdraws access and forgets the account. Your notes stay on
+the device and in your Drive; delete the "Openink" folder there to remove the Drive copies.</p>
+<p>Openink's use of information received from Google APIs follows the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including its Limited Use requirements.</p>
+<h2>Permissions</h2>
+<p>Internet and network state (Drive sync), and the background-work permissions Android's
+WorkManager needs to run that sync (wake lock, start after reboot, foreground service). Pictures
+and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.</p>
+<h2>Removing your data</h2>
+<p>Uninstalling Openink deletes everything it stored on the device.</p>
+<h2>Contact</h2>
+<p>Questions: <a href="https://github.com/Parth-Kinkar/openink/issues">open an issue on GitHub</a>.</p>
+<footer>
+<a href="./">Home</a> · <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/Parth-Kinkar/openink">Source code</a>
+</footer>
+</main>
+</body>
+</html>
