@@ -13,8 +13,10 @@ import android.util.LruCache
 import io.github.parthkinkar.openink.model.PdfBackground
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.ceil
+import kotlin.math.sqrt
 
 /**
  * Renders pages of imported PDFs with Android's built-in [PdfRenderer], for any thread that waits
@@ -34,17 +36,20 @@ class PdfPageSource(private val dir: File) : Closeable {
 
     /**
      * The part [area] (PDF points; null = whole page) of a page at [pxPerPt] pixels per point.
-     * Transparent where the PDF paints nothing, so the paper colour shows through.
+     * A whole page is rendered at a lower resolution if it would exceed [maxPixels] (posters and
+     * design-tool exports can be many times A4). Transparent where the PDF paints nothing, so the
+     * paper colour shows through.
      */
-    fun render(bg: PdfBackground, pxPerPt: Float, area: RectF? = null): Bitmap? = runCatching {
+    fun render(bg: PdfBackground, pxPerPt: Float, area: RectF? = null, maxPixels: Int = MAX_BLOCKING_PIXELS): Bitmap? = runCatching {
         val pdf = renderer(bg.asset) ?: return null
         if (bg.pageIndex !in 0 until pdf.pageCount) return null
         pdf.openPage(bg.pageIndex).use { page ->
             val r = area ?: RectF(0f, 0f, page.width.toFloat(), page.height.toFloat())
-            val w = ceil(r.width() * pxPerPt).toInt().coerceAtLeast(1)
-            val h = ceil(r.height() * pxPerPt).toInt().coerceAtLeast(1)
+            val scale = if (area == null) wholeScale(r.width(), r.height(), pxPerPt, maxPixels) else pxPerPt
+            val w = ceil(r.width() * scale).toInt().coerceAtLeast(1)
+            val h = ceil(r.height() * scale).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val m = Matrix().apply { setTranslate(-r.left, -r.top); postScale(pxPerPt, pxPerPt) }
+            val m = Matrix().apply { setTranslate(-r.left, -r.top); postScale(scale, scale) }
             page.render(bitmap, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bitmap
         }
@@ -57,6 +62,13 @@ class PdfPageSource(private val dir: File) : Closeable {
 
     companion object {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+        /** Largest whole-page bitmap for export, thumbnails and screenshots (64 MB). */
+        private const val MAX_BLOCKING_PIXELS = 16_000_000
+
+        /** [wanted] pixels per point, lowered until a [width]×[height] pt page fits [maxPixels]. */
+        fun wholeScale(width: Float, height: Float, wanted: Float, maxPixels: Int): Float =
+            minOf(wanted, sqrt(maxPixels / (width * height)), 2f * sqrt(maxPixels.toFloat()) / maxOf(width, height))
 
         /** Draws [bg] over a page of [width]×[height] points (the canvas is in page points). */
         fun drawBlocking(canvas: Canvas, source: PdfPageSource, bg: PdfBackground, width: Float, height: Float, pxPerPt: Float) {
@@ -98,11 +110,13 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
     private var lastDetailKey = ""
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    /** Pages that couldn't be rendered: not asked for again, or every redraw would retry. */
+    private val failed: MutableSet<PdfBackground> = ConcurrentHashMap.newKeySet()
 
     /** Draws [bg] on a page of [width]×[height] points; the canvas must be in page points. */
     fun draw(canvas: Canvas, bg: PdfBackground, width: Float, height: Float) {
         val whole = base.get(bg)
-        if (whole != null) canvas.drawBitmap(whole, null, RectF(0f, 0f, width, height), paint) else requestBase(bg)
+        if (whole != null) canvas.drawBitmap(whole, null, RectF(0f, 0f, width, height), paint) else if (bg !in failed) requestBase(bg)
         for (d in details) if (d.bg == bg) canvas.drawBitmap(d.bitmap, null, d.area, paint)
     }
 
@@ -117,14 +131,21 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
         worker.execute {
             val next = synchronized(wanted) { wanted.removeLastOrNull() } ?: return@execute
             if (base.get(next) != null || closed) return@execute
-            val bitmap = source.render(next, BASE_PX_PER_PT) ?: return@execute
+            val bitmap = source.render(next, BASE_PX_PER_PT, maxPixels = MAX_BASE_PIXELS)
+            if (bitmap == null) {
+                failed += next
+                return@execute
+            }
             base.put(next, bitmap)
             main.post { if (!closed) onReady() }
         }
     }
 
     /** What a sharp detail should cover: [area] (PDF points) of [bg] at [pxPerPt]. */
-    class DetailRequest(val bg: PdfBackground, val area: RectF, val pxPerPt: Float)
+    class DetailRequest(
+        val bg: PdfBackground, val area: RectF, val pxPerPt: Float,
+        val pageWidth: Float, val pageHeight: Float,
+    )
 
     /**
      * Makes the visible parts sharp. Call when the view has stopped moving; an empty list (or a
@@ -132,7 +153,10 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
      */
     fun requestDetail(requests: List<DetailRequest>) {
         if (closed) return
-        val needed = requests.filter { it.pxPerPt > BASE_PX_PER_PT * 1.05f }
+        // Large pages have a coarser whole-page bitmap, so they need the detail at lower zooms.
+        val needed = requests.filter {
+            it.pxPerPt > PdfPageSource.wholeScale(it.pageWidth, it.pageHeight, BASE_PX_PER_PT, MAX_BASE_PIXELS) * 1.05f
+        }
         // Already covered at this zoom? Then nothing to do.
         if (needed.size == details.size && needed.all { r ->
                 details.any { d -> d.bg == r.bg && kotlin.math.abs(d.pxPerPt - r.pxPerPt) < 0.01f && d.area.contains(r.area) }
@@ -181,6 +205,8 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
         /** Whole-page resolution: ~144 dpi (an A4 page is about 8 MB). */
         const val BASE_PX_PER_PT = 2f
         private const val BASE_BYTES = 80 * 1024 * 1024
+        /** Largest whole-page bitmap on screen (24 MB): well within the cache and Android's draw limit. */
+        private const val MAX_BASE_PIXELS = 6_000_000
         private const val MAX_WANTED = 8
     }
 }

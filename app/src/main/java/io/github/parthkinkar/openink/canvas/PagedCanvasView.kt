@@ -555,7 +555,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             val r = RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
             if (!r.intersect(visible)) return@mapNotNull null
             r.offset(-lefts[i], -tops[i]) // into page points
-            PdfPageRenderer.DetailRequest(bg, r, scale)
+            PdfPageRenderer.DetailRequest(bg, r, scale, style.width, style.height)
         }
         pdf.requestDetail(requests)
     }
