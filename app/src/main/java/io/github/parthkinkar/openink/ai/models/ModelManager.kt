@@ -134,6 +134,31 @@ class ModelManager(private val context: Context, private val settings: SettingsR
         x.copy(statuses = statuses, speed = m.speed, imported = m.imported)
     }.stateIn(scope, SharingStarted.Eagerly, ModelsState())
 
+    init {
+        removeSpeechModels()
+    }
+
+    /**
+     * Speech to text was dropped (2026-12-04): removes Whisper files that earlier versions downloaded
+     * or imported, and stops a Whisper download still waiting in WorkManager.
+     */
+    private fun removeSpeechModels() = scope.launch(Dispatchers.IO) {
+        for (id in listOf("whisper-small-en", "whisper-base-en")) work.cancelUniqueWork("model-download-$id")
+        for (name in listOf("ggml-small.en-q5_1.bin", "ggml-base.en-q5_1.bin")) {
+            File(dir, name).delete()
+            File(dir, "$name.part").delete()
+        }
+        // Imported speech models: listed in models.json with task SPEECH (skipped when it's read). Delete their files, then rewrite the list without them.
+        val speech = runCatching {
+            val list = JSONObject(metaFile.readText()).optJSONArray("imported") ?: JSONArray()
+            (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("task") == "SPEECH" }.map { it.getString("file") }
+        }.getOrDefault(emptyList())
+        if (speech.isNotEmpty()) {
+            speech.forEach { File(importDir, it).delete() }
+            editMeta { it }
+        }
+    }
+
     fun fileOf(model: CatalogModel) = File(dir, model.fileName)
     private fun fileOf(model: ImportedModel) = File(importDir, model.fileName)
 
@@ -151,7 +176,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
 
     /** The model chosen for [task] on the AI models page (or the recommended one). */
     fun chosen(task: ModelTask, s: ModelsState = state.value): ModelEntry {
-        val key = if (task == ModelTask.SUMMARY) settings.state.value.summaryModel else settings.state.value.speechModel
+        val key = settings.state.value.summaryModel
         val all = entries(task, s)
         return all.firstOrNull { it.key == key }
             ?: all.firstOrNull { it.key == FitRules.recommended(task, device())?.id }

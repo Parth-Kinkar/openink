@@ -141,7 +141,6 @@ private fun DeviceCard(device: DeviceInfo) {
 
 private fun taskHint(task: ModelTask) = when (task) {
     ModelTask.SUMMARY -> "Writes summaries of your notes and explains selected text (handwriting, typed text and PDF text): the sparkle button in a notebook, on the lasso bar, or on selected text."
-    ModelTask.SPEECH -> "Turns recordings into text. Recording and transcribing come in a later version; you can download a model already."
 }
 
 @Composable
@@ -155,13 +154,13 @@ private fun TaskGroup(
 ) {
     val entries = models.entries(task, state)
     val recommended = FitRules.recommended(task, device)
-    val chosenKey = if (task == ModelTask.SUMMARY) settings.summaryModel else settings.speechModel
+    val chosenKey = settings.summaryModel
     val chosen = entries.firstOrNull { it.key == chosenKey } ?: entries.firstOrNull { it.key == recommended?.id } ?: entries.first()
     fun fitOf(e: ModelEntry): Fit {
         val f = FitRules.fit(e.memoryMb, e.sizeBytes, models.isReady(e, state), device)
         return if (f == Fit.WORKS && e.catalog != null && e.catalog == recommended) Fit.RECOMMENDED else f
     }
-    fun choose(key: String) = if (task == ModelTask.SUMMARY) repo.setSummaryModel(key) else repo.setSpeechModel(key)
+    fun choose(key: String) = repo.setSummaryModel(key)
 
     Section(task.title)
     Hint(taskHint(task))
@@ -353,10 +352,6 @@ private fun Progress(status: ModelStatus, label: String?) {
 
 @Composable
 private fun SpeedTest(e: ModelEntry, models: ModelManager, state: ModelsState) {
-    if (e.task != ModelTask.SUMMARY) {
-        Hint("A speed test for speech models comes with speech to text.")
-        return
-    }
     val result = state.speed[e.key]
     val testing = state.testing == e.key
     var showSample by remember { mutableStateOf(false) }

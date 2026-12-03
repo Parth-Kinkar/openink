@@ -84,9 +84,8 @@ data class AppSettings(
     val skippedUpdate: String = "",
     val libraryView: LibraryView = LibraryView.GRID,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
-    /** Model chosen for summaries / speech on the AI models page (catalogue id or "import:<id>"); empty = the recommended one. */
+    /** Model chosen for summaries on the AI models page (catalogue id or "import:<id>"); empty = the recommended one. */
     val summaryModel: String = "",
-    val speechModel: String = "",
     /** AI model downloads may use mobile data too (off: Wi-Fi only). */
     val modelsMobileData: Boolean = false,
     /** What writes summaries and explanations: "local" (the on-device model) or a cloud provider's name (CLAUDE, GEMINI). */
@@ -139,7 +138,6 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyLibraryView = stringPreferencesKey("library_view")
     private val keyLibrarySort = stringPreferencesKey("library_sort")
     private val keySummaryModel = stringPreferencesKey("ai_summary_model")
-    private val keySpeechModel = stringPreferencesKey("ai_speech_model")
     private val keyModelsMobileData = booleanPreferencesKey("ai_models_mobile_data")
     private val keyAiEngine = stringPreferencesKey("ai_engine")
     private val keyClaudeModel = stringPreferencesKey("ai_claude_model")
@@ -170,7 +168,6 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
             librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
             summaryModel = this[keySummaryModel].orEmpty(),
-            speechModel = this[keySpeechModel].orEmpty(),
             modelsMobileData = this[keyModelsMobileData] ?: false,
             aiEngine = this[keyAiEngine] ?: "local",
             claudeModel = this[keyClaudeModel].orEmpty(),
@@ -263,7 +260,6 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setSummaryModel(id: String) = save { it[keySummaryModel] = id }
 
-    fun setSpeechModel(id: String) = save { it[keySpeechModel] = id }
 
     fun setModelsMobileData(on: Boolean) = save { it[keyModelsMobileData] = on }
 

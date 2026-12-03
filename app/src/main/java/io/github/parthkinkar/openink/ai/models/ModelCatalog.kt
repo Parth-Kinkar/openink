@@ -3,7 +3,6 @@ package io.github.parthkinkar.openink.ai.models
 /** What a model is for. Each task has its own group on the AI models page. */
 enum class ModelTask(val title: String, val fileHint: String) {
     SUMMARY("Summaries", "a LiteRT-LM model (.litertlm)"),
-    SPEECH("Speech to text", "a whisper.cpp model (ggml .bin)"),
 }
 
 /**
@@ -73,34 +72,6 @@ object ModelCatalog {
             memoryMb = 2000,
             quality = 1,
         ),
-        CatalogModel(
-            id = "whisper-small-en",
-            task = ModelTask.SPEECH,
-            name = "Whisper small (English)",
-            bestFor = "Accurate transcripts of lectures and meetings",
-            languages = "English",
-            licence = "MIT (OpenAI, whisper.cpp)",
-            url = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin",
-            fileName = "ggml-small.en-q5_1.bin",
-            sizeBytes = 190_098_681,
-            sha256 = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
-            memoryMb = 500,
-            quality = 2,
-        ),
-        CatalogModel(
-            id = "whisper-base-en",
-            task = ModelTask.SPEECH,
-            name = "Whisper base (English)",
-            bestFor = "Fast transcripts of clear speech; small download",
-            languages = "English",
-            licence = "MIT (OpenAI, whisper.cpp)",
-            url = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
-            fileName = "ggml-base.en-q5_1.bin",
-            sizeBytes = 59_721_011,
-            sha256 = "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
-            memoryMb = 250,
-            quality = 1,
-        ),
     )
 
     fun byId(id: String): CatalogModel? = all.firstOrNull { it.id == id }
@@ -110,6 +81,5 @@ object ModelCatalog {
     /** The first bytes every model file of this task starts with (checked on import). */
     fun magic(task: ModelTask): ByteArray = when (task) {
         ModelTask.SUMMARY -> "LITERTLM".toByteArray()
-        ModelTask.SPEECH -> "lmgg".toByteArray() // "ggml", stored little-endian
     }
 }

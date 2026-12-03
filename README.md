@@ -70,7 +70,7 @@ is about 44 MB; AI models are separate, optional downloads.
   panel for better summaries and explanations, optionally with a picture of the page. Keys stay
   encrypted on the tablet; nothing is sent unless you choose it
 - **AI models page** (Settings → AI models): shows your tablet's chip, memory and storage, and a
-  short list of tested models (Gemma 4, Qwen3, Whisper) with a fit label for your tablet
+  short list of tested models (Gemma 4, Qwen3) with a fit label for your tablet
   (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
   and are checked before use; a speed test shows how fast a model really is. You can also import
   your own model file
@@ -84,7 +84,6 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Speech to text: record in a note and transcribe it on the tablet
 - Laser pointer, sticky notes, ruler, a clipboard panel, tables, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.

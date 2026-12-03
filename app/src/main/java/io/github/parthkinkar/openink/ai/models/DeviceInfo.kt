@@ -73,6 +73,5 @@ object FitRules {
     /** Imported models: we don't know their need, so estimate it from the file size. */
     fun estimateMemoryMb(task: ModelTask, sizeBytes: Long): Int = when (task) {
         ModelTask.SUMMARY -> (sizeBytes / 1_048_576 * 0.8).toInt() + 400
-        ModelTask.SPEECH -> (sizeBytes / 1_048_576 * 1.5).toInt() + 100
     }
 }

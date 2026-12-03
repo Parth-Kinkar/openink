@@ -35,7 +35,7 @@ class OpeninkApp : Application() {
     lateinit var ai: AiManager
         private set
 
-    /** Optional AI models (summaries, speech): downloads, imports, speed tests. */
+    /** Optional AI models (summaries, explanations): downloads, imports, speed tests. */
     lateinit var models: ModelManager
         private set
 

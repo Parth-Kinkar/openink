@@ -54,7 +54,7 @@ Typed text boxes can be searched without switching this on, and nothing is sent 
 
 ## AI models (optional, downloaded on request)
 
-Settings → AI models lets you download language models for summaries and speech to text, or import
+Settings → AI models lets you download language models for summaries and explanations, or import
 your own model file. Nothing is downloaded until you tap **Download**. Models come from Hugging Face
 (huggingface.co) without an account; Hugging Face sees what any web request shows, such as your IP
 address, under [Hugging Face's privacy policy](https://huggingface.co/privacy). No notes or account

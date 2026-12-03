@@ -28,7 +28,7 @@ class GeminiClient(private val apiKey: String) {
                 val m = models.getJSONObject(i)
                 val methods = m.optJSONArray("supportedGenerationMethods")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                 val id = m.getString("name").removePrefix("models/")
-                // Text models only (not embedding, image or speech models).
+                // Text models only (not embedding, image or audio models).
                 if ("generateContent" in methods && id.startsWith("gemini") && listOf("embedding", "image", "tts", "audio", "live").none { it in id }) {
                     out += CloudModel(id, m.optString("displayName", id))
                 }
