@@ -51,6 +51,15 @@ While it is on:
 
 Typed text boxes can be searched without switching this on, and nothing is sent anywhere for that.
 
+## AI models (optional, downloaded on request)
+
+Settings → AI models lets you download language models for summaries and speech to text, or import
+your own model file. Nothing is downloaded until you tap **Download**. Models come from Hugging Face
+(huggingface.co) without an account; Hugging Face sees what any web request shows, such as your IP
+address, under [Hugging Face's privacy policy](https://huggingface.co/privacy). No notes or account
+details are sent. The models run on your device; they are never synced to Google Drive and are left
+out of Android's backup. A download shows a notification while it runs.
+
 ## Update checks (on request)
 
 When you tap **Check for updates** in Settings, or after you switch on **Check automatically** (off
@@ -63,7 +72,7 @@ GitHub sees what any web request shows, such as your IP address, under
 
 Internet and network state (Drive sync, update checks and model downloads), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run that sync (wake lock, start after reboot, foreground service). Pictures
+WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), and showing notifications (only the progress of a model download; Android asks you first). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data

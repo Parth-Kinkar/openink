@@ -2,6 +2,7 @@ package io.github.parthkinkar.openink
 
 import android.app.Application
 import io.github.parthkinkar.openink.ai.AiManager
+import io.github.parthkinkar.openink.ai.models.ModelManager
 import io.github.parthkinkar.openink.settings.SettingsRepository
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
@@ -33,6 +34,10 @@ class OpeninkApp : Application() {
     lateinit var ai: AiManager
         private set
 
+    /** Optional AI models (summaries, speech): downloads, imports, speed tests. */
+    lateinit var models: ModelManager
+        private set
+
     /** New versions from GitHub: checked only on request, or daily if switched on. */
     lateinit var updates: UpdateManager
         private set
@@ -48,6 +53,7 @@ class OpeninkApp : Application() {
         sync = SyncManager(this, appScope)
         updates = UpdateManager(this, settings, appScope)
         ai = AiManager(this, settings, library, notebookStore, appScope)
+        models = ModelManager(this, settings, appScope)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         library.onNotebooksDeleted = { sync.notebooksDeleted(it) }
     }

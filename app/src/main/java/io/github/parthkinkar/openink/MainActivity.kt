@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import io.github.parthkinkar.openink.ui.EditorScreen
 import io.github.parthkinkar.openink.ui.LibraryScreen
 import io.github.parthkinkar.openink.ui.SettingsPanel
+import io.github.parthkinkar.openink.ui.LibrarySettingsScreen
+import io.github.parthkinkar.openink.ui.SettingsPage
 import io.github.parthkinkar.openink.ui.OpeninkTheme
 import io.github.parthkinkar.openink.ui.isDarkUi
 
@@ -118,6 +120,8 @@ class MainActivity : ComponentActivity() {
             OpeninkTheme(dark = isDarkUi(settings.theme)) {
                 // The settings panel floats over whichever screen is open.
                 var showSettings by rememberSaveable { mutableStateOf(false) }
+                // The library's settings are a full-screen page with sub-pages (AI models).
+                var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
                 // Navigation: which folder the library shows, and which notebook (if any) is open.
                 // rememberSaveable keeps both if Android restarts the app in the background.
                 var folderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,7 +147,7 @@ class MainActivity : ComponentActivity() {
                             folderId = folderId,
                             onOpenFolder = { folderId = it },
                             onOpenNotebook = { openNotebookId = it },
-                            onOpenSettings = { showSettings = true },
+                            onOpenSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
                             onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
                         )
                     } else {
@@ -172,7 +176,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (showSettings) {
-                        SettingsPanel(settings, app.settings, onClose = { showSettings = false })
+                        if (notebookId == null) {
+                            LibrarySettingsScreen(
+                                settings, app.settings, settingsPage,
+                                onPage = { settingsPage = it },
+                                onClose = { showSettings = false },
+                            )
+                        } else {
+                            SettingsPanel(settings, app.settings, onClose = { showSettings = false })
+                        }
                     }
                 }
                 }

@@ -62,8 +62,9 @@ import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 
 /**
- * Settings, shown as a panel over the current screen (so an open notebook stays open behind it).
- * Every change is saved immediately.
+ * Notebook settings, shown as a panel over the open notebook (so it stays open behind it): only
+ * what matters while writing. App-wide settings are on the library's full-screen Settings page
+ * ([LibrarySettingsScreen]). Every change is saved immediately.
  */
 @Composable
 fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -> Unit) {
@@ -98,35 +99,9 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                         .padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Section("Appearance")
-                    Text("Theme", style = MaterialTheme.typography.bodyLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        ThemeMode.entries.forEachIndexed { i, mode ->
-                            SegmentedButton(
-                                selected = settings.theme == mode,
-                                onClick = { repo.setTheme(mode) },
-                                shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                            ) { Text(mode.label) }
-                        }
-                    }
-                    Hint("System follows your tablet's dark-mode setting. Paper keeps its colour; to read and write on dark paper, use the moon button inside a notebook.")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Darken pictures in night mode", style = MaterialTheme.typography.bodyLarge)
-                            Hint("Off: inserted pictures keep their real colours. Pictures that are part of an imported PDF page are always darkened with the page.")
-                        }
-                        Switch(checked = settings.nightInvertPictures, onCheckedChange = repo::setNightInvertPictures)
-                    }
-
-                    Spacer(Modifier.height(12.dp))
                     Section("Screen")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Keep the screen awake", style = MaterialTheme.typography.bodyLarge)
-                            Hint("While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.")
-                        }
-                        Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
-                    }
+                    KeepAwakeSetting(settings, repo)
+                    NightPicturesSetting(settings, repo)
 
                     Spacer(Modifier.height(12.dp))
                     Section("Toolbar")
@@ -159,15 +134,7 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                     AiSettings(settings)
 
                     Spacer(Modifier.height(12.dp))
-                    Section("Google Drive")
-                    DriveSyncSettings()
-
-                    Spacer(Modifier.height(12.dp))
-                    Section("About")
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                    Hint("Openink $version. Free and open source (GPL-3.0). Your notes are stored on this tablet, and in your Google Drive only if you connect it.")
-                    UpdateSettings(settings, repo)
+                    Hint("Theme, Google Drive, AI models and updates are in the library's Settings.")
                     Spacer(Modifier.height(16.dp))
                 }
             }
@@ -176,12 +143,34 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun KeepAwakeSetting(settings: AppSettings, repo: SettingsRepository) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Keep the screen awake", style = MaterialTheme.typography.bodyLarge)
+            Hint("While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.")
+        }
+        Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
+    }
+}
+
+@Composable
+private fun NightPicturesSetting(settings: AppSettings, repo: SettingsRepository) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Darken pictures in night mode", style = MaterialTheme.typography.bodyLarge)
+            Hint("Night mode is the moon button at the top right. Off: inserted pictures keep their real colours. Pictures that are part of an imported PDF page are always darkened with the page.")
+        }
+        Switch(checked = settings.nightInvertPictures, onCheckedChange = repo::setNightInvertPictures)
+    }
+}
+
+@Composable
+internal fun Section(title: String) {
     Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
