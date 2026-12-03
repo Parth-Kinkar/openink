@@ -24,6 +24,19 @@ import org.json.JSONObject
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
+/** How the library shows folders and notebooks. */
+enum class LibraryView { GRID, LIST }
+
+/** Library sort order (folders and notebooks are sorted separately, folders first). */
+enum class LibrarySort(val label: String) {
+    MODIFIED("Date modified"),
+    CREATED("Date created"),
+    NAME_ASC("Name (A–Z)"),
+    NAME_DESC("Name (Z–A)"),
+    /** The hand-made order (press and hold a card, then drag). */
+    CUSTOM("Custom"),
+}
+
 enum class ToolbarPosition(val label: String) { TOP("Top"), BOTTOM("Bottom"), LEFT("Left"), RIGHT("Right") }
 
 /**
@@ -50,6 +63,8 @@ data class AppSettings(
     val recentNotebooks: List<String> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
+    val libraryView: LibraryView = LibraryView.GRID,
+    val librarySort: LibrarySort = LibrarySort.MODIFIED,
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
 }
@@ -73,6 +88,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyNewPagesStyle = stringPreferencesKey("new_pages_style")
     private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
+    private val keyLibraryView = stringPreferencesKey("library_view")
+    private val keyLibrarySort = stringPreferencesKey("library_sort")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -85,6 +102,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
+            libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
+            librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
         )
     }
 
@@ -140,6 +159,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setToolbarPosition(position: ToolbarPosition) = save { it[keyToolbar] = position.name }
 
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
+
+    fun setLibraryView(view: LibraryView) = save { it[keyLibraryView] = view.name }
+
+    fun setLibrarySort(sort: LibrarySort) = save { it[keyLibrarySort] = sort.name }
 
     fun setToolOrder(order: List<ToolId>) = save { it[keyOrder] = order.joinToString(",") { t -> t.name } }
 

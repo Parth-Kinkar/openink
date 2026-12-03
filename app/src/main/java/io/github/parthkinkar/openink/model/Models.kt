@@ -13,12 +13,29 @@ enum class PageTemplate(val label: String) {
 /** PAGES: a stack of fixed-size pages. CANVAS: one endless canvas that grows as you write. */
 enum class NotebookKind { PAGES, CANVAS }
 
+/**
+ * A tag (label) for folders and notebooks: a name and an optional colour. An item's first tag
+ * with a colour gives the item its colour. [position] = place in the tag list (creation order).
+ */
+data class Tag(
+    val id: String,
+    val name: String,
+    val colorArgb: Int?,
+    val position: Long = 0,
+)
+
 /** A folder in the library. Folders can sit inside other folders ([parentId]); null means top level. */
 data class Folder(
     val id: String,
     val name: String,
     val parentId: String?,
     val createdAt: Long,
+    /** Folder colour (ARGB) picked without a tag; null = the default blue. A coloured tag overrides it. */
+    val colorArgb: Int? = null,
+    /** Tag ids, in the order they were added (the first coloured one gives the colour). */
+    val tags: List<String> = emptyList(),
+    /** Place in the hand-made ("Custom") order among its sibling folders; 0 = not placed yet. */
+    val position: Long = 0,
 )
 
 /** Library entry for a notebook. Its pages and ink are stored separately (see NotebookStore). */
@@ -33,6 +50,12 @@ data class NotebookMeta(
     val kind: NotebookKind = NotebookKind.PAGES,
     /** Opens in view-only mode (toolbar hidden, nothing can be changed). */
     val viewOnly: Boolean = false,
+    /** Marked as a favourite in the library (star; "Favourites" filter). */
+    val favorite: Boolean = false,
+    /** Tag ids, in the order they were added (the first coloured one gives the colour). */
+    val tags: List<String> = emptyList(),
+    /** Place in the hand-made ("Custom") order among the notebooks of its folder; 0 = not placed yet. */
+    val position: Long = 0,
 )
 
 /** Paper sizes, in points (1/72 inch), portrait. */

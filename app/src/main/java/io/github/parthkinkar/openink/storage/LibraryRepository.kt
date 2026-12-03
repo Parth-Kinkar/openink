@@ -8,6 +8,7 @@ import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.model.Paper
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.PaperSize
+import io.github.parthkinkar.openink.model.Tag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +38,28 @@ class LibraryRepository(
      * [rev] counts structural changes (folders, titles, moves, new and deleted notebooks), so
      * Drive sync can tell whether the library changed since it last uploaded it.
      */
-    data class State(val folders: List<Folder>, val notebooks: List<NotebookMeta>, val rev: Long = 0) {
+    data class State(
+        val folders: List<Folder>,
+        val notebooks: List<NotebookMeta>,
+        val rev: Long = 0,
+        val tags: List<Tag> = emptyList(),
+    ) {
+        /** Tags in list order. */
+        val sortedTags: List<Tag> get() = tags.sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
+        fun tag(id: String) = tags.firstOrNull { it.id == id }
+
+        /** [ids] as tags (unknown ids dropped), in the item's order. */
+        fun tagsOf(ids: List<String>): List<Tag> = ids.mapNotNull { tag(it) }
+
+        /** A folder's colour: its first coloured tag, else its own colour; null = the default. */
+        fun folderColorArgb(f: Folder): Int? = tagsOf(f.tags).firstNotNullOfOrNull { it.colorArgb } ?: f.colorArgb
+
+        /** A notebook's colour: its first coloured tag (notebooks have no colour of their own). */
+        fun notebookColorArgb(n: NotebookMeta): Int? = tagsOf(n.tags).firstNotNullOfOrNull { it.colorArgb }
+
+        /** Folders and notebooks carrying tag [id]. */
+        fun tagUseCount(id: String) = folders.count { id in it.tags } + notebooks.count { id in it.tags }
+
         fun foldersIn(parentId: String?) = folders.filter { it.parentId == parentId }.sortedBy { it.name.lowercase() }
         fun notebooksIn(folderId: String?) = notebooks.filter { it.folderId == folderId }.sortedByDescending { it.modifiedAt }
         fun folder(id: String?) = folders.firstOrNull { it.id == id }
@@ -68,6 +90,19 @@ class LibraryRepository(
         /** Number of folders and notebooks directly inside [folderId]. */
         fun itemCount(folderId: String) =
             folders.count { it.parentId == folderId } + notebooks.count { it.folderId == folderId }
+
+        /** When anything in a folder last changed: its newest notebook at any depth, or when it was made. */
+        fun folderModifiedAt(folderId: String): Long {
+            val inside = subtreeIds(folderId)
+            return notebooks.filter { it.folderId in inside }.maxOfOrNull { it.modifiedAt }
+                ?: folder(folderId)?.createdAt ?: 0L
+        }
+
+        /** Next free place at the end of the hand-made order of [parentId]'s folders. */
+        fun nextFolderPosition(parentId: String?) = (folders.filter { it.parentId == parentId }.maxOfOrNull { it.position } ?: 0L) + 1
+
+        /** Next free place at the end of the hand-made order of [folderId]'s notebooks. */
+        fun nextNotebookPosition(folderId: String?) = (notebooks.filter { it.folderId == folderId }.maxOfOrNull { it.position } ?: 0L) + 1
     }
 
     private val file = File(root, "library.json")
@@ -82,7 +117,8 @@ class LibraryRepository(
     // ---- Folders -----------------------------------------------------------------------------
 
     fun createFolder(name: String, parentId: String?): Folder {
-        val folder = Folder(newId(), name.trim(), parentId, System.currentTimeMillis())
+        val folder = Folder(newId(), name.trim(), parentId, System.currentTimeMillis(),
+            position = _state.value.nextFolderPosition(parentId))
         change { it.copy(folders = it.folders + folder) }
         return folder
     }
@@ -94,7 +130,58 @@ class LibraryRepository(
     /** Moves a folder (with everything inside it). A folder can't be moved into itself or its own subfolders. */
     fun moveFolder(id: String, newParentId: String?) = change { s ->
         if (newParentId != null && newParentId in s.subtreeIds(id)) return@change s
-        s.copy(folders = s.folders.map { if (it.id == id) it.copy(parentId = newParentId) else it })
+        val position = s.nextFolderPosition(newParentId)
+        s.copy(folders = s.folders.map { if (it.id == id) it.copy(parentId = newParentId, position = position) else it })
+    }
+
+    /** Folder colour (ARGB), or null for the default. */
+    fun setFolderColor(id: String, argb: Int?) = change { s ->
+        s.copy(folders = s.folders.map { if (it.id == id) it.copy(colorArgb = argb) else it })
+    }
+
+    /**
+     * Hand-made ("Custom") order of one folder's contents: [folderIds] (its subfolders) and
+     * [notebookIds] (its notebooks) get places 1, 2, 3… in the given order. One change.
+     */
+    fun setOrder(folderIds: List<String>, notebookIds: List<String>) = change { s ->
+        val fPlace = folderIds.withIndex().associate { it.value to it.index + 1L }
+        val nPlace = notebookIds.withIndex().associate { it.value to it.index + 1L }
+        s.copy(
+            folders = s.folders.map { f -> fPlace[f.id]?.let { f.copy(position = it) } ?: f },
+            notebooks = s.notebooks.map { n -> nPlace[n.id]?.let { n.copy(position = it) } ?: n },
+        )
+    }
+
+    /**
+     * Moves several folders and notebooks into [destId] in one change. Folders that would end up
+     * inside themselves are skipped.
+     */
+    fun moveItems(folderIds: Collection<String>, notebookIds: Collection<String>, destId: String?) = change { s ->
+        var next = s.nextFolderPosition(destId)
+        val folders = s.folders.map { f ->
+            if (f.id !in folderIds || f.parentId == destId || (destId != null && destId in s.subtreeIds(f.id))) f
+            else f.copy(parentId = destId, position = next++)
+        }
+        var nextNb = s.nextNotebookPosition(destId)
+        val notebooks = s.notebooks.map { n ->
+            if (n.id !in notebookIds || n.folderId == destId) n else n.copy(folderId = destId, position = nextNb++)
+        }
+        s.copy(folders = folders, notebooks = notebooks)
+    }
+
+    /** Deletes several folders (with everything inside) and notebooks in one change. */
+    fun deleteItems(folderIds: Collection<String>, notebookIds: Collection<String>) {
+        val s = _state.value
+        val doomedFolders = folderIds.flatMap { s.subtreeIds(it) }.toSet()
+        val doomedNotebooks = s.notebooks.filter { it.folderId in doomedFolders || it.id in notebookIds }.map { it.id }
+        change {
+            it.copy(
+                folders = it.folders.filter { f -> f.id !in doomedFolders },
+                notebooks = it.notebooks.filter { n -> n.id !in doomedNotebooks },
+            )
+        }
+        scope.launch(DiskDispatcher) { doomedNotebooks.forEach(notebookStore::deleteNotebook) }
+        if (doomedNotebooks.isNotEmpty()) onNotebooksDeleted?.invoke(doomedNotebooks)
     }
 
     /** Deletes a folder and everything inside it: subfolders and notebooks, including their ink. */
@@ -112,6 +199,45 @@ class LibraryRepository(
         if (doomedNotebooks.isNotEmpty()) onNotebooksDeleted?.invoke(doomedNotebooks)
     }
 
+    // ---- Tags --------------------------------------------------------------------------------
+
+    fun createTag(name: String, colorArgb: Int?): Tag {
+        val s = _state.value
+        val tag = Tag(newId(), name.trim(), colorArgb, (s.tags.maxOfOrNull { it.position } ?: 0L) + 1)
+        change { it.copy(tags = it.tags + tag) }
+        return tag
+    }
+
+    fun updateTag(id: String, name: String, colorArgb: Int?) = change { s ->
+        s.copy(tags = s.tags.map { if (it.id == id) it.copy(name = name.trim(), colorArgb = colorArgb) else it })
+    }
+
+    /** Deletes a tag; the folders and notebooks that had it just lose it. */
+    fun deleteTag(id: String) = change { s ->
+        s.copy(
+            tags = s.tags.filter { it.id != id },
+            folders = s.folders.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
+            notebooks = s.notebooks.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
+        )
+    }
+
+    /** Replaces the tags of one folder or notebook ([tagIds] in order: the first coloured one gives the colour). */
+    fun setTags(folderId: String?, notebookId: String?, tagIds: List<String>) = change { s ->
+        s.copy(
+            folders = s.folders.map { if (it.id == folderId) it.copy(tags = tagIds.distinct()) else it },
+            notebooks = s.notebooks.map { if (it.id == notebookId) it.copy(tags = tagIds.distinct()) else it },
+        )
+    }
+
+    /** Adds [add] (after the existing tags) and removes [remove] on several items, in one change. */
+    fun changeTags(folderIds: Collection<String>, notebookIds: Collection<String>, add: List<String>, remove: Set<String>) = change { s ->
+        fun edit(tags: List<String>) = (tags.filter { it !in remove } + add).distinct()
+        s.copy(
+            folders = s.folders.map { if (it.id in folderIds) it.copy(tags = edit(it.tags)) else it },
+            notebooks = s.notebooks.map { if (it.id in notebookIds) it.copy(tags = edit(it.tags)) else it },
+        )
+    }
+
     // ---- Notebooks ---------------------------------------------------------------------------
 
     fun createNotebook(title: String, folderId: String?, style: PageStyle, kind: NotebookKind): NotebookMeta {
@@ -119,7 +245,8 @@ class LibraryRepository(
         // A canvas has no page size or custom (PDF) size.
         val look = style.copy(customWidth = 0f, customHeight = 0f)
             .let { if (kind == NotebookKind.CANVAS) it.copy(size = PaperSize.A4, landscape = false) else it }
-        val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, look.template, kind)
+        val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, look.template, kind,
+            position = _state.value.nextNotebookPosition(folderId))
         change { it.copy(notebooks = it.notebooks + meta) }
         scope.launch(DiskDispatcher) {
             notebookStore.createNotebook(meta.id, kind, look)
@@ -160,14 +287,20 @@ class LibraryRepository(
             failed
         }
         val now = System.currentTimeMillis()
-        val meta = NotebookMeta(id, title.trim().ifEmpty { "Imported PDF" }, folderId, now, now, PageTemplate.BLANK, NotebookKind.PAGES)
+        val meta = NotebookMeta(id, title.trim().ifEmpty { "Imported PDF" }, folderId, now, now, PageTemplate.BLANK, NotebookKind.PAGES,
+            position = _state.value.nextNotebookPosition(folderId))
         change { it.copy(notebooks = it.notebooks + meta) }
         return meta to failed
     }
 
     fun renameNotebook(id: String, title: String) = updateNotebook(id) { it.copy(title = title.trim()) }
 
-    fun moveNotebook(id: String, folderId: String?) = updateNotebook(id) { it.copy(folderId = folderId) }
+    fun moveNotebook(id: String, folderId: String?) {
+        val position = _state.value.nextNotebookPosition(folderId)
+        updateNotebook(id) { if (it.folderId == folderId) it else it.copy(folderId = folderId, position = position) }
+    }
+
+    fun setFavorite(id: String, favorite: Boolean) = updateNotebook(id) { it.copy(favorite = favorite) }
 
     fun setViewOnly(id: String, viewOnly: Boolean) = updateNotebook(id) { it.copy(viewOnly = viewOnly) }
 
@@ -211,9 +344,13 @@ class LibraryRepository(
             remote.folders.filter { it.id !in localIds }
         val remoteNotebooks = remote.notebooks.associateBy { it.id }
         val notebooks = if (!adoptRemote) s.notebooks else s.notebooks.map { n ->
-            remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly) } ?: n
+            remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly, favorite = r.favorite, position = r.position, tags = r.tags) } ?: n
         }
-        s.copy(folders = folders, notebooks = notebooks)
+        // Tags: like folders, new ones are always added; existing ones follow the other device with adoptRemote.
+        val remoteTags = remote.tags.associateBy { it.id }
+        val localTagIds = s.tags.map { it.id }.toSet()
+        val tags = s.tags.map { t -> if (adoptRemote) remoteTags[t.id] ?: t else t } + remote.tags.filter { it.id !in localTagIds }
+        s.copy(folders = folders, notebooks = notebooks, tags = tags)
     }
 
     // ---- Persistence -------------------------------------------------------------------------
@@ -238,6 +375,9 @@ class LibraryRepository(
                     name = it.getString("name"),
                     parentId = it.optStringOrNull("parentId"),
                     createdAt = it.optLong("createdAt"),
+                    colorArgb = if (it.has("color") && !it.isNull("color")) it.optLong("color").toInt() else null,
+                    position = it.optLong("position", 0),
+                    tags = it.optJSONArray("tags").strings(),
                 )
             }
             val notebooks = json.optJSONArray("notebooks").objects().map {
@@ -252,9 +392,20 @@ class LibraryRepository(
                     kind = NotebookKind.entries.firstOrNull { k -> k.name == it.optString("kind") }
                         ?: NotebookKind.PAGES,
                     viewOnly = it.optBoolean("viewOnly", false),
+                    favorite = it.optBoolean("favorite", false),
+                    tags = it.optJSONArray("tags").strings(),
+                    position = it.optLong("position", 0),
                 )
             }
-            return State(folders, notebooks, json.optLong("rev", 0))
+            val tags = json.optJSONArray("tags").objects().map {
+                Tag(
+                    id = it.getString("id"),
+                    name = it.getString("name"),
+                    colorArgb = if (it.has("color") && !it.isNull("color")) it.optLong("color").toInt() else null,
+                    position = it.optLong("position", 0),
+                )
+            }
+            return State(folders, notebooks, json.optLong("rev", 0), tags)
         }
 
         fun toJson(state: State): JSONObject = JSONObject()
@@ -263,6 +414,9 @@ class LibraryRepository(
             .put("folders", JSONArray(state.folders.map {
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("parentId", it.parentId ?: JSONObject.NULL).put("createdAt", it.createdAt)
+                    .put("position", it.position)
+                    .apply { it.colorArgb?.let { c -> put("color", c.toLong() and 0xFFFFFFFFL) } }
+                    .put("tags", JSONArray(it.tags))
             }))
             .put("notebooks", JSONArray(state.notebooks.map {
                 JSONObject().put("id", it.id).put("title", it.title)
@@ -271,12 +425,22 @@ class LibraryRepository(
                     .put("template", it.template.name)
                     .put("kind", it.kind.name)
                     .put("viewOnly", it.viewOnly)
+                    .put("favorite", it.favorite)
+                    .put("position", it.position)
+                    .put("tags", JSONArray(it.tags))
+            }))
+            .put("tags", JSONArray(state.tags.map {
+                JSONObject().put("id", it.id).put("name", it.name).put("position", it.position)
+                    .put("color", it.colorArgb?.let { c -> c.toLong() and 0xFFFFFFFFL } ?: JSONObject.NULL)
             }))
     }
 }
 
 internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+internal fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { getString(it) }
 
 internal fun JSONObject.optStringOrNull(key: String): String? =
     if (isNull(key)) null else optString(key).ifEmpty { null }

@@ -20,9 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
@@ -235,6 +236,10 @@ fun MoveDialog(
     excluded: Set<String>,
     onMove: (String?) -> Unit,
     onDismiss: () -> Unit,
+    /** Dialog title; default "Move "<itemName>" to…". */
+    title: String = "Move \"$itemName\" to…",
+    /** Whether "Library (top level)" can be picked (not when everything is already there). */
+    topLevelEnabled: Boolean = currentFolderId != null,
 ) {
     // Flatten the tree depth-first so subfolders appear under their parent.
     val rows = remember(library) {
@@ -250,15 +255,15 @@ fun MoveDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move \"$itemName\" to…") },
+        title = { Text(title) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
-                    FolderRow(null, 0, enabled = currentFolderId != null) { onMove(null) }
+                    FolderRow(null, 0, enabled = topLevelEnabled, color = Color.Unspecified) { onMove(null) }
                 }
                 items(rows, key = { it.first.id }) { (folder, depth) ->
                     val enabled = folder.id !in excluded && folder.id != currentFolderId
-                    FolderRow(folder, depth, enabled) { onMove(folder.id) }
+                    FolderRow(folder, depth, enabled, library.folderColor(folder)) { onMove(folder.id) }
                 }
             }
         },
@@ -268,7 +273,7 @@ fun MoveDialog(
 }
 
 @Composable
-private fun FolderRow(folder: Folder?, depth: Int, enabled: Boolean, onClick: () -> Unit) {
+private fun FolderRow(folder: Folder?, depth: Int, enabled: Boolean, color: Color, onClick: () -> Unit) {
     val alpha = if (enabled) 1f else 0.38f
     Row(
         Modifier
@@ -279,9 +284,9 @@ private fun FolderRow(folder: Folder?, depth: Int, enabled: Boolean, onClick: ()
     ) {
         Spacer(Modifier.width((depth * 20).dp))
         Icon(
-            if (folder == null) Icons.Outlined.Home else Icons.Outlined.Folder,
+            if (folder == null) Icons.Outlined.Home else Icons.Filled.Folder,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+            tint = (if (folder == null) MaterialTheme.colorScheme.primary else color).copy(alpha = alpha),
         )
         Spacer(Modifier.width(12.dp))
         Text(

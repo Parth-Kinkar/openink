@@ -145,7 +145,7 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         // 6. The library itself (folders, titles, deleted ids) for other devices.
         val current = library.state.value
         // Sorted and without this device's own revision counter, so identical libraries give identical files.
-        val json = LibraryRepository.toJson(current.copy(folders = current.folders.sortedBy { it.id }, notebooks = current.notebooks.sortedBy { it.id }))
+        val json = LibraryRepository.toJson(current.copy(folders = current.folders.sortedBy { it.id }, notebooks = current.notebooks.sortedBy { it.id }, tags = current.tags.sortedBy { it.id }))
             .apply { remove("rev") }
             .put("deleted", JSONArray(st.tombstones.sorted()))
         if (remoteLibFile == null || current.rev != st.pushedRev || remoteLibJson.toString() != json.toString()) {
@@ -299,6 +299,9 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             template = remoteMeta?.template ?: PageTemplate.BLANK,
             kind = info.kind,
             viewOnly = remoteMeta?.viewOnly ?: false,
+            favorite = remoteMeta?.favorite ?: false,
+            tags = remoteMeta?.tags ?: emptyList(),
+            position = remoteMeta?.position ?: 0,
         )
         withContext(Dispatchers.Main) { library.upsertFromSync(meta) }
         if (!asCopy) {
