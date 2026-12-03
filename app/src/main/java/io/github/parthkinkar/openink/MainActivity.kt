@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         (application as OpeninkApp).sync.requestSync(0)
+        (application as OpeninkApp).updates.autoCheckIfDue()
     }
 
     override fun onStop() {

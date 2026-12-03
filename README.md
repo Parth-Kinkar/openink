@@ -14,6 +14,9 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
 1. On your tablet, download the `.apk` file from the latest [release](../../releases).
 2. Open it. Android asks you to allow installing apps from your browser or file manager.
 
+From version 1.1.0, later updates can be installed from **Settings → About → Check for updates**.
+Always install over the current version; uninstalling deletes the notes on the tablet.
+
 Needs Android 10 or newer. A stylus is recommended.
 
 ## Features

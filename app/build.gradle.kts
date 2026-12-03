@@ -22,8 +22,8 @@ android {
         // Android 10+: needed for the front-buffer (low-latency) ink renderer.
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
     }
 
     signingConfigs {

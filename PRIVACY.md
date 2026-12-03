@@ -34,9 +34,18 @@ Openink's use of information received from Google APIs follows the
 [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
 including its Limited Use requirements.
 
+## Update checks (on request)
+
+When you tap **Check for updates** in Settings, or after you switch on **Check automatically** (off
+by default; at most once a day), Openink asks GitHub for the latest release. If you tap
+**Update**, it downloads the new version from GitHub. No notes or account details are sent;
+GitHub sees what any web request shows, such as your IP address, under
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+
 ## Permissions
 
-Internet and network state (Drive sync), and the background-work permissions Android's
+Internet and network state (Drive sync and update checks), permission to install apps (only to
+open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
 WorkManager needs to run that sync (wake lock, start after reboot, foreground service). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
 

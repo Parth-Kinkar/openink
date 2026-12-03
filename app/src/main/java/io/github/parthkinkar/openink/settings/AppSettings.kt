@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,12 @@ data class AppSettings(
     val eraserBackToPen: Boolean = true,
     /** The tablet doesn't dim or lock while a notebook is open. */
     val keepScreenOn: Boolean = false,
+    /** Ask GitHub once a day whether a newer version exists. */
+    val autoUpdateCheck: Boolean = false,
+    /** The newer release found by the last check (JSON, see update/UpdateManager), or empty. */
+    val foundUpdate: String = "",
+    /** A version the user chose to skip: no dot for it. */
+    val skippedUpdate: String = "",
     val libraryView: LibraryView = LibraryView.GRID,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
 ) {
@@ -89,6 +96,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
+    private val keyAutoUpdate = booleanPreferencesKey("auto_update_check")
+    private val keyFoundUpdate = stringPreferencesKey("found_update")
+    private val keySkippedUpdate = stringPreferencesKey("skipped_update")
+    private val keyLastUpdateCheck = longPreferencesKey("last_update_check")
     private val keyNewPagesStyle = stringPreferencesKey("new_pages_style")
     private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
     private val keyLibraryView = stringPreferencesKey("library_view")
@@ -106,6 +117,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
+            autoUpdateCheck = this[keyAutoUpdate] ?: false,
+            foundUpdate = this[keyFoundUpdate].orEmpty(),
+            skippedUpdate = this[keySkippedUpdate].orEmpty(),
             libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
             librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
         )
@@ -165,6 +179,22 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
+
+    fun setAutoUpdateCheck(on: Boolean) = save { it[keyAutoUpdate] = on }
+
+    fun setFoundUpdate(json: String?) = save { if (json == null) it.remove(keyFoundUpdate) else it[keyFoundUpdate] = json }
+
+    fun setSkippedUpdate(version: String?) = save { if (version == null) it.remove(keySkippedUpdate) else it[keySkippedUpdate] = version }
+
+    /** When GitHub last answered an update check (ms). */
+    @Volatile
+    var lastUpdateCheck: Long = initialPrefs[keyLastUpdateCheck] ?: 0L
+        private set
+
+    fun noteUpdateCheck(time: Long) {
+        lastUpdateCheck = time
+        save { it[keyLastUpdateCheck] = time }
+    }
 
     fun setLibraryView(view: LibraryView) = save { it[keyLibraryView] = view.name }
 

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -150,7 +149,7 @@ internal fun SideCluster(
             }
             if (!viewOnly) {
                 BarButton(onClick = onSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                    SettingsGearIcon()
                 }
             }
             Box {

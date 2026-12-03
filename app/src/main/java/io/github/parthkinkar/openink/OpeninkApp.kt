@@ -5,6 +5,7 @@ import io.github.parthkinkar.openink.settings.SettingsRepository
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.sync.SyncManager
+import io.github.parthkinkar.openink.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import java.io.File
@@ -27,6 +28,10 @@ class OpeninkApp : Application() {
     lateinit var sync: SyncManager
         private set
 
+    /** New versions from GitHub: checked only on request, or daily if switched on. */
+    lateinit var updates: UpdateManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // Private app storage: other apps can't read it. Removed if the app is uninstalled
@@ -36,6 +41,7 @@ class OpeninkApp : Application() {
         library = LibraryRepository(root, notebookStore, appScope)
         settings = SettingsRepository(this, appScope)
         sync = SyncManager(this, appScope)
+        updates = UpdateManager(this, settings, appScope)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         library.onNotebooksDeleted = { sync.notebooksDeleted(it) }
     }

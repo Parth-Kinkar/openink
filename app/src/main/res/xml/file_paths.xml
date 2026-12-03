@@ -2,4 +2,5 @@
 <!-- Folders other apps may read through our FileProvider (only when we share a file with them). -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

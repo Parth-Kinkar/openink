@@ -3,6 +3,9 @@
 
     <!-- Only used by the optional Google Drive sync; the app itself works offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only for "Update" in Settings: lets the user allow Openink to open Android's installer for
+         a new version of itself. A Google Play build would have to leave this out. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".OpeninkApp"
