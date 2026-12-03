@@ -39,6 +39,10 @@ class OpeninkApp : Application() {
     lateinit var models: ModelManager
         private set
 
+    /** Optional cloud AI with the user's own key (Claude, Gemini); off without a key. */
+    lateinit var cloud: io.github.parthkinkar.openink.ai.cloud.CloudAi
+        private set
+
     /** Where each notebook was left (position, zoom, zoom lock); this tablet only. */
     lateinit var viewStates: io.github.parthkinkar.openink.storage.ViewStates
         private set
@@ -59,6 +63,7 @@ class OpeninkApp : Application() {
         updates = UpdateManager(this, settings, appScope)
         ai = AiManager(this, settings, library, notebookStore, appScope)
         models = ModelManager(this, settings, appScope)
+        cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
         library.onNotebooksDeleted = { ids ->

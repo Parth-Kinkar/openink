@@ -301,7 +301,7 @@ fun SelectionActionBar(
                 BarButton(onClick = { closeSlider(); onConvert() }) { Icon(Icons.Outlined.TextFields, contentDescription = "Convert to text") }
             }
             if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
-                BarButton(onClick = { closeSlider(); onSummarize() }) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize selection") }
+                BarButton(onClick = { closeSlider(); onSummarize() }) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize or explain selection") }
             }
             SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
             BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {

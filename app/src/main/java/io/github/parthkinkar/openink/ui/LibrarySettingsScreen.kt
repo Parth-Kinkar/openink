@@ -123,7 +123,7 @@ private fun AiModelsRow(onClick: () -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 Text("AI models", style = MaterialTheme.typography.bodyLarge)
                 Hint(
-                    if (ready.isEmpty()) "Download models for summaries and speech to text. They run on this tablet, offline."
+                    if (ready.isEmpty()) "Download models for summaries and speech to text (they run on this tablet, offline), or add your own Claude or Gemini key."
                     else "On this tablet: " + ready.joinToString(", ") { it.name },
                 )
             }

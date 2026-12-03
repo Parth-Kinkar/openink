@@ -37,6 +37,8 @@ object PngExporter {
         /** Paper colour and its lines. Off = only ink and objects, on a transparent background. */
         val includeBackground: Boolean = true,
         val quality: Quality = Quality.HIGH,
+        /** Caps the longer side (pixels), e.g. for a picture sent to an AI model; null = the quality's own limit. */
+        val maxSide: Int? = null,
     )
 
     /** One picture to make. [pageId] null = the whole canvas. */
@@ -65,6 +67,24 @@ object PngExporter {
         }
     }
 
+    /**
+     * A JPEG of one page ([pageId]) or of the whole canvas (null), at most [maxSide] pixels on its
+     * longer side, on white: the picture sent to a cloud AI model with "Send a picture of the page".
+     */
+    fun jpegForAi(store: NotebookStore, notebookId: String, pageId: String?, maxSide: Int = 1568): ByteArray {
+        val bitmap = render(store, Picture(notebookId, pageId, ""), Options(quality = Quality.STANDARD, maxSide = maxSide))
+        try {
+            val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(bitmap, 0f, 0f, null) }
+            val out = java.io.ByteArrayOutputStream()
+            flat.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            flat.recycle()
+            return out.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun render(store: NotebookStore, picture: Picture, options: Options): Bitmap {
         val id = picture.notebookId
         val info = store.readInfo(id)
@@ -75,7 +95,7 @@ object PngExporter {
         if (pageId != null) {
             val page = info.pages.first { it.id == pageId }
             val style = page.style
-            val scale = scaleFor(style.width, style.height, options.quality)
+            val scale = scaleFor(style.width, style.height, options)
             return bitmap(style.width, style.height, scale) { canvas ->
                 PdfPageSource(store.assetsDir(id)).use { pdfPages ->
                     val pdfPage: ((Canvas) -> Unit)? = page.pdf?.let {
@@ -104,7 +124,7 @@ object PngExporter {
         val elements = tiles.flatMap { it.elements }
         val area = PdfExporter.contentBounds(strokes, elements)?.apply { inset(-PdfExporter.MARGIN, -PdfExporter.MARGIN) }
             ?: RectF(0f, 0f, Paper.WIDTH, Paper.HEIGHT)
-        val scale = scaleFor(area.width(), area.height(), options.quality)
+        val scale = scaleFor(area.width(), area.height(), options)
         return bitmap(area.width(), area.height(), scale) { canvas ->
             val m = Matrix().apply { setTranslate(-area.left, -area.top); postScale(scale, scale) }
             PdfExporter.drawCanvasPart(
@@ -115,8 +135,11 @@ object PngExporter {
     }
 
     /** Pixels per point: the quality's, lowered if the picture would get too large. */
-    private fun scaleFor(width: Float, height: Float, q: Quality): Float =
-        minOf(q.pxPerPt, q.maxSide / max(width, height), sqrt(q.maxPixels / (width * height)))
+    private fun scaleFor(width: Float, height: Float, options: Options): Float {
+        val q = options.quality
+        val side = minOf(q.maxSide, options.maxSide ?: Int.MAX_VALUE)
+        return minOf(q.pxPerPt, side / max(width, height), sqrt(q.maxPixels / (width * height)))
+    }
 
     private fun bitmap(width: Float, height: Float, scale: Float, draw: (Canvas) -> Unit): Bitmap {
         val bitmap = Bitmap.createBitmap(

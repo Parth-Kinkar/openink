@@ -235,8 +235,8 @@ fun EditorScreen(
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
-    /** Summarize panel: null = closed, true = opened from the lasso bar (offers the selection). */
-    var summaryFromSelection by remember(notebookId) { mutableStateOf<Boolean?>(null) }
+    /** AI panel (summarize / explain): null = closed, else where it was opened from. */
+    var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
     val searchJump = remember(notebookId) { SearchJump.take(notebookId) }
     var searching by remember(notebookId) { mutableStateOf(searchJump != null) }
@@ -621,7 +621,7 @@ fun EditorScreen(
             },
             onSummarize = {
                 commitText()
-                summaryFromSelection = if (summaryFromSelection == null) false else null
+                aiPanel = if (aiPanel == null) AiPanelSource.Notebook else null
             },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitText(); onOpenNotebook(it) } },
@@ -693,7 +693,7 @@ fun EditorScreen(
                     night = nightShown,
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
-                    onSummarize = { summaryFromSelection = true },
+                    onSummarize = { aiPanel = AiPanelSource.Lasso },
                 )
             }
         }
@@ -703,19 +703,19 @@ fun EditorScreen(
         if (showConvert) {
             ConvertDialog(surface, onDismiss = { showConvert = false })
         }
-        summaryFromSelection?.let { fromSelection ->
+        aiPanel?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
-            key(fromSelection) {
+            key(source) {
                 SummaryPanel(
                     surface = surface,
                     notebookId = notebookId,
                     notebookTitle = title,
-                    fromSelection = fromSelection,
+                    source = source,
                     viewOnly = viewOnly,
                     save = session::flush,
                     onOpenAiModels = onOpenAiModels,
                     onTextBoxAdded = { tool = Tool.LASSO },
-                    onClose = { summaryFromSelection = null },
+                    onClose = { aiPanel = null },
                     modifier = Modifier
                         .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
                         .padding(
@@ -750,6 +750,13 @@ fun EditorScreen(
                     searchStart = words to null
                     searchRun++
                     searching = true
+                }, onExplain = {
+                    val text = surface.selectedText()
+                    val region = surface.textSelectionRegionKey()
+                    if (!text.isNullOrBlank() && region != null) {
+                        aiPanel = AiPanelSource.Text(text, region, surface.textSelectionDocBounds())
+                        surface.clearTextSelection()
+                    }
                 })
             }
         }

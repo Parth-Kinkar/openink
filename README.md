@@ -63,6 +63,12 @@ is about 44 MB; AI models are separate, optional downloads.
   of pages, the whole notebook or canvas, or a lasso selection, as key points, a short paragraph or
   study notes with self-test questions. Watch it being written, then add it as a new page, put it
   in a text box, or copy it. Works offline; your notes never leave the tablet
+- **Explain with AI** (optional): long-press text and tap the sparkle, or use the lasso, to get the
+  selection explained in simple words with the rest of its page as context; add it as a text box or
+  page, or copy it
+- **Cloud AI with your own key** (optional): add a Claude or Gemini API key and pick it in the AI
+  panel for better summaries and explanations, optionally with a picture of the page. Keys stay
+  encrypted on the tablet; nothing is sent unless you choose it
 - **AI models page** (Settings → AI models): shows your tablet's chip, memory and storage, and a
   short list of tested models (Gemma 4, Qwen3, Whisper) with a fit label for your tablet
   (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
@@ -79,8 +85,6 @@ is about 44 MB; AI models are separate, optional downloads.
 ## Planned
 
 - Speech to text: record in a note and transcribe it on the tablet
-- Optional cloud AI with your own API key (Claude or Gemini)
-- Explain a selected line with AI
 - Laser pointer, sticky notes, ruler, a clipboard panel, tables, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
@@ -91,8 +95,9 @@ Openink works fully offline and doesn't need an account. It has no ads, and no a
 of its own.
 Google features (Drive sync, handwriting recognition) are optional: off by default, and nothing is sent
 anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
-Drive. AI models are downloaded from Hugging Face only when you tap Download, and summaries are written
-on the tablet: your notes are never sent to an AI service. Full details: [privacy policy](PRIVACY.md).
+Drive. AI models are downloaded from Hugging Face only when you tap Download, and summaries and
+explanations are written on the tablet. Only if you add your own Claude or Gemini key and choose it is
+the text you summarise or explain sent to that company. Full details: [privacy policy](PRIVACY.md).
 
 ## Building
 

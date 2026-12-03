@@ -1,6 +1,5 @@
 package io.github.parthkinkar.openink.ai
 
-import io.github.parthkinkar.openink.ai.models.LlmSession
 
 /** How a summary is written (chosen in the Summarize panel). */
 enum class SummaryStyle(val label: String, val instruction: String) {
@@ -22,13 +21,12 @@ enum class SummaryStyle(val label: String, val instruction: String) {
 }
 
 /**
- * Summaries with an on-device model. The model's memory holds about 4,000 tokens (prompt and
- * answer together), so long notes are summarised in parts first, and the parts' points are then
- * summarised together in the chosen style.
+ * Summaries, written by the on-device model or a cloud model. The on-device model's memory holds
+ * about 4,000 tokens (prompt and answer together), so long notes are summarised in parts first, and
+ * the parts' points are then summarised together in the chosen style. Cloud models take the whole
+ * note at once.
  */
 object Summarizer {
-    /** About 2,000 tokens of notes per part (roughly 4 characters per token). */
-    private const val PART_CHARS = 7000
     private const val PART_TOKENS = 350
     private const val FINAL_TOKENS = 700
 
@@ -39,46 +37,55 @@ object Summarizer {
         data class Writing(val text: String) : Progress
     }
 
-    suspend fun summarize(session: LlmSession, notes: String, style: SummaryStyle, onProgress: (Progress) -> Unit): String {
+    /** [image]: a picture of the page, for models that read pictures (only used when the notes fit in one go). */
+    suspend fun summarize(
+        model: TextGenerator, notes: String, style: SummaryStyle, image: ByteArray? = null, onProgress: (Progress) -> Unit,
+    ): String {
+        val partChars = model.maxNotesChars
         var text = notes.trim()
+        val whole = text.length <= partChars
         // Long notes: each part becomes a few points, until everything fits in one part.
         var round = 0
-        while (text.length > PART_CHARS && round < 3) {
-            val parts = split(text)
+        while (text.length > partChars && round < 3) {
+            val parts = split(text, partChars)
             val points = parts.mapIndexed { i, part ->
                 onProgress(Progress.Reading(i + 1, parts.size))
-                session.generate(prompt(part, PART_INSTRUCTION), PART_TOKENS) {}.let(::clean)
+                model.generate(prompt(part, PART_INSTRUCTION, false), PART_TOKENS) {}.let(::clean)
             }
             text = points.joinToString("\n")
             round++
         }
         onProgress(Progress.Writing(""))
-        val result = session.generate(prompt(text.take(PART_CHARS), style.instruction), FINAL_TOKENS) { onProgress(Progress.Writing(clean(it))) }
+        val picture = image.takeIf { whole && model.readsImages }
+        val result = model.generate(prompt(text.take(partChars), style.instruction, picture != null), FINAL_TOKENS, picture) {
+            onProgress(Progress.Writing(clean(it)))
+        }
         return clean(result)
     }
 
     private const val PART_INSTRUCTION =
         "This is one part of longer notes. List its main points as short lines, each starting with \"- \". Keep names, numbers and definitions."
 
-    private fun prompt(notes: String, instruction: String) =
+    private fun prompt(notes: String, instruction: String, picture: Boolean) =
         "You summarise a student's notes. The text was read from handwriting, typed text boxes and PDF pages, " +
             "so it can contain recognition mistakes and broken words: skip anything that makes no sense. " +
+            (if (picture) "A picture of the page is attached: use it to read the handwriting and drawings correctly. " else "") +
             "Use only what the notes say, and write in the language of the notes.\n" +
             instruction + "\nWrite plain text: no Markdown, no headings with #, no **bold**.\n\n" +
             "Notes:\n\"\"\"\n" + notes + "\n\"\"\""
 
-    /** Splits at line ends into parts of at most [PART_CHARS] characters. */
-    private fun split(text: String): List<String> {
+    /** Splits at line ends into parts of at most [partChars] characters. */
+    private fun split(text: String, partChars: Int): List<String> {
         val parts = ArrayList<String>()
         val current = StringBuilder()
         for (line in text.lines()) {
             var rest = line
-            while (rest.length > PART_CHARS) { // a single huge line (e.g. a PDF page without breaks)
+            while (rest.length > partChars) { // a single huge line (e.g. a PDF page without breaks)
                 if (current.isNotEmpty()) { parts += current.toString(); current.clear() }
-                parts += rest.take(PART_CHARS)
-                rest = rest.drop(PART_CHARS)
+                parts += rest.take(partChars)
+                rest = rest.drop(partChars)
             }
-            if (current.length + rest.length + 1 > PART_CHARS && current.isNotEmpty()) {
+            if (current.length + rest.length + 1 > partChars && current.isNotEmpty()) {
                 parts += current.toString()
                 current.clear()
             }

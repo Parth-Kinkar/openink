@@ -15,6 +15,7 @@ mlkitDigitalInk = "19.0.0"
 mlkitText = "19.0.1"
 playServicesBase = "18.5.0"
 litertlm = "0.19.1"
+anthropic = "3.17.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -49,6 +50,9 @@ mlkit-text = { group = "com.google.android.gms", name = "play-services-mlkit-tex
 play-services-base = { group = "com.google.android.gms", name = "play-services-base", version.ref = "playServicesBase" }
 # Runs downloaded language models (summaries) on the tablet. Models are optional downloads.
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
+
+# Optional cloud AI with the user's own Anthropic API key (Claude). Nothing is sent unless the user adds a key.
+anthropic-java = { group = "com.anthropic", name = "anthropic-java", version.ref = "anthropic" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

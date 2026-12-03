@@ -160,13 +160,18 @@ class LlmSession internal constructor(
     val backend: String,
     private val thread: kotlinx.coroutines.CoroutineDispatcher,
     private val onClosed: () -> Unit,
-) : AutoCloseable {
+) : AutoCloseable, io.github.parthkinkar.openink.ai.TextGenerator {
+    /** Set by whoever opened it, e.g. "Qwen3 1.7B, on this tablet". */
+    override var label: String = "On this tablet"
+    // Prompt and answer share 4,096 tokens: about 2,000 tokens (~7,000 characters) of notes.
+    override val maxNotesChars = 7000
+    override val readsImages = false
     @Volatile private var closed = false
     /** Held while answering, so closing waits for a cancelled answer to stop first. */
     private val busy = Mutex()
 
-    /** Answers [prompt]; [onText] gets the whole answer so far each time a piece arrives. */
-    suspend fun generate(prompt: String, maxOutputTokens: Int, onText: (String) -> Unit): String = busy.withLock { withContext(thread) {
+    /** Answers [prompt]; [onText] gets the whole answer so far each time a piece arrives. [image] is ignored (text-only models). */
+    override suspend fun generate(prompt: String, maxOutputTokens: Int, image: ByteArray?, onText: (String) -> Unit): String = busy.withLock { withContext(thread) {
         check(!closed) { "The model was closed" }
         val config = ConversationConfig(
             samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3, seed = 1),

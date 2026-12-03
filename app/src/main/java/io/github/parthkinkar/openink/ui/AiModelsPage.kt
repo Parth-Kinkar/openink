@@ -109,6 +109,9 @@ fun AiModelsPage(settings: AppSettings, repo: SettingsRepository) {
     }
 
     Spacer(Modifier.height(12.dp))
+    CloudAiSection(settings, repo)
+
+    Spacer(Modifier.height(12.dp))
     Hint(
         "Models are downloaded from Hugging Face (huggingface.co) only when you tap Download; no account is needed. " +
             "They stay on this tablet: never synced to Google Drive and left out of Android's backup. Only one model is " +
@@ -137,7 +140,7 @@ private fun DeviceCard(device: DeviceInfo) {
 }
 
 private fun taskHint(task: ModelTask) = when (task) {
-    ModelTask.SUMMARY -> "Writes summaries of your notes (handwriting, typed text and PDF text): the sparkle button in a notebook, or on the lasso bar."
+    ModelTask.SUMMARY -> "Writes summaries of your notes and explains selected text (handwriting, typed text and PDF text): the sparkle button in a notebook, on the lasso bar, or on selected text."
     ModelTask.SPEECH -> "Turns recordings into text. Recording and transcribing come in a later version; you can download a model already."
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Search
@@ -23,9 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 
-/** Actions for selected text: copy, select all, highlight (not in view-only), share, search. */
+/** Actions for selected text: copy, explain with AI, select all, highlight (not in view-only), share, search. */
 @Composable
-fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit) {
+fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit) {
     val context = LocalContext.current
     Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -35,6 +36,7 @@ fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (
                 Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
                 surface.clearTextSelection()
             }) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy text") }
+            BarButton(onClick = onExplain) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Explain with AI") }
             BarButton(onClick = surface::selectAllText) { Icon(Icons.Outlined.SelectAll, contentDescription = "Select all") }
             if (canHighlight) {
                 BarButton(onClick = { surface.highlightSelectedText(HIGHLIGHT_ARGB) }) {

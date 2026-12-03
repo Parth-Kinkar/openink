@@ -2157,6 +2157,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Text of the selected text boxes. */
     fun selectedTypedText(): List<String> = selection.mapNotNull { (it.element as? TextElement)?.text?.takeIf(String::isNotBlank) }
 
+    /** The page (or canvas tile) the selection starts in, or null with none. */
+    fun selectionRegionKey(): String? = selection.firstOrNull()?.key
+
     /** Bounds of everything selected, in document coordinates, or null. */
     fun selectionDocBounds(): RectF? = if (selection.isEmpty()) null else RectF(selectionBounds)
 
@@ -2262,6 +2265,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun hasTextSelection() = textSelection != null
 
     fun selectedText(): String? = textSelection?.let { it.block.text(it.from, it.to) }
+
+    /** The page (or "canvas") the selected text is on. */
+    fun textSelectionRegionKey(): String? = textSelection?.block?.regionKey
+
+    /** Bounds of the selected text in document coordinates, or null. */
+    fun textSelectionDocBounds(): RectF? {
+        val s = textSelection ?: return null
+        val (ox, oy) = searchOrigin(s.block.regionKey) ?: return null
+        val boxes = s.block.lineBoxes(s.from, s.to)
+        if (boxes.isEmpty()) return null
+        return RectF(boxes.first()).apply { boxes.forEach { union(it) }; offset(ox, oy) }
+    }
 
     fun selectAllText() {
         val s = textSelection ?: return

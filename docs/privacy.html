@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>Openink privacy policy</h1>
-<p>Last updated: 3 December 2026</p>
+<p>Last updated: 4 December 2026</p>
 <p>Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.</p>
 <h2>Your notes</h2>
@@ -20,6 +20,7 @@ device. They leave it only in these cases:</p>
 <ul>
 <li><strong>You export, share or copy something.</strong> It goes where you send it.</li>
 <li><strong>You switch on Google Drive sync</strong> (see below).</li>
+<li><strong>You use cloud AI with your own key</strong> (see below): only what you summarise or explain.</li>
 <li><strong>Android's own device backup is on.</strong> Android may then include app data in the
 backup in your Google account. This is controlled in your device's settings.</li>
 </ul>
@@ -60,12 +61,26 @@ Face (huggingface.co) without an account; Hugging Face sees what any web request
 address, under <a href="https://huggingface.co/privacy">Hugging Face's privacy policy</a>. No notes or
 account details are sent. The models run on your device; they are never synced to Google Drive and are
 left out of Android's backup. A download shows a notification while it runs.</p>
-<h2>AI summaries (on the device)</h2>
-<p>When you tap <strong>Summarize</strong>, Openink gives the text of the chosen notes (typed text, recognised
-handwriting and PDF text) to the AI model on your device. The summary is written there, offline:
-neither your notes nor the summary are sent to the developer, Google, Hugging Face or any AI
-service. The summary is added to a notebook only where you choose (a new page or a text box), and
-then syncs like the rest of that notebook if Drive sync is on.</p>
+<h2>AI summaries and explanations (on the device by default)</h2>
+<p>When you tap <strong>Summarize</strong> or <strong>Explain</strong>, Openink gives the text of the chosen notes (typed text,
+recognised handwriting and PDF text; for Explain, the selected text and the rest of its page) to the
+AI model on your device. The answer is written there, offline: neither your notes nor the answer
+are sent to the developer, Google, Hugging Face or any AI service. It is added to a notebook only
+where you choose (a new page or a text box), and then syncs like the rest of that notebook if Drive
+sync is on.</p>
+<h2>Cloud AI with your own API key (optional, off by default)</h2>
+<p>In Settings → AI models you can add your own API key for <strong>Claude</strong> (Anthropic) or <strong>Gemini</strong>
+(Google). Keys are stored encrypted on your device with the Android Keystore; they are never synced
+to Google Drive, are left out of Android's backup, and are sent only to the company that issued
+them. When you save a key, Openink checks it by asking that company for the list of models the key
+can use.</p>
+<p>Your notes are sent only when you choose <strong>Claude</strong> or <strong>Gemini</strong> under "Use" in the AI panel and
+tap Summarize or Explain (Openink asks you once per service first). Then the text of what you
+summarise or explain, and, only if you switch on "Send a picture of the page too", a picture of that
+page, go straight from your device to that company with your key. They are handled under that
+company's terms and privacy policy (<a href="https://www.anthropic.com/legal/privacy">Anthropic</a>,
+<a href="https://policies.google.com/privacy">Google</a>) and billed to your account there. The developer
+receives nothing. Choose "This tablet" to keep everything on the device.</p>
 <h2>Update checks (on request)</h2>
 <p>When you tap <strong>Check for updates</strong> in Settings, or after you switch on <strong>Check
 automatically</strong> (off by default; at most once a day), Openink asks GitHub for the latest release.
@@ -73,7 +88,7 @@ If you tap <strong>Update</strong>, it downloads the new version from GitHub. No
 are sent; GitHub sees what any web request shows, such as your IP address, under
 <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
 <h2>Permissions</h2>
-<p>Internet and network state (Drive sync, update checks and model downloads), permission to install apps (only to open
+<p>Internet and network state (Drive sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to open
 Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
 WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), and showing notifications (only the progress of a model download; Android asks you first). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.</p>

@@ -89,8 +89,22 @@ data class AppSettings(
     val speechModel: String = "",
     /** AI model downloads may use mobile data too (off: Wi-Fi only). */
     val modelsMobileData: Boolean = false,
+    /** What writes summaries and explanations: "local" (the on-device model) or a cloud provider's name (CLAUDE, GEMINI). */
+    val aiEngine: String = "local",
+    /** Model chosen for each cloud provider (empty = its default). */
+    val claudeModel: String = "",
+    val geminiModel: String = "",
+    /** Cloud AI also gets a picture of the page (reads handwriting and drawings better). */
+    val cloudSendPicture: Boolean = false,
+    /** Cloud providers the user agreed to send notes to (asked once each). */
+    val cloudConsent: Set<String> = emptySet(),
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
+
+    fun cloudModel(provider: io.github.parthkinkar.openink.ai.cloud.CloudProvider) = when (provider) {
+        io.github.parthkinkar.openink.ai.cloud.CloudProvider.CLAUDE -> claudeModel
+        io.github.parthkinkar.openink.ai.cloud.CloudProvider.GEMINI -> geminiModel
+    }
 }
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -127,6 +141,11 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keySummaryModel = stringPreferencesKey("ai_summary_model")
     private val keySpeechModel = stringPreferencesKey("ai_speech_model")
     private val keyModelsMobileData = booleanPreferencesKey("ai_models_mobile_data")
+    private val keyAiEngine = stringPreferencesKey("ai_engine")
+    private val keyClaudeModel = stringPreferencesKey("ai_claude_model")
+    private val keyGeminiModel = stringPreferencesKey("ai_gemini_model")
+    private val keyCloudPicture = booleanPreferencesKey("ai_cloud_picture")
+    private val keyCloudConsent = stringPreferencesKey("ai_cloud_consent")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -153,6 +172,11 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             summaryModel = this[keySummaryModel].orEmpty(),
             speechModel = this[keySpeechModel].orEmpty(),
             modelsMobileData = this[keyModelsMobileData] ?: false,
+            aiEngine = this[keyAiEngine] ?: "local",
+            claudeModel = this[keyClaudeModel].orEmpty(),
+            geminiModel = this[keyGeminiModel].orEmpty(),
+            cloudSendPicture = this[keyCloudPicture] ?: false,
+            cloudConsent = this[keyCloudConsent].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
         )
     }
 
@@ -242,6 +266,18 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setSpeechModel(id: String) = save { it[keySpeechModel] = id }
 
     fun setModelsMobileData(on: Boolean) = save { it[keyModelsMobileData] = on }
+
+    fun setAiEngine(engine: String) = save { it[keyAiEngine] = engine }
+
+    fun setCloudModel(provider: io.github.parthkinkar.openink.ai.cloud.CloudProvider, id: String) = save {
+        it[if (provider == io.github.parthkinkar.openink.ai.cloud.CloudProvider.CLAUDE) keyClaudeModel else keyGeminiModel] = id
+    }
+
+    fun setCloudSendPicture(on: Boolean) = save { it[keyCloudPicture] = on }
+
+    fun addCloudConsent(provider: String) = save {
+        it[keyCloudConsent] = (it[keyCloudConsent].orEmpty().split(',').filter(String::isNotEmpty) + provider).distinct().joinToString(",")
+    }
 
     fun setLibraryView(view: LibraryView) = save { it[keyLibraryView] = view.name }
 

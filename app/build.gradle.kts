@@ -78,6 +78,7 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(libs.play.services.base)
     implementation(libs.litertlm)
+    implementation(libs.anthropic.java)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
