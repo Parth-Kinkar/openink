@@ -335,6 +335,25 @@ class AiManager(
         }
     }
 
+    // ---- Text for summaries ------------------------------------------------------------------
+
+    /**
+     * The text of every page (or of the canvas), from the search index: typed text, recognised
+     * handwriting and PDF text, top to bottom. Save the notebook and call [indexNow] first.
+     */
+    suspend fun regionTexts(notebookId: String): List<RegionText> = withContext(Dispatchers.IO) {
+        val index = store.read(notebookId)
+        fun text(region: String): String {
+            val lines = index[region]?.values.orEmpty().flatMap { it.lines }
+            // Rows top to bottom (lines whose tops are close count as one row), then left to right.
+            return lines.sortedWith(compareBy<SearchLine>({ (it.box.top / 12f).toInt() }, { it.box.left }))
+                .joinToString("\n") { it.text.trim() }.trim()
+        }
+        if (CANVAS_REGION in index) return@withContext listOf(RegionText(CANVAS_REGION, null, text(CANVAS_REGION)))
+        val pages = runCatching { notebooks.readInfo(notebookId).pages }.getOrDefault(emptyList())
+        pages.mapIndexed { i, page -> RegionText(page.id, i, text(page.id)) }
+    }
+
     // ---- Selecting text ----------------------------------------------------------------------
 
     val canReadInk get() = config.handwritingOn && _state.value.handwriting == ModelState.READY
@@ -385,6 +404,9 @@ class AiManager(
         const val MIN_QUERY = 2
     }
 }
+
+/** The text of one page ([page] = its index) or of the canvas ([page] = null). */
+class RegionText(val regionKey: String, val page: Int?, val text: String)
 
 /** Waits until the flow shows [value] (settings are saved in the background). */
 private suspend fun <T> Flow<T>.firstEqual(value: T) {

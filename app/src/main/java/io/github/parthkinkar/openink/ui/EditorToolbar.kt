@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -130,6 +131,7 @@ internal fun SideCluster(
     onPages: (() -> Unit)?,
     onSettings: () -> Unit,
     onSearch: () -> Unit,
+    onSummarize: () -> Unit,
     notebookId: String,
     onOpenNotebook: (String) -> Unit,
 ) {
@@ -156,6 +158,9 @@ internal fun SideCluster(
             }
             BarButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Search this notebook")
+            }
+            BarButton(onClick = onSummarize) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize")
             }
             if (!viewOnly) {
                 BarButton(onClick = onSettings) {

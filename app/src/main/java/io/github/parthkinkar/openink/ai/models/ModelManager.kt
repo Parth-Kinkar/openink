@@ -149,6 +149,15 @@ class ModelManager(private val context: Context, private val settings: SettingsR
             )
         }
 
+    /** The model chosen for [task] on the AI models page (or the recommended one). */
+    fun chosen(task: ModelTask, s: ModelsState = state.value): ModelEntry {
+        val key = if (task == ModelTask.SUMMARY) settings.state.value.summaryModel else settings.state.value.speechModel
+        val all = entries(task, s)
+        return all.firstOrNull { it.key == key }
+            ?: all.firstOrNull { it.key == FitRules.recommended(task, device())?.id }
+            ?: all.first()
+    }
+
     fun isReady(entry: ModelEntry, s: ModelsState = state.value): Boolean =
         entry.imported != null || s.statuses[entry.key]?.phase == Phase.READY
 

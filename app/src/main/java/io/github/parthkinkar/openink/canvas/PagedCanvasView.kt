@@ -228,6 +228,41 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         addPage(at, PageState(Page(newId(), model.style), mutableListOf()))
     }
 
+    /**
+     * Adds new pages after page [after] holding [text] in a text box (as many pages as the text
+     * needs), and scrolls to the first. They look like page [after], but a PDF page's size isn't
+     * copied (A4 instead). Each page is one undo step. Returns how many pages were added.
+     */
+    fun addTextPages(after: Int, text: String): Int {
+        val model = pages.getOrNull(after)?.page ?: return 0
+        val style = if (model.pdf != null || model.style.hasCustomSize) {
+            model.style.copy(customWidth = 0f, customHeight = 0f, size = io.github.parthkinkar.openink.model.PaperSize.A4, landscape = false)
+        } else model.style
+        val margin = 48f
+        val width = style.width - 2 * margin
+        val color = textColorOn(style.paperArgb)
+        fun box(t: String) = io.github.parthkinkar.openink.model.TextElement(newId(), 0f, 0f, width, 0f, 0f, t, SUMMARY_FONT_SIZE, color)
+        // Fill each page with as many lines as fit.
+        val chunks = ArrayList<String>()
+        var current = ""
+        for (line in text.lines()) {
+            val candidate = if (current.isEmpty()) line else current + "\n" + line
+            if (current.isNotEmpty() && TextMeasure.height(box(candidate), width) > style.height - 2 * margin) {
+                chunks += current
+                current = line
+            } else current = candidate
+        }
+        if (current.isNotBlank()) chunks += current
+        chunks.forEachIndexed { i, chunk ->
+            val b = box(chunk)
+            val h = TextMeasure.height(b, width)
+            val placed = b.copy(cx = margin + width / 2, cy = margin + h / 2, height = h)
+            addPage(after + 1 + i, PageState(Page(newId(), style), mutableListOf(), mutableListOf(placed)))
+        }
+        goToPage(after + 1)
+        return chunks.size
+    }
+
     /** Copies page [index] (its ink, objects, look and PDF background) right after it. */
     fun duplicatePage(index: Int) {
         val source = pages.getOrNull(index) ?: return

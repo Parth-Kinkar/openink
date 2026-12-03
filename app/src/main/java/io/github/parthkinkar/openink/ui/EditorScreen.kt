@@ -196,6 +196,8 @@ fun EditorScreen(
     onOpenSettings: () -> Unit,
     /** Switch to another notebook (note picker). */
     onOpenNotebook: (String) -> Unit,
+    /** Settings → AI models, over the notebook (to download a summary model). */
+    onOpenAiModels: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -233,6 +235,8 @@ fun EditorScreen(
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
+    /** Summarize panel: null = closed, true = opened from the lasso bar (offers the selection). */
+    var summaryFromSelection by remember(notebookId) { mutableStateOf<Boolean?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
     val searchJump = remember(notebookId) { SearchJump.take(notebookId) }
     var searching by remember(notebookId) { mutableStateOf(searchJump != null) }
@@ -599,6 +603,10 @@ fun EditorScreen(
                 searching = !searching
                 if (searching) { searchStart = "" to null; searchRun++ } else surface.setSearchHighlights(emptyList(), 0, scroll = false)
             },
+            onSummarize = {
+                commitText()
+                summaryFromSelection = if (summaryFromSelection == null) false else null
+            },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitText(); onOpenNotebook(it) } },
         )
@@ -669,6 +677,7 @@ fun EditorScreen(
                     night = nightShown,
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
+                    onSummarize = { summaryFromSelection = true },
                 )
             }
         }
@@ -677,6 +686,29 @@ fun EditorScreen(
         }
         if (showConvert) {
             ConvertDialog(surface, onDismiss = { showConvert = false })
+        }
+        summaryFromSelection?.let { fromSelection ->
+            // A side panel under the top clusters, on the side away from a toolbar on the right.
+            key(fromSelection) {
+                SummaryPanel(
+                    surface = surface,
+                    notebookId = notebookId,
+                    notebookTitle = title,
+                    fromSelection = fromSelection,
+                    viewOnly = viewOnly,
+                    save = session::flush,
+                    onOpenAiModels = onOpenAiModels,
+                    onTextBoxAdded = { tool = Tool.LASSO },
+                    onClose = { summaryFromSelection = null },
+                    modifier = Modifier
+                        .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
+                        .padding(
+                            top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
+                            bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                            start = 6.dp, end = 6.dp,
+                        ),
+                )
+            }
         }
         if (searching && loaded) {
             fun close() {

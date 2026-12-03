@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
@@ -147,6 +148,7 @@ fun SelectionActionBar(
     night: Boolean,
     onScreenshot: () -> Unit,
     onConvert: () -> Unit,
+    onSummarize: () -> Unit,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
     // One slider at a time, just above the bar; the selection changes live while sliding and
@@ -297,6 +299,9 @@ fun SelectionActionBar(
             }
             if (revision >= 0 && surface.selectionHasHandwriting()) {
                 BarButton(onClick = { closeSlider(); onConvert() }) { Icon(Icons.Outlined.TextFields, contentDescription = "Convert to text") }
+            }
+            if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
+                BarButton(onClick = { closeSlider(); onSummarize() }) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize selection") }
             }
             SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
             BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {

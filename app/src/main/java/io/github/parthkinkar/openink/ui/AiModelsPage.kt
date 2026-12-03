@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 
 /** Settings → AI models: the tablet, then one group per task with its model list and actions. */
 @Composable
-internal fun AiModelsPage(settings: AppSettings, repo: SettingsRepository) {
+fun AiModelsPage(settings: AppSettings, repo: SettingsRepository) {
     val models = (LocalContext.current.applicationContext as OpeninkApp).models
     val state by models.state.collectAsState()
     var device by remember { mutableStateOf(models.device()) }
@@ -137,7 +137,7 @@ private fun DeviceCard(device: DeviceInfo) {
 }
 
 private fun taskHint(task: ModelTask) = when (task) {
-    ModelTask.SUMMARY -> "Writes summaries of your notes (handwriting, typed text and transcripts). The summary feature itself comes next."
+    ModelTask.SUMMARY -> "Writes summaries of your notes (handwriting, typed text and PDF text): the sparkle button in a notebook, or on the lasso bar."
     ModelTask.SPEECH -> "Turns recordings into text. Recording and transcribing come in a later version; you can download a model already."
 }
 

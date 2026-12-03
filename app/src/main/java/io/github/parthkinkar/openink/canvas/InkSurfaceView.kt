@@ -2035,6 +2035,27 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         setSelection(listOf(Selected(to.key, element = placed)))
     }
 
+    // ---- Summaries --------------------------------------------------------------------------------
+
+    /** Text of the selected text boxes. */
+    fun selectedTypedText(): List<String> = selection.mapNotNull { (it.element as? TextElement)?.text?.takeIf(String::isNotBlank) }
+
+    /** Bounds of everything selected, in document coordinates, or null. */
+    fun selectionDocBounds(): RectF? = if (selection.isEmpty()) null else RectF(selectionBounds)
+
+    /**
+     * Adds a text box [width] points wide with its top-left corner at ([left], [top]) in document
+     * coordinates, in a colour that shows on the paper there, and selects it. One undo step.
+     */
+    fun insertTextBox(text: String, left: Float, top: Float, width: Float, fontSize: Float = SUMMARY_FONT_SIZE) {
+        val blank = TextElement(newId(), 0f, 0f, width, 0f, 0f, text, fontSize, textColorOn(paperArgbAt(left + width / 2, top)))
+        val height = TextMeasure.height(blank, width)
+        insertElement(blank.copy(height = height), left + width / 2, top + height / 2)
+    }
+
+    protected fun textColorOn(paperArgb: Int): Int =
+        if (NightMode.isDarkPaper(paperArgb)) 0xFFF2F2F2.toInt() else 0xFF1B1B1F.toInt()
+
     // ---- Selecting text (long press) -------------------------------------------------------------
 
     /** A finger was held on the page: what's there, and the point in region coordinates. */
@@ -2547,3 +2568,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val SHOT_PADDING = 10f
     }
 }
+
+/** Letter size (points) of summaries put on a page. */
+const val SUMMARY_FONT_SIZE = 12f
