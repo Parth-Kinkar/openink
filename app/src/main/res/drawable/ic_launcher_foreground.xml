@@ -1,10 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- A pen nib drawing a squiggle -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M30,70 C40,50 48,78 58,60 S72,52 78,62" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M62,30 L78,46 L56,68 L46,70 L48,60 Z" />
+    <!-- A drop of ink with a fountain-pen nib cut out of it. evenOdd makes the inner shapes
+         holes (the nib) and fills them again (its slit and breather hole). Also used as the
+         one-colour layer for Android's themed icons. -->
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="53">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,23 C54,23 74,46 74,62 C74,73 65,82 54,82 C43,82 34,73 34,62 C34,46 54,23 54,23 Z M54,42 L64,60 L59,71 L49,71 L44,60 Z M53.2,43.5 L54.8,43.5 L54.8,56.2 L53.2,56.2 Z M54,56.2 C55.8,56.2 57.3,57.7 57.3,59.5 C57.3,61.3 55.8,62.8 54,62.8 C52.2,62.8 50.7,61.3 50.7,59.5 C50.7,57.7 52.2,56.2 54,56.2 Z M49,73 L59,73 L59,76 L49,76 Z" />
+    </group>
 </vector>

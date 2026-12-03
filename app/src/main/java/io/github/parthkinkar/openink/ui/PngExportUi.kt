@@ -162,7 +162,7 @@ private fun writeShared(context: Context, fileName: String, write: (OutputStream
     dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
     val file = File(dir, fileName)
     file.outputStream().use(write)
-    return FileProvider.getUriForFile(context, "io.github.parthkinkar.openink.files", file)
+    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 }
 
 /**

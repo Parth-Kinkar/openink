@@ -492,7 +492,7 @@ private fun exportPng(context: Context, bitmap: Bitmap): Uri {
     dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.delete() }
     val file = File(dir, "selection-${System.currentTimeMillis()}.png")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    return FileProvider.getUriForFile(context, "io.github.parthkinkar.openink.files", file)
+    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 }
 
 private fun copyImage(context: Context, bitmap: Bitmap) {

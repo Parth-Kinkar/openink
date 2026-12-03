@@ -1,0 +1,49 @@
+# Openink privacy policy
+
+Last updated: 3 December 2026
+
+Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
+data from the app. It has no ads, analytics, tracking or crash reporting.
+
+## Your notes
+
+Notes, imported PDFs, pictures and settings are stored in the app's private storage on your
+device. They leave it only in these cases:
+
+- **You export, share or copy something.** It goes where you send it.
+- **You switch on Google Drive sync** (see below).
+- **Android's own device backup is on.** Android may then include app data in the backup in your
+  Google account. This is controlled in your device's settings.
+
+## Google Drive sync (optional, off by default)
+
+Nothing is sent to Google by Openink unless you connect Drive in Settings.
+
+- Openink asks only for the `drive.file` permission: it can see and change only the files it
+  created itself, not the rest of your Drive.
+- It stores your notebooks, their imported files and a PDF copy of each in an "Openink" folder in
+  **your own** Drive, and reads them back to sync your devices.
+- On the device it remembers the connected account's email address and which files are synced.
+- Data goes directly between your device and Google. The developer cannot see it, and it is not
+  shared with or sold to anyone, or used for advertising or training.
+
+Settings → Google Drive → Disconnect withdraws access and forgets the account. Your notes stay on
+the device and in your Drive; delete the "Openink" folder there to remove the Drive copies.
+
+Openink's use of information received from Google APIs follows the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+including its Limited Use requirements.
+
+## Permissions
+
+Internet and network state (Drive sync), and the background-work permissions Android's
+WorkManager needs to run that sync (wake lock, start after reboot, foreground service). Pictures
+and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
+
+## Removing your data
+
+Uninstalling Openink deletes everything it stored on the device.
+
+## Contact
+
+Questions: open an issue at https://github.com/Parth-Kinkar/openink/issues

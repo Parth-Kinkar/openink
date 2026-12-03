@@ -46,7 +46,7 @@
         <!-- Lets the share sheet and clipboard read images we export (selection screenshots). -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="io.github.parthkinkar.openink.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

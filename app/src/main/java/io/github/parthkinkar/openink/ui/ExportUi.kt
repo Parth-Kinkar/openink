@@ -203,7 +203,7 @@ private fun exportToShareFolder(context: Context, app: OpeninkApp, id: String, f
 }
 
 private fun sharePdf(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, "io.github.parthkinkar.openink.files", file)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "application/pdf"
         putExtra(Intent.EXTRA_STREAM, uri)
@@ -411,7 +411,7 @@ private fun ProgressRow(text: String) {
 
 private fun sharePdfs(context: Context, files: List<File>) {
     if (files.size == 1) return sharePdf(context, files.first())
-    val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "io.github.parthkinkar.openink.files", it) })
+    val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) })
     val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
         type = "application/pdf"
         putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
