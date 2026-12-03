@@ -3,6 +3,8 @@ package io.github.parthkinkar.openink
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -79,8 +81,26 @@ class MainActivity : ComponentActivity() {
         // Some system UI (keyboard, share sheet, permission prompts) can bring the bars back.
         if (hasFocus) enterFullScreen()
     }
+    // Debug builds log the stylus's buttons here (see PenButtonLog); release builds skip it.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        PenButtonLog.motion(ev, "touch")
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        PenButtonLog.motion(ev, "hover")
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        PenButtonLog.key(event)
+        if (StylusButtons.handle(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PenButtonLog.init(this)
         enableEdgeToEdge()
         // Draw into the camera cutout area too, like full-screen reading/writing apps.
         window.attributes = window.attributes.apply {

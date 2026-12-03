@@ -3,6 +3,7 @@ package io.github.parthkinkar.openink.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -42,6 +43,8 @@ data class AppSettings(
     val hiddenTools: Set<ToolId> = emptySet(),
     /** Recently opened notebooks, newest first (for the note picker). */
     val recentNotebooks: List<String> = emptyList(),
+    /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
+    val eraserBackToPen: Boolean = true,
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
 }
@@ -62,6 +65,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyHidden = stringPreferencesKey("hidden_tools")
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
+    private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -73,6 +77,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             hiddenTools = this[keyHidden].orEmpty().split(',')
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
+            eraserBackToPen = this[keyEraserBack] ?: true,
         )
     }
 
@@ -106,6 +111,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setTheme(mode: ThemeMode) = save { it[keyTheme] = mode.name }
 
     fun setToolbarPosition(position: ToolbarPosition) = save { it[keyToolbar] = position.name }
+
+    fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setToolOrder(order: List<ToolId>) = save { it[keyOrder] = order.joinToString(",") { t -> t.name } }
 

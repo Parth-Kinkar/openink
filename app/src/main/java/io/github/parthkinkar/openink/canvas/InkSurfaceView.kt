@@ -550,6 +550,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val stylus = isStylus(toolType)
         val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
+        eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
         when {
             viewOnly -> startPan(event, index) // view-only: pen and finger just scroll
             !stylus && stylusOnly -> startPan(event, index)
@@ -603,6 +604,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
+
+    /** The current erase uses the eraser tool (not the pen's eraser end or side button). */
+    private var eraseWithTool = false
+
+    /** An eraser-tool swipe ended because the pen or finger lifted (not cancelled by a pinch or palm). */
+    var onEraserLifted: () -> Unit = {}
 
     private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
         activePointerId = event.getPointerId(index)
@@ -871,7 +878,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                 }
             }
-            Mode.ERASE -> endErase()
+            Mode.ERASE -> {
+                endErase()
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (eraseWithTool && !canceled) onEraserLifted()
+            }
             Mode.LASSO -> endLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
             Mode.PAN -> velocityTracker?.let {

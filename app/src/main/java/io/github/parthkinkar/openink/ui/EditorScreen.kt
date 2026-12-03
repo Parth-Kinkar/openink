@@ -64,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.StylusButtons
 import io.github.parthkinkar.openink.canvas.AssetCache
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.EraserMode
@@ -98,10 +99,9 @@ private val BarSpan = 52.dp
 
 /**
  * Toolbar choices: shared by all notebooks, and saved (in DataStore, via [SettingsRepository]) so
- * they survive an app restart.
+ * they survive an app restart. The tool itself isn't kept: every notebook opens with the pen.
  */
 private object ToolMemory {
-    var tool = Tool.PEN
     var color = InkColors[0]
     var penSize = PenSize.MEDIUM
     var eraserMode = EraserMode.PARTIAL
@@ -121,7 +121,6 @@ private object ToolMemory {
         loaded = true
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return
         fun <E : Enum<E>> pick(key: String, values: Array<E>, default: E) = values.firstOrNull { it.name == o.optString(key) } ?: default
-        tool = pick("tool", Tool.entries.toTypedArray(), tool)
         if (o.has("color")) color = Color(o.getInt("color"))
         penSize = pick("penSize", PenSize.entries.toTypedArray(), penSize)
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
@@ -144,7 +143,7 @@ private object ToolMemory {
     }
 
     fun toJson(): String = JSONObject()
-        .put("tool", tool.name).put("color", color.toArgb()).put("penSize", penSize.name)
+        .put("color", color.toArgb()).put("penSize", penSize.name)
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
         .put("shapeKind", shapeKind.name).put("optionsOpen", optionsOpen)
@@ -191,7 +190,8 @@ fun EditorScreen(
     var loaded by remember(notebookId) { mutableStateOf(false) }
 
     remember { ToolMemory.load(app.settings.toolChoices) }
-    var tool by remember { mutableStateOf(ToolMemory.tool) }
+    // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
+    var tool by remember { mutableStateOf(Tool.PEN) }
     var color by remember { mutableStateOf(ToolMemory.color) }
     var penSize by remember { mutableStateOf(ToolMemory.penSize) }
     var eraserMode by remember { mutableStateOf(ToolMemory.eraserMode) }
@@ -295,6 +295,38 @@ fun EditorScreen(
         surface.editingElementId = e.id
     }
 
+    // Eraser tool: the pen (or the highlighter, if that came before the eraser) returns when the
+    // pen or finger lifts, if that's switched on in Settings.
+    var toolBeforeEraser by remember { mutableStateOf(Tool.PEN) }
+    LaunchedEffect(tool) { if (tool == Tool.PEN || tool == Tool.HIGHLIGHTER) toolBeforeEraser = tool }
+    SideEffect {
+        surface.onEraserLifted = {
+            val back = toolBeforeEraser.takeIf { it.toolId() in settings.visibleTools }
+                ?: Tool.PEN.takeIf { it.toolId() in settings.visibleTools }
+            if (settings.eraserBackToPen && tool == Tool.ERASER && back != null) tool = back
+        }
+    }
+
+    // Double click on the pen's side button: eraser ⇄ the pen (or highlighter) used before it.
+    DisposableEffect(Unit) {
+        StylusButtons.listening = true
+        onDispose { StylusButtons.listening = false }
+    }
+    val currentSettings by rememberUpdatedState(settings)
+    LaunchedEffect(Unit) {
+        StylusButtons.doubleClicks.collect {
+            val visible = currentSettings.visibleTools
+            if (viewOnly) return@collect
+            if (tool == Tool.ERASER) {
+                val back = toolBeforeEraser.takeIf { it.toolId() in visible }
+                    ?: Tool.PEN.takeIf { it.toolId() in visible }
+                if (back != null) tool = back
+            } else if (ToolId.ERASER in visible) {
+                tool = Tool.ERASER
+            }
+        }
+    }
+
     // The canvas reports taps and drags of the text tool.
     SideEffect {
         surface.onTextBox = { left, top, width, existing, key ->
@@ -359,7 +391,6 @@ fun EditorScreen(
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
     LaunchedEffect(surface, tool, color, penSize, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen) {
-        ToolMemory.tool = tool
         ToolMemory.color = color
         ToolMemory.penSize = penSize
         ToolMemory.eraserMode = eraserMode

@@ -128,6 +128,16 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                     TextButton(onClick = repo::resetToolbar) { Text("Reset toolbar to default") }
 
                     Spacer(Modifier.height(12.dp))
+                    Section("Pen and eraser")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Back to the pen after erasing", style = MaterialTheme.typography.bodyLarge)
+                            Hint("When you lift the pen or finger after using the eraser tool, the pen (or the highlighter, if you came from it) is selected again. The pen's eraser end and side button never change the tool.")
+                        }
+                        Switch(checked = settings.eraserBackToPen, onCheckedChange = repo::setEraserBackToPen)
+                    }
+
+                    Spacer(Modifier.height(12.dp))
                     Section("Google Drive")
                     DriveSyncSettings()
 
