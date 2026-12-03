@@ -150,7 +150,8 @@ private fun ProviderCard(
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             } else {
                 Text("Model", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                CloudModelDropdown(models, cloud.chosenModel(provider)) { repo.setCloudModel(provider, it) }
+                // Read from [settings] (watched by Compose), so a new pick shows at once.
+                CloudModelDropdown(models, settings.cloudModel(provider).ifEmpty { provider.defaultModel }) { repo.setCloudModel(provider, it) }
                 Hint("Usage is billed to your ${provider.company} account. " + if (provider == CloudProvider.CLAUDE) "Haiku is the cheapest, Opus the best." else "Flash is fast and cheap, Pro the best.")
                 OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove key") }
             }

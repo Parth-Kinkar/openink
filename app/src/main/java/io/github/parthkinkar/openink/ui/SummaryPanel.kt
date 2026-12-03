@@ -340,6 +340,8 @@ fun SummaryPanel(
                     "The text of what you summarise or explain" + (if (settings.cloudSendPicture) ", and a picture of the page," else "") +
                         " will be sent to ${provider.company} (${provider.title}) with your API key, and billed to your account there. " +
                         "${provider.company}'s terms and privacy policy apply. Openink itself receives nothing.\n\n" +
+                        (if (provider == CloudProvider.GEMINI) "With a free Gemini key, Google may use what you send to improve its products, and people may read it; " +
+                            "with billing set up on the key, it doesn't.\n\n" else "") +
                         "Only asked once; switch back to \"This tablet\" any time to keep everything on the tablet.",
                 )
             },

@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink.ai.cloud
 
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -77,8 +78,26 @@ class GeminiClient(private val apiKey: String) {
             out.toString().trim()
         }
 
-    /** One HTTPS request; [read] gets the response body. Stopping (cancelling) closes the connection. */
+    /**
+     * One HTTPS request; [read] gets the response body. Stopping (cancelling) closes the connection.
+     * When Google says it's busy (500, 503), the request is tried again up to [RETRIES] times, a
+     * little later each time.
+     */
     private suspend fun <T> request(url: String, body: String?, read: suspend (java.io.BufferedReader) -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return requestOnce(url, body, read)
+            } catch (e: BusyException) {
+                if (++attempt > RETRIES) throw CloudAiException(e.message.orEmpty(), e)
+                kotlinx.coroutines.delay(2000L * attempt)
+            }
+        }
+    }
+
+    private class BusyException(message: String) : Exception(message)
+
+    private suspend fun <T> requestOnce(url: String, body: String?, read: suspend (java.io.BufferedReader) -> T): T {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 120_000
@@ -96,13 +115,19 @@ class GeminiClient(private val apiKey: String) {
             if (code !in 200..299) {
                 val error = runCatching { connection.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
                 val detail = runCatching { JSONObject(error).getJSONObject("error").optString("message") }.getOrNull().orEmpty()
+                // The URL holds no key (it's in a header), so it can be logged.
+                Log.w(TAG, "Gemini $code for ${url.substringBefore('?')}: ${error.take(1000)}")
+                val google = if (detail.isNotBlank()) " Google says: \"${detail.take(300)}\"" else ""
+                if (code == 500 || code == 503) {
+                    throw BusyException("Gemini is busy or unavailable right now (error $code), also after trying again. Try later, or pick another model in Settings → AI models.$google")
+                }
                 throw CloudAiException(
                     when (code) {
-                        400 -> if ("API key" in detail) "Google didn't accept this API key. Check it in Settings → AI models." else "Gemini couldn't use this request: $detail"
-                        401, 403 -> "Google didn't accept this API key, or it can't use this model. Check it in Settings → AI models."
-                        404 -> "This Gemini model isn't available to your key. Pick another one in Settings → AI models."
-                        429 -> "Too many requests or no quota left on your Google account. Try again later."
-                        else -> "Gemini couldn't answer (error $code). Try again later."
+                        400 -> if ("API key" in detail) "Google didn't accept this API key. Check it in Settings → AI models." else "Gemini couldn't use this request (error 400).$google"
+                        401, 403 -> "Google didn't accept this API key, or it can't use this model.$google"
+                        404 -> "This Gemini model isn't available to your key. Pick another one in Settings → AI models.$google"
+                        429 -> "Too many requests or no quota left for this model on your Google account. Wait a minute, or pick another model.$google"
+                        else -> "Gemini couldn't answer (error $code).$google"
                     },
                 )
             }
@@ -118,5 +143,7 @@ class GeminiClient(private val apiKey: String) {
 
     private companion object {
         const val BASE = "https://generativelanguage.googleapis.com/v1beta"
+        const val TAG = "OpeninkCloud"
+        const val RETRIES = 2
     }
 }
