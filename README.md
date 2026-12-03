@@ -23,8 +23,8 @@ Needs Android 10 or newer. A stylus is recommended.
 
 - **Ink that keeps up with the pen**: front-buffered, low-latency drawing with motion prediction
   (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
-- **Pen, highlighter, eraser** (partial or whole stroke, three sizes; also erases shapes and
-  text word by word), pen colours that adapt to dark paper, and a colour wheel for any colour.
+- **Pen, highlighter, eraser**: stroke widths you set as numbers, a partial or whole-stroke
+  eraser (it also erases shapes, and text word by word), pen colours that adapt to dark paper, and a colour wheel for any colour.
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Shapes**: lines, arrows, rectangles and ellipses
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
