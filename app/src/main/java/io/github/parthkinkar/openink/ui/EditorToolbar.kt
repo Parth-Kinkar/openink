@@ -421,7 +421,7 @@ internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExportPdf: (
     if (confirmDelete) {
         ConfirmDialog(
             title = "Delete this page?",
-            message = "Page ${pageIndex + 1} and everything on it will be deleted. This can't be undone.",
+            message = "Page ${pageIndex + 1} and everything on it will be deleted. You can undo this.",
             confirmLabel = "Delete",
             onConfirm = { canvas.deleteCurrentPage(); confirmDelete = false },
             onDismiss = { confirmDelete = false },

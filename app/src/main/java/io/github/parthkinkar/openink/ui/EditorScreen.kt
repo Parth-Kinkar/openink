@@ -210,6 +210,8 @@ fun EditorScreen(
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    /** Pages picked in the page manager for "Export" (null = no dialog). */
+    var exportPageIds by remember { mutableStateOf<Set<String>?>(null) }
     var showTemplateEditor by remember { mutableStateOf(false) }
     var showPageManager by remember { mutableStateOf(false) }
     // Cropping a picture: the canvas shows the crop frame, the editor its buttons.
@@ -663,7 +665,14 @@ fun EditorScreen(
         }
 
         if (showPageManager) {
-            (surface as? PagedCanvasView)?.let { PageManagerPanel(it, onClose = { showPageManager = false }) }
+            (surface as? PagedCanvasView)?.let {
+                PageManagerPanel(it, onClose = { showPageManager = false }, onExportPages = { ids -> exportPageIds = ids })
+            }
+            exportPageIds?.let { ids ->
+                // Save first; the export reads from disk on the same thread, after this save.
+                LaunchedEffect(ids) { session.flush() }
+                ExportPdfDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids)
+            }
         }
 
         if (showTemplateEditor) {

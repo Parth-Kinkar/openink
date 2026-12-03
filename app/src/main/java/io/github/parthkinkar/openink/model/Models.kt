@@ -90,6 +90,8 @@ data class Page(
     val style: PageStyle,
     /** Set for pages imported from a PDF: that PDF page is drawn under the ink. */
     val pdf: PdfBackground? = null,
+    /** Bookmarked in the page manager (a coloured ribbon on its thumbnail). */
+    val bookmarked: Boolean = false,
 ) {
     val template: PageTemplate get() = style.template
 }

@@ -79,6 +79,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     /** Snapshot of page 1 (the library thumbnail), rendered later on a background thread. */
     fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(0)
 
+    /** Snapshot of the page with id [pageId] for a thumbnail (null if it's gone). */
+    fun pageThumbnailJob(pageId: String) = pageThumbnailJob(pages.indexOfFirst { it.page.id == pageId })
+
     /** Snapshot of page [index] for a thumbnail, rendered later on a background thread. */
     fun pageThumbnailJob(index: Int): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
         val state = pages.getOrNull(index) ?: return null
@@ -130,13 +133,154 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         fitWidth(lefts[i], lefts[i] + pages[i].page.style.width)
     }
 
-    /** Deletes the current page (never the last remaining one). Its undo history goes with it. */
-    fun deleteCurrentPage() {
-        if (pages.size <= 1) return
+    /** Deletes the current page (never the last remaining one). Undoable. */
+    fun deleteCurrentPage() = deletePage(currentPageIndex())
+
+    // ---- Page organizer (page manager grid) ----------------------------------------------------
+    // Each change is one undo step. The page in view before the change stays in view afterwards;
+    // undo/redo show the page the change was about.
+
+    /** Deletes page [index] (never the last remaining one). Undo puts it back with its ink. */
+    fun deletePage(index: Int) = deletePages(listOf(index))
+
+    /**
+     * Deletes the pages at [indices] as one undo step. At least one page must stay, so deleting
+     * every page does nothing. Undo puts them back where they were, with their ink.
+     */
+    fun deletePages(indices: Collection<Int>) {
+        val sorted = indices.filter { it in pages.indices }.distinct().sorted()
+        if (sorted.isEmpty() || sorted.size >= pages.size) return
         clearSelection()
-        val removed = pages.removeAt(currentPageIndex())
-        forgetHistory(removed.page.id)
+        val removed = sorted.map { it to pages[it] }
+        keepingCurrentPage { for ((i, _) in removed.asReversed()) pages.removeAt(i) }
+        recordStructure(object : StructureUndo {
+            override fun undo() {
+                for ((i, state) in removed) if (state !in pages) pages.add(i.coerceIn(0, pages.size), state)
+                structureChanged()
+                for ((_, state) in removed) markModified(state.page.id) // their files were deleted
+                goToPage(pages.indexOf(removed.first().second))
+            }
+            override fun redo() {
+                if (pages.size - removed.size < 1) return
+                pages.removeAll(removed.map { it.second }.toSet())
+                structureChanged()
+                goToPage(removed.first().first.coerceAtMost(pages.lastIndex))
+            }
+        })
+    }
+
+    /**
+     * Moves the pages at [indices] (keeping their order) together to position [insertAt] of the
+     * remaining pages: 0 = the start, (pageCount − moved) = the end. One undo step.
+     */
+    fun movePages(indices: Collection<Int>, insertAt: Int) {
+        val sorted = indices.filter { it in pages.indices }.distinct().sorted()
+        if (sorted.isEmpty()) return
+        val before = pages.toList()
+        val moving = sorted.map { pages[it] }
+        val movingSet = moving.toSet()
+        val rest = pages.filterNot { it in movingSet }
+        val after = rest.toMutableList().apply { addAll(insertAt.coerceIn(0, rest.size), moving) }
+        if (after == before) return
+        clearSelection()
+        keepingCurrentPage {
+            pages.clear()
+            pages += after
+        }
+        recordStructure(object : StructureUndo {
+            override fun undo() = setOrder(before, moving.first())
+            override fun redo() = setOrder(after, moving.first())
+        })
+    }
+
+    private fun setOrder(order: List<PageState>, show: PageState) {
+        pages.clear()
+        pages += order
         structureChanged()
+        goToPage(pages.indexOf(show))
+    }
+
+    /**
+     * Inserts a blank page at [index] (0 = before the first page, pageCount = after the last).
+     * It gets the size, colour and pattern of the page it follows (of the first page when it
+     * becomes the first), but never a PDF background.
+     */
+    fun insertPage(index: Int) {
+        if (pages.isEmpty()) return
+        val at = index.coerceIn(0, pages.size)
+        val model = pages[(at - 1).coerceAtLeast(0)].page
+        addPage(at, PageState(Page(newId(), model.style), mutableListOf()))
+    }
+
+    /** Copies page [index] (its ink, objects, look and PDF background) right after it. */
+    fun duplicatePage(index: Int) {
+        val source = pages.getOrNull(index) ?: return
+        clearSelection()
+        // New stroke and object instances: strokes are matched by identity (selection, undo).
+        val copy = PageState(
+            source.page.copy(id = newId(), bookmarked = false),
+            source.strokes.map { Stroke(it.brush, it.inputs) }.toMutableList(),
+            source.elements.map { it.withNewId() }.toMutableList(),
+        )
+        addPage(index + 1, copy)
+    }
+
+    private fun addPage(at: Int, state: PageState) {
+        clearSelection()
+        keepingCurrentPage { pages.add(at, state) }
+        markModified(state.page.id)
+        recordStructure(object : StructureUndo {
+            override fun undo() {
+                if (pages.size > 1 && pages.remove(state)) structureChanged()
+                goToPage(at.coerceAtMost(pages.lastIndex))
+            }
+            override fun redo() = putBack(at, state)
+        })
+    }
+
+    /** Moves page [from] so it ends up at position [to]. */
+    fun movePage(from: Int, to: Int) {
+        if (from !in pages.indices || to !in pages.indices || from == to) return
+        clearSelection()
+        val state = pages[from]
+        keepingCurrentPage { pages.add(to, pages.removeAt(from)) }
+        recordStructure(object : StructureUndo {
+            override fun undo() = moveTo(state, from)
+            override fun redo() = moveTo(state, to)
+        })
+    }
+
+    private fun moveTo(state: PageState, index: Int) {
+        if (!pages.remove(state)) return
+        pages.add(index.coerceIn(0, pages.size), state)
+        structureChanged()
+        goToPage(pages.indexOf(state))
+    }
+
+    /** Re-inserts a removed page (undo of delete, redo of insert) and shows it. */
+    private fun putBack(index: Int, state: PageState) {
+        if (state in pages) return
+        pages.add(index.coerceIn(0, pages.size), state)
+        structureChanged()
+        markModified(state.page.id) // its files were deleted when the page was removed
+        goToPage(pages.indexOf(state))
+    }
+
+    /** Bookmarks or un-bookmarks page [index]. Saved, but not an undo step (it's a marker, not content). */
+    fun setBookmarked(index: Int, bookmarked: Boolean) {
+        val state = pages.getOrNull(index) ?: return
+        if (state.page.bookmarked == bookmarked) return
+        state.page = state.page.copy(bookmarked = bookmarked)
+        onStructureChanged()
+    }
+
+    /** Runs a change to the page list, then scrolls back to the page that was in view before it. */
+    private inline fun keepingCurrentPage(change: () -> Unit) {
+        val shown = pages.getOrNull(currentPageIndex())
+        change()
+        structureChanged()
+        val index = if (shown != null && shown in pages) pages.indexOf(shown) else currentPageIndex()
+        goToPage(index.coerceIn(0, pages.lastIndex))
     }
 
     /**
@@ -292,7 +436,6 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                 markModified(state.page.id) // its ink files were removed when the page was
                 goToPage(pages.lastIndex)
             }
-            override fun involves(key: String) = key == state.page.id
         })
     }
 

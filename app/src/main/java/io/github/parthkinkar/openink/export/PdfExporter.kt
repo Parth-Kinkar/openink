@@ -46,6 +46,8 @@ object PdfExporter {
         /** Paper colour and its lines/grid/dots. Off = ink and objects on plain white. */
         val includeBackground: Boolean = true,
         val canvasLayout: CanvasLayout = CanvasLayout.SPLIT_PAGES,
+        /** Page notebooks: export only these pages (in notebook order); null = all pages. */
+        val pageIds: Set<String>? = null,
     )
 
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
@@ -78,7 +80,8 @@ object PdfExporter {
         doc: PdfDocument, store: NotebookStore, id: String, info: NotebookStore.Info,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
     ) {
-        info.pages.forEachIndexed { i, page ->
+        val chosen = options.pageIds?.let { ids -> info.pages.filter { it.id in ids } } ?: info.pages
+        chosen.forEachIndexed { i, page ->
             // Each PDF page has the notebook page's own size (A3…A7).
             val style = page.style
             val outPage = doc.startPage(PdfDocument.PageInfo.Builder(style.width.toInt(), style.height.toInt(), i + 1).create())

@@ -49,15 +49,22 @@ import java.io.File
  * Export runs on the disk thread, so it always sees the latest autosave.
  */
 @Composable
-fun ExportPdfDialog(notebookId: String, title: String, kind: NotebookKind, onDismiss: () -> Unit) {
+fun ExportPdfDialog(
+    notebookId: String,
+    title: String,
+    kind: NotebookKind,
+    onDismiss: () -> Unit,
+    /** Export only these pages (from the page manager's selection); null = the whole notebook. */
+    pageIds: Set<String>? = null,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val scope = rememberCoroutineScope()
     var includeBackground by remember { mutableStateOf(true) }
     var layout by remember { mutableStateOf(PdfExporter.CanvasLayout.SPLIT_PAGES) }
     var busy by remember { mutableStateOf(false) }
-    val options = PdfExporter.Options(includeBackground, layout)
-    val fileName = safeFileName(title) + ".pdf"
+    val options = PdfExporter.Options(includeBackground, layout, pageIds)
+    val fileName = safeFileName(title) + (pageIds?.let { " (${pagesLabel(it.size)})" } ?: "") + ".pdf"
 
     // Android's own "save as" screen: the user picks a folder (Downloads, Drive, …).
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
@@ -77,7 +84,7 @@ fun ExportPdfDialog(notebookId: String, title: String, kind: NotebookKind, onDis
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Export as PDF") },
+        title = { Text(if (pageIds == null) "Export as PDF" else "Export ${pagesLabel(pageIds.size)} as PDF") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,6 +176,8 @@ private fun sharePdf(context: Context, file: File) {
     }
     context.startActivity(Intent.createChooser(send, "Share PDF"))
 }
+
+private fun pagesLabel(count: Int) = if (count == 1) "1 page" else "$count pages"
 
 /** Notebook title → a file name every system accepts. */
 private fun safeFileName(title: String): String =

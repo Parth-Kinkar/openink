@@ -2115,12 +2115,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /**
      * An undoable change to the notebook's structure rather than to ink (adding a page, applying a
-     * page template). [involves] = it refers to region [key] (dropped when that region is deleted).
+     * page template, moving or deleting a page).
      */
     protected interface StructureUndo {
         fun undo()
         fun redo()
-        fun involves(key: String): Boolean = false
     }
 
     /** One undoable action; may touch several regions (e.g. an eraser swipe across two pages). */
@@ -2141,20 +2140,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         undoStack.addLast(Edit(emptyList(), change))
         if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
-        notifyHistory()
-    }
-
-    /** Drops undo history for a region that no longer exists (a deleted page). */
-    protected fun forgetHistory(key: String) {
-        for (stack in listOf(undoStack, redoStack)) {
-            val kept = stack.mapNotNull { edit ->
-                if (edit.structure?.involves(key) == true) return@mapNotNull null
-                Edit(edit.changes.filter { it.key != key }, edit.structure)
-                    .takeIf { it.changes.isNotEmpty() || it.structure != null }
-            }
-            stack.clear()
-            stack.addAll(kept)
-        }
         notifyHistory()
     }
 
@@ -2190,7 +2175,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
 
     /** Copy of an element with a fresh id (pasting creates new objects). */
-    private fun Element.withNewId(): Element = when (this) {
+    protected fun Element.withNewId(): Element = when (this) {
         is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId())
         is TextElement -> copy(id = newId())
         is ShapeElement -> copy(id = newId())

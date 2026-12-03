@@ -76,7 +76,7 @@ class NotebookStore(root: File) {
             pages = json.optJSONArray("pages").objects().map {
                 Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
                     PdfBackground(p.getString("asset"), p.getInt("page"))
-                })
+                }, bookmarked = it.optBoolean("bookmarked", false))
             },
         )
     }
@@ -148,6 +148,7 @@ class NotebookStore(root: File) {
             .put("pages", JSONArray(info.pages.map { page ->
                 PageStyleJson.write(page.style, JSONObject().put("id", page.id)).apply {
                     page.pdf?.let { put("pdf", JSONObject().put("asset", it.asset).put("page", it.pageIndex)) }
+                    if (page.bookmarked) put("bookmarked", true)
                 }
             }))
         writeAtomically(docFile(id)) { it.write(json.toString(2).toByteArray()) }
