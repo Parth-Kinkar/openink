@@ -3,10 +3,11 @@
 # Openink
 
 A free, open-source handwriting and note-taking app for Android tablets with a stylus.
-Low-latency pressure-sensitive ink, notebooks with pages or an infinite canvas, and PDF
-annotation. No subscriptions, no account needed, and your notes stay on your device.
+Low-latency pressure-sensitive ink, notebooks with pages or an infinite canvas, PDF
+annotation, and AI summaries that run on the tablet itself. No subscriptions, no account
+needed, and your notes stay on your device.
 
-> **Status: first version.** It works day to day on the developer's tablet (Moto Pad 60 Pro),
+> **Status: early versions (1.x).** It works day to day on the developer's tablet (Moto Pad 60 Pro),
 > the only device it has been tested on. Expect rough edges, and back up anything important.
 
 ## Install
@@ -17,7 +18,8 @@ annotation. No subscriptions, no account needed, and your notes stay on your dev
 From version 1.1.0, later updates can be installed from **Settings → About → Check for updates**.
 Always install over the current version; uninstalling deletes the notes on the tablet.
 
-Needs Android 10 or newer. A stylus is recommended.
+Needs Android 10 or newer on an ARM tablet (nearly all of them). A stylus is recommended. The app
+is about 44 MB; AI models are separate, optional downloads.
 
 ## Features
 
@@ -56,15 +58,28 @@ Needs Android 10 or newer. A stylus is recommended.
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
   imported PDFs from the library or inside a notebook, turn selected writing into a text box, and
   long-press a word to select, copy or highlight it
+- **AI summaries, written on the tablet** (optional): the sparkle button summarises a page, a range
+  of pages, the whole notebook or canvas, or a lasso selection, as key points, a short paragraph or
+  study notes with self-test questions. Watch it being written, then add it as a new page, put it
+  in a text box, or copy it. Works offline; your notes never leave the tablet
+- **AI models page** (Settings → AI models): shows your tablet's chip, memory and storage, and a
+  short list of tested models (Gemma 4, Qwen3, Whisper) with a fit label for your tablet
+  (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
+  and are checked before use; a speed test shows how fast a model really is. You can also import
+  your own model file
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
+- App settings on their own page in the library; only writing settings inside a notebook
+- **Updates from inside the app**: Settings → About → Check for updates
 
 ## Planned
 
-- Optional AI summaries, on-device or with your own API key
-- Speech to text
-- Laser pointer, sticky notes, ruler, tables
+- Speech to text: record in a note and transcribe it on the tablet
+- Optional cloud AI with your own API key (Claude or Gemini)
+- Explain a selected line with AI
+- Scribble over writing to erase it
+- Laser pointer, sticky notes, ruler, a clipboard panel, tables, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 
@@ -74,7 +89,8 @@ Openink works fully offline and doesn't need an account. It has no ads, and no a
 of its own.
 Google features (Drive sync, handwriting recognition) are optional: off by default, and nothing is sent
 anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
-Drive. Full details: [privacy policy](PRIVACY.md).
+Drive. AI models are downloaded from Hugging Face only when you tap Download, and summaries are written
+on the tablet: your notes are never sent to an AI service. Full details: [privacy policy](PRIVACY.md).
 
 ## Building
 
@@ -93,8 +109,9 @@ app ID, to try it beside an installed copy.
 Requires Android 10 (API 29) or newer. Google Drive sync needs Google Play Services, and Google
 only accepts builds whose signing key is registered for the app: in your own builds, register your
 key in your own Google Cloud project (Drive API + an Android OAuth client for
-`io.github.parthkinkar.openink`), or simply leave sync off. Built with Kotlin, Jetpack Compose and
-[Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink).
+`io.github.parthkinkar.openink`), or simply leave sync off. Built with Kotlin, Jetpack Compose,
+[Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink) and
+[LiteRT-LM](https://ai.google.dev/edge/litert-lm) (on-device language models).
 
 ## Contributing
 

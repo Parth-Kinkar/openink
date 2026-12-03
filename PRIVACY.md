@@ -60,6 +60,14 @@ address, under [Hugging Face's privacy policy](https://huggingface.co/privacy). 
 details are sent. The models run on your device; they are never synced to Google Drive and are left
 out of Android's backup. A download shows a notification while it runs.
 
+## AI summaries (on the device)
+
+When you tap **Summarize**, Openink gives the text of the chosen notes (typed text, recognised
+handwriting and PDF text) to the AI model on your device. The summary is written there, offline:
+neither your notes nor the summary are sent to the developer, Google, Hugging Face or any AI
+service. The summary is added to a notebook only where you choose (a new page or a text box), and
+then syncs like the rest of that notebook if Drive sync is on.
+
 ## Update checks (on request)
 
 When you tap **Check for updates** in Settings, or after you switch on **Check automatically** (off
