@@ -104,7 +104,10 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
         synchronized(lock) { file.delete() }
         _status.value = Status()
         if (st != null) runCatching {
-            GoogleAuth.silentToken(app, st.account)?.let { GoogleAuth.revoke(it) }
+            GoogleAuth.silentToken(app, st.account)?.let {
+                GoogleAuth.revoke(it)
+                GoogleAuth.clearToken(app, it) // or the next Connect gets this dead token back
+            }
         }
     }
 
@@ -145,7 +148,8 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             try {
                 engine.run(drive)
             } catch (e: DriveAuthException) {
-                // The token expired mid-run: get a fresh one and go again.
+                // The token expired or was withdrawn: drop it, get a fresh one and go again.
+                GoogleAuth.clearToken(app, token)
                 token = GoogleAuth.silentToken(app, st.account) ?: throw NeedsReconnect()
                 engine.run(drive)
             }

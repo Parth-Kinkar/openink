@@ -3,6 +3,7 @@ package io.github.parthkinkar.openink.sync
 import android.accounts.Account
 import android.content.Context
 import android.content.Intent
+import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -47,6 +48,15 @@ object GoogleAuth {
     suspend fun silentToken(context: Context, email: String): String? {
         val result = authorize(context, email)
         return if (result.hasResolution()) null else result.accessToken
+    }
+
+    /**
+     * Drops [token] from Google Play services' cache. Without this, [authorize] keeps handing out
+     * a token that no longer works (e.g. after access was withdrawn) until it expires, even to a
+     * freshly reinstalled app.
+     */
+    suspend fun clearToken(context: Context, token: String) = withContext(Dispatchers.IO) {
+        runCatching { GoogleAuthUtil.clearToken(context, token) }
     }
 
     /** Withdraws Openink's access to the user's Drive (best effort; works offline-tolerant). */
