@@ -60,8 +60,8 @@ class NotebookStore(root: File) {
      */
     data class Info(val kind: NotebookKind, val style: PageStyle, val pages: List<Page>)
 
-    fun createNotebook(id: String, kind: NotebookKind, template: PageTemplate) {
-        val style = PageStyle(template = template)
+    /** A new, empty notebook with the look [style] (a canvas ignores its size). */
+    fun createNotebook(id: String, kind: NotebookKind, style: PageStyle) {
         val pages = if (kind == NotebookKind.PAGES) listOf(Page(newId(), style)) else emptyList()
         writeInfo(id, Info(kind, style, pages))
     }
@@ -72,9 +72,9 @@ class NotebookStore(root: File) {
         val json = JSONObject(file.readText())
         return Info(
             kind = NotebookKind.entries.firstOrNull { it.name == json.optString("kind") } ?: NotebookKind.PAGES,
-            style = styleOf(json.optJSONObject("style") ?: json),
+            style = PageStyleJson.read(json.optJSONObject("style") ?: json),
             pages = json.optJSONArray("pages").objects().map {
-                Page(id = it.getString("id"), style = styleOf(it), pdf = it.optJSONObject("pdf")?.let { p ->
+                Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
                     PdfBackground(p.getString("asset"), p.getInt("page"))
                 })
             },
@@ -118,9 +118,9 @@ class NotebookStore(root: File) {
         val json = JSONObject()
             .put("version", 3)
             .put("kind", info.kind.name)
-            .put("style", styleJson(info.style, JSONObject()))
+            .put("style", PageStyleJson.write(info.style, JSONObject()))
             .put("pages", JSONArray(info.pages.map { page ->
-                styleJson(page.style, JSONObject().put("id", page.id)).apply {
+                PageStyleJson.write(page.style, JSONObject().put("id", page.id)).apply {
                     page.pdf?.let { put("pdf", JSONObject().put("asset", it.asset).put("page", it.pageIndex)) }
                 }
             }))
@@ -131,29 +131,6 @@ class NotebookStore(root: File) {
             File(dir(id), "pages").listFiles()?.forEach { if (it.name !in keep) it.delete() }
         }
     }
-
-    private fun templateOf(name: String) = PageTemplate.entries.firstOrNull { it.name == name } ?: PageTemplate.BLANK
-
-    /** Reads a style; fields missing in older files fall back to the original look. */
-    private fun styleOf(o: JSONObject) = PageStyle(
-        template = templateOf(o.optString("template")),
-        size = PaperSize.entries.firstOrNull { it.name == o.optString("size") } ?: PaperSize.A4,
-        paperArgb = if (o.has("paper")) o.optInt("paper") else 0xFFFFFFFF.toInt(),
-        density = o.optInt("density", 5).coerceIn(1, 10),
-        lineWidth = o.optInt("lineWidth", 3).coerceIn(1, 10),
-        landscape = o.optBoolean("landscape", false),
-        customWidth = o.optDouble("customWidth", 0.0).toFloat(),
-        customHeight = o.optDouble("customHeight", 0.0).toFloat(),
-    )
-
-    private fun styleJson(style: PageStyle, o: JSONObject): JSONObject = o
-        .put("template", style.template.name)
-        .put("size", style.size.name)
-        .put("paper", style.paperArgb)
-        .put("density", style.density)
-        .put("lineWidth", style.lineWidth)
-        .put("landscape", style.landscape)
-        .apply { if (style.hasCustomSize) put("customWidth", style.customWidth.toDouble()).put("customHeight", style.customHeight.toDouble()) }
 
     // ---- Infinite canvas tiles ---------------------------------------------------------------
 
@@ -313,3 +290,29 @@ object StrokeCodec {
 
 /** The PDF is password-protected; Android's PDF renderer can't open those. */
 class PdfPasswordException : Exception("Password-protected PDF")
+
+/** A [PageStyle] as JSON (notebook.json, and the last layout chosen for new notebooks in settings). */
+object PageStyleJson {
+    fun templateOf(name: String) = PageTemplate.entries.firstOrNull { it.name == name } ?: PageTemplate.BLANK
+
+    /** Reads a style; fields missing in older files fall back to the original look. */
+    fun read(o: JSONObject) = PageStyle(
+        template = templateOf(o.optString("template")),
+        size = PaperSize.entries.firstOrNull { it.name == o.optString("size") } ?: PaperSize.A4,
+        paperArgb = if (o.has("paper")) o.optInt("paper") else 0xFFFFFFFF.toInt(),
+        density = o.optInt("density", 5).coerceIn(1, 10),
+        lineWidth = o.optInt("lineWidth", 3).coerceIn(1, 10),
+        landscape = o.optBoolean("landscape", false),
+        customWidth = o.optDouble("customWidth", 0.0).toFloat(),
+        customHeight = o.optDouble("customHeight", 0.0).toFloat(),
+    )
+
+    fun write(style: PageStyle, o: JSONObject): JSONObject = o
+        .put("template", style.template.name)
+        .put("size", style.size.name)
+        .put("paper", style.paperArgb)
+        .put("density", style.density)
+        .put("lineWidth", style.lineWidth)
+        .put("landscape", style.landscape)
+        .apply { if (style.hasCustomSize) put("customWidth", style.customWidth.toDouble()).put("customHeight", style.customHeight.toDouble()) }
+}

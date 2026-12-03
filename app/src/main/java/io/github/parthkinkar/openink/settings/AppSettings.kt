@@ -16,6 +16,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.PageTemplate
+import io.github.parthkinkar.openink.storage.PageStyleJson
+import org.json.JSONObject
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
@@ -66,6 +71,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
+    private val keyNewPagesStyle = stringPreferencesKey("new_pages_style")
+    private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -96,6 +103,26 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         if (json == toolChoices) return
         toolChoices = json
         save { it[keyTools] = json }
+    }
+
+    private fun styleKey(kind: NotebookKind) = if (kind == NotebookKind.PAGES) keyNewPagesStyle else keyNewCanvasStyle
+
+    /** Last layout of each notebook kind, as chosen in the New notebook dialog. */
+    private val newStyles: MutableMap<NotebookKind, PageStyle> = NotebookKind.entries.associateWith { kind ->
+        initialPrefs[styleKey(kind)]
+            ?.let { runCatching { PageStyleJson.read(JSONObject(it)) }.getOrNull() }
+            // First notebook ever: ruled pages, a blank canvas (the dialog's old defaults).
+            ?: PageStyle(template = if (kind == NotebookKind.PAGES) PageTemplate.RULED else PageTemplate.BLANK)
+    }.toMutableMap()
+
+    /** The layout the New notebook dialog starts with for [kind]: the one used last time. */
+    fun newNotebookStyle(kind: NotebookKind): PageStyle = newStyles.getValue(kind)
+
+    fun saveNewNotebookStyle(kind: NotebookKind, style: PageStyle) {
+        if (newStyles[kind] == style) return
+        newStyles[kind] = style
+        val json = PageStyleJson.write(style, JSONObject()).toString()
+        save { it[styleKey(kind)] = json }
     }
 
     /** Remembers that a notebook was just opened (most recent first, up to 12). */

@@ -62,7 +62,7 @@ import io.github.parthkinkar.openink.model.PaperSize
 import kotlin.math.roundToInt
 
 /** Paper colours offered in the template editor. */
-private val PaperColors = listOf(
+internal val PaperColors = listOf(
     Color(0xFFFFFFFF) to "White",
     Color(0xFFFFFBF0) to "Ivory",
     Color(0xFFFFF9DB) to "Yellow",
@@ -87,6 +87,10 @@ fun PageStyleEditor(
     onApply: (style: PageStyle, allPages: Boolean) -> Unit,
     /** The page shows an imported PDF page: its size and orientation come from the PDF. */
     pdfPage: Boolean = false,
+    /** Replaces the "Page template" / "Canvas template" heading. */
+    title: String? = null,
+    /** Set = one button with this label instead of the Apply buttons (it calls [onApply] with allPages = true). */
+    applyLabel: String? = null,
     onClose: () -> Unit,
 ) {
     var style by remember { mutableStateOf(initial) }
@@ -112,7 +116,7 @@ fun PageStyleEditor(
             Column {
                 Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (forCanvas) "Canvas template" else "Page template",
+                        title ?: if (forCanvas) "Canvas template" else "Page template",
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f),
                     )
@@ -237,8 +241,8 @@ fun PageStyleEditor(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 ) {
-                    if (forCanvas) {
-                        Button(onClick = { onApply(style, true); onClose() }) { Text("Apply") }
+                    if (forCanvas || applyLabel != null) {
+                        Button(onClick = { onApply(style, true); onClose() }) { Text(applyLabel ?: "Apply") }
                     } else {
                         FilledTonalButton(onClick = { onApply(style, false); onClose() }) { Text("Apply to this page") }
                         Button(onClick = { onApply(style, true); onClose() }) { Text("Apply to all pages") }
@@ -333,5 +337,40 @@ private fun Preview(style: PageStyle, forCanvas: Boolean) {
         }
     }
 }
+
+/** A small picture of [style] that fits its box (pages keep their shape; the canvas fills the box). */
+@Composable
+fun StyleThumbnail(style: PageStyle, forCanvas: Boolean, modifier: Modifier = Modifier) {
+    val outline = MaterialTheme.colorScheme.outline.toArgb()
+    Canvas(modifier) {
+        val w = if (forCanvas) 300f else style.width
+        val h = if (forCanvas) 300f * size.height / size.width else style.height
+        val scale = minOf(size.width / w, size.height / h)
+        val left = (size.width - w * scale) / 2
+        val top = (size.height - h * scale) / 2
+        drawIntoCanvas { c ->
+            val native = c.nativeCanvas
+            native.save()
+            native.translate(left, top)
+            native.scale(scale, scale)
+            native.clipRect(0f, 0f, w, h)
+            native.drawColor(style.paperArgb)
+            if (forCanvas) {
+                PagePainter.drawPattern(native, style, android.graphics.RectF(0f, 0f, w, h), scale)
+            } else {
+                PagePainter.drawPaper(native, style, pxPerPt = scale)
+            }
+            native.restore()
+            native.drawRect(left, top, left + w * scale, top + h * scale, android.graphics.Paint().apply {
+                this.style = android.graphics.Paint.Style.STROKE
+                color = outline
+                strokeWidth = 1.5f
+            })
+        }
+    }
+}
+
+/** "White", "Charcoal", … for a preset paper colour, "Custom colour" otherwise. */
+fun paperColorName(argb: Int): String = PaperColors.firstOrNull { it.first.toArgb() == argb }?.second ?: "Custom colour"
 
 private fun Color.luminanceIsDark(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f

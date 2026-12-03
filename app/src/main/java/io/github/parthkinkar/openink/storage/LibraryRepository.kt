@@ -6,6 +6,8 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.model.Paper
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.PaperSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,12 +114,15 @@ class LibraryRepository(
 
     // ---- Notebooks ---------------------------------------------------------------------------
 
-    fun createNotebook(title: String, folderId: String?, template: PageTemplate, kind: NotebookKind): NotebookMeta {
+    fun createNotebook(title: String, folderId: String?, style: PageStyle, kind: NotebookKind): NotebookMeta {
         val now = System.currentTimeMillis()
-        val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, template, kind)
+        // A canvas has no page size or custom (PDF) size.
+        val look = style.copy(customWidth = 0f, customHeight = 0f)
+            .let { if (kind == NotebookKind.CANVAS) it.copy(size = PaperSize.A4, landscape = false) else it }
+        val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, look.template, kind)
         change { it.copy(notebooks = it.notebooks + meta) }
         scope.launch(DiskDispatcher) {
-            notebookStore.createNotebook(meta.id, kind, template)
+            notebookStore.createNotebook(meta.id, kind, look)
             // An empty notebook still gets a thumbnail showing its paper.
             runCatching {
                 val info = notebookStore.readInfo(meta.id)

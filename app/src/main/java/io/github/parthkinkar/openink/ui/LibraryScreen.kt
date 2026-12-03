@@ -183,8 +183,11 @@ fun LibraryScreen(
             onDismiss = { dialog = null },
         )
         DialogState.NewNotebook -> NewNotebookDialog(
-            onCreate = { title, template, kind ->
-                val nb = library.createNotebook(title, currentId, template, kind)
+            initialStyle = app.settings::newNotebookStyle,
+            onCreate = { title, style, kind ->
+                // The next new notebook of this kind starts with the same layout.
+                app.settings.saveNewNotebookStyle(kind, style)
+                val nb = library.createNotebook(title, currentId, style, kind)
                 dialog = null
                 onOpenNotebook(nb.id)
             },

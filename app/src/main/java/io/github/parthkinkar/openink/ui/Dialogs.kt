@@ -1,6 +1,11 @@
 package io.github.parthkinkar.openink.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.Tune
+import io.github.parthkinkar.openink.model.PageStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,6 +78,20 @@ fun NameDialog(
     extraContent: @Composable () -> Unit = {},
 ) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    NameDialog(title, value, { value = it }, confirmLabel, onConfirm, onDismiss, extraContent)
+}
+
+/** [NameDialog] whose text is kept by the caller (so it survives the dialog being hidden for a while). */
+@Composable
+private fun NameDialog(
+    title: String,
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    extraContent: @Composable () -> Unit,
+) {
     val focus = remember { FocusRequester() }
     val valid = value.text.isNotBlank()
     AlertDialog(
@@ -82,7 +101,7 @@ fun NameDialog(
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { value = it },
+                    onValueChange = onValueChange,
                     singleLine = true,
                     label = { Text("Name") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -100,16 +119,44 @@ fun NameDialog(
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
-/** New notebook: a name, pages or infinite canvas, and the paper template. */
+/**
+ * New notebook: a name, pages or infinite canvas, and its layout. Each kind starts with
+ * [initialStyle] (the layout used last time); "Adjust page layout" opens the template editor.
+ */
 @Composable
-fun NewNotebookDialog(onCreate: (String, PageTemplate, NotebookKind) -> Unit, onDismiss: () -> Unit) {
-    var template by remember { mutableStateOf(PageTemplate.RULED) }
+fun NewNotebookDialog(
+    initialStyle: (NotebookKind) -> PageStyle,
+    onCreate: (String, PageStyle, NotebookKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initialName = "Untitled notebook"
+    var name by remember { mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length))) }
     var kind by remember { mutableStateOf(NotebookKind.PAGES) }
+    var styles by remember { mutableStateOf(NotebookKind.entries.associateWith(initialStyle)) }
+    var adjusting by remember { mutableStateOf(false) }
+    val style = styles.getValue(kind)
+    val isCanvas = kind == NotebookKind.CANVAS
+    fun setStyle(s: PageStyle) { styles = styles + (kind to s) }
+
+    if (adjusting) {
+        // Shown instead of the dialog (the name is kept); Done or Close goes back to it.
+        PageStyleEditor(
+            initial = style,
+            forCanvas = isCanvas,
+            title = if (isCanvas) "Canvas layout" else "Page layout",
+            applyLabel = "Done",
+            onApply = { s, _ -> setStyle(s) },
+            onClose = { adjusting = false },
+        )
+        return
+    }
+
     NameDialog(
         title = "New notebook",
-        initial = "Untitled notebook",
+        value = name,
+        onValueChange = { name = it },
         confirmLabel = "Create",
-        onConfirm = { onCreate(it, template, kind) },
+        onConfirm = { onCreate(it, style, kind) },
         onDismiss = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -122,28 +169,59 @@ fun NewNotebookDialog(onCreate: (String, PageTemplate, NotebookKind) -> Unit, on
                     leadingIcon = { Icon(Icons.Outlined.Description, null) },
                 )
                 FilterChip(
-                    selected = kind == NotebookKind.CANVAS,
+                    selected = isCanvas,
                     onClick = { kind = NotebookKind.CANVAS },
                     label = { Text("Infinite canvas") },
                     leadingIcon = { Icon(Icons.Outlined.AllInclusive, null) },
                 )
             }
             Text(
-                if (kind == NotebookKind.PAGES) "A4 pages, one below the other."
+                if (!isCanvas) "Pages, one below the other."
                 else "No page edges. The canvas grows as you write near its edge.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.size(8.dp))
-            Text(if (kind == NotebookKind.PAGES) "Paper" else "Background", style = MaterialTheme.typography.labelLarge)
+            Text(if (!isCanvas) "Page layout" else "Background", style = MaterialTheme.typography.labelLarge)
+            // Summary of the layout: a small picture and a line of text; tap to adjust.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .clickable { adjusting = true }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StyleThumbnail(style, forCanvas = isCanvas, modifier = Modifier.size(width = 56.dp, height = 64.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(layoutSummary(style, isCanvas), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (!isCanvas) "Adjust page layout…" else "Adjust canvas layout…",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.size(4.dp))
+            // Quick pattern choice without opening the editor.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PageTemplate.entries.forEach { t ->
-                    FilterChip(selected = t == template, onClick = { template = t }, label = { Text(t.label) })
+                    FilterChip(selected = t == style.template, onClick = { setStyle(style.copy(template = t)) }, label = { Text(t.label) })
                 }
             }
         }
     }
 }
+
+/** "A4 portrait · White · Ruled" (the canvas has no size). */
+private fun layoutSummary(style: PageStyle, canvas: Boolean): String = buildList {
+    if (!canvas) add("${style.size.label} ${if (style.landscape) "landscape" else "portrait"}")
+    add(paperColorName(style.paperArgb))
+    add(style.template.label)
+}.joinToString(" · ")
 
 /**
  * Picks a destination folder for a move. Shows the whole folder tree, indented by depth.
