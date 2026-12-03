@@ -50,6 +50,8 @@ data class NotebookMeta(
     val kind: NotebookKind = NotebookKind.PAGES,
     /** Opens in view-only mode (toolbar hidden, nothing can be changed). */
     val viewOnly: Boolean = false,
+    /** Shown in night mode (light paper, ink and PDFs displayed dark; stored colours are unchanged). */
+    val nightMode: Boolean = false,
     /** Marked as a favourite in the library (star; "Favourites" filter). */
     val favorite: Boolean = false,
     /** Tag ids, in the order they were added (the first coloured one gives the colour). */

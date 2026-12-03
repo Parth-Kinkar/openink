@@ -140,6 +140,8 @@ fun SelectionBarPlacement(
 fun SelectionActionBar(
     surface: InkSurfaceView,
     colors: List<Color>,
+    /** Swatches show night-mode colours; picking one still stores the real colour. */
+    night: Boolean,
     onScreenshot: () -> Unit,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
@@ -214,7 +216,7 @@ fun SelectionActionBar(
             MenuButton(
                 icon = {
                     Box(Modifier.size(22.dp).clip(CircleShape).background(
-                        androidx.compose.ui.graphics.Brush.sweepGradient(colors + colors.first()),
+                        androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.shownAt(night) }),
                     ))
                 },
                 label = "Colour",
@@ -226,7 +228,7 @@ fun SelectionActionBar(
                 ) {
                     colors.forEach { c ->
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(c)
+                            Modifier.size(32.dp).clip(CircleShape).background(c.shownAt(night))
                                 .clickable { surface.recolorSelection(c.toArgb()); close() },
                         )
                     }

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowRightAlt
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -65,9 +68,11 @@ import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
-import io.github.parthkinkar.openink.canvas.PenSize
+import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
+import io.github.parthkinkar.openink.canvas.WidthKind
+import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.settings.ToolId
 
 /** The canvas tool a toolbar button selects; null for action buttons (e.g. insert image). */
@@ -163,13 +168,28 @@ internal fun SideCluster(
 }
 
 /**
- * The top-right counterpart of [SideCluster]: view-only and the page/canvas menu. In view-only
- * mode only the eye shows (the menu can change the notebook).
+ * The top-right counterpart of [SideCluster]: night mode, view-only and the page/canvas menu. In
+ * view-only mode only the moon and the eye show (the menu can change the notebook).
  */
 @Composable
-internal fun RightCluster(viewOnly: Boolean, onViewOnly: (Boolean) -> Unit, layoutMenu: @Composable () -> Unit) {
+internal fun RightCluster(
+    viewOnly: Boolean, onViewOnly: (Boolean) -> Unit,
+    night: Boolean, onNight: (Boolean) -> Unit,
+    layoutMenu: @Composable () -> Unit,
+) {
     FloatingBar {
         BarLine(vertical = false) {
+            // Night mode: the document is shown dark. Also there in view-only (reading at night).
+            BarButton(
+                onClick = { onNight(!night) },
+                modifier = if (night) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape) else Modifier,
+            ) {
+                Icon(
+                    Icons.Outlined.DarkMode,
+                    contentDescription = if (night) "Night mode is on: tap to turn it off" else "Night mode",
+                    tint = if (night) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
             // View-only: highlighted while on; tapping it again brings the toolbar back.
             BarButton(
                 onClick = { onViewOnly(!viewOnly) },
@@ -195,7 +215,9 @@ internal class ToolbarState(
     val color: Color, val onColor: (Color) -> Unit,
     /** Preset pen colours; they follow the paper colour (light inks on dark paper). */
     val palette: List<Color>,
-    val penSize: PenSize, val onPenSize: (PenSize) -> Unit,
+    val widths: Map<WidthKind, WidthPresets>, val onWidths: (WidthKind, WidthPresets) -> Unit,
+    /** The page on screen is shown in night mode: colour swatches show what ink will look like. */
+    val night: Boolean,
     val eraserMode: EraserMode, val onEraserMode: (EraserMode) -> Unit,
     val eraserSize: EraserSize, val onEraserSize: (EraserSize) -> Unit,
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
@@ -234,8 +256,8 @@ internal fun Toolbar(
                 val mode = id.canvasTool()
                 ToolButton(id.label, selected = mode != null && tool == mode, onClick = { if (mode != null) onTool(mode) else onInsertImage() }) { outline ->
                     when (id) {
-                        ToolId.PEN -> PenIcon(outline, color)
-                        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color)
+                        ToolId.PEN -> PenIcon(outline, color.shownAt(night))
+                        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.shownAt(night))
                         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
                         ToolId.LASSO -> LassoIcon(outline)
                         ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
@@ -270,8 +292,8 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
 
     @Composable
     fun colours() {
-        palette.forEach { c -> ColorDot(c, selected = c == current) { pick(c) } }
-        ColorWheelButton(current, custom = current !in palette) { pickingColor = true }
+        palette.forEach { c -> ColorDot(c.shownAt(night), selected = c == current) { pick(c) } }
+        ColorWheelButton(current.shownAt(night), custom = current !in palette) { pickingColor = true }
     }
 
     FloatingBar {
@@ -295,13 +317,15 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
                     BarDivider(vertical)
                     colours()
                     BarDivider(vertical)
-                    PenSize.entries.forEach { s -> SizeDot(s, selected = s == penSize) { onPenSize(s) } }
+                    WidthDots(WidthKind.SHAPE, widths.getValue(WidthKind.SHAPE), vertical) { onWidths(WidthKind.SHAPE, it) }
                 }
                 Tool.TEXT -> TextOptions(textStyle, onTextStyle, colours = { colours() }, vertical = vertical)
                 Tool.PEN, Tool.HIGHLIGHTER -> {
                     colours()
                     BarDivider(vertical)
-                    PenSize.entries.forEach { s -> SizeDot(s, selected = s == penSize) { onPenSize(s) } }
+                    val kind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
+                    // Keyed, so an open width slider can't carry over to the other tool.
+                    key(kind) { WidthDots(kind, widths.getValue(kind), vertical) { onWidths(kind, it) } }
                 }
             }
         }
@@ -502,21 +526,4 @@ private fun ColorDot(color: Color, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-@Composable
-private fun SizeDot(size: PenSize, selected: Boolean, onClick: () -> Unit) {
-    val dot = when (size) {
-        PenSize.FINE -> 5.dp
-        PenSize.MEDIUM -> 9.dp
-        PenSize.BOLD -> 14.dp
-    }
-    Box(
-        Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(dot).background(MaterialTheme.colorScheme.onSurface, CircleShape))
-    }
-}
+internal fun Color.shownAt(night: Boolean): Color = if (night) Color(NightMode.color(toArgb())) else this

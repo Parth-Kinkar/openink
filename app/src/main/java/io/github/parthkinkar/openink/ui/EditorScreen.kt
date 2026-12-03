@@ -76,7 +76,9 @@ import io.github.parthkinkar.openink.canvas.InkClipboard
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.PdfPageRenderer
-import io.github.parthkinkar.openink.canvas.PenSize
+import io.github.parthkinkar.openink.canvas.NightMode
+import io.github.parthkinkar.openink.canvas.WidthKind
+import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.model.ImageElement
@@ -88,6 +90,7 @@ import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.sync.OpenNotebooks
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,7 +108,8 @@ private val BarSpan = 52.dp
  */
 private object ToolMemory {
     var color = InkColors[0]
-    var penSize = PenSize.MEDIUM
+    /** The width circles of the pen, highlighter and shapes tools. */
+    var widths = WidthKind.entries.associateWith { WidthPresets(it.defaults) }
     var eraserMode = EraserMode.PARTIAL
     var eraserSize = EraserSize.MEDIUM
     var stylusOnly = false
@@ -124,7 +128,14 @@ private object ToolMemory {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return
         fun <E : Enum<E>> pick(key: String, values: Array<E>, default: E) = values.firstOrNull { it.name == o.optString(key) } ?: default
         if (o.has("color")) color = Color(o.getInt("color"))
-        penSize = pick("penSize", PenSize.entries.toTypedArray(), penSize)
+        // Before widths were numbers, one choice of fine/medium/bold covered all three tools.
+        val oldChoice = listOf("FINE", "MEDIUM", "BOLD").indexOf(o.optString("penSize")).takeIf { it >= 0 }
+        widths = WidthKind.entries.associateWith { kind ->
+            val saved = o.optJSONObject("widths")?.optJSONObject(kind.name)
+            val list = saved?.optJSONArray("values")
+            val values = kind.defaults.mapIndexed { i, d -> (list?.optDouble(i, d.toDouble())?.toFloat() ?: d).coerceIn(kind.min, kind.max) }
+            WidthPresets(values, (saved?.optInt("selected", 1) ?: oldChoice ?: 1).coerceIn(0, values.lastIndex))
+        }
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
@@ -145,7 +156,12 @@ private object ToolMemory {
     }
 
     fun toJson(): String = JSONObject()
-        .put("color", color.toArgb()).put("penSize", penSize.name)
+        .put("color", color.toArgb())
+        .put("widths", JSONObject().apply {
+            widths.forEach { (kind, p) ->
+                put(kind.name, JSONObject().put("values", JSONArray(p.values.map { it.toDouble() })).put("selected", p.selected))
+            }
+        })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
         .put("shapeKind", shapeKind.name).put("optionsOpen", optionsOpen)
@@ -195,7 +211,7 @@ fun EditorScreen(
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
     var tool by remember { mutableStateOf(Tool.PEN) }
     var color by remember { mutableStateOf(ToolMemory.color) }
-    var penSize by remember { mutableStateOf(ToolMemory.penSize) }
+    var widths by remember { mutableStateOf(ToolMemory.widths) }
     var eraserMode by remember { mutableStateOf(ToolMemory.eraserMode) }
     var eraserSize by remember { mutableStateOf(ToolMemory.eraserSize) }
     var stylusOnly by remember { mutableStateOf(ToolMemory.stylusOnly) }
@@ -208,6 +224,7 @@ fun EditorScreen(
     var textEditing by remember { mutableStateOf<TextEditing?>(null) }
     var textValue by remember { mutableStateOf(TextFieldValue("")) }
     var viewOnly by remember(notebookId) { mutableStateOf(meta?.viewOnly ?: false) }
+    var nightMode by remember(notebookId) { mutableStateOf(meta?.nightMode ?: false) }
     // Bumped whenever the selection (or the ink clipboard) changes.
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
@@ -402,9 +419,9 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, penSize, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen) {
         ToolMemory.color = color
-        ToolMemory.penSize = penSize
+        ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
         ToolMemory.eraserSize = eraserSize
         ToolMemory.stylusOnly = stylusOnly
@@ -422,10 +439,11 @@ fun EditorScreen(
         surface.viewOnly = viewOnly
         surface.shapeKind = shapeKind
         surface.shapeColorArgb = color.toArgb()
-        surface.shapeWidthPt = penSize.penPt * 1.5f
+        surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
-        surface.brush = Brushes.create(tool, color.toArgb(), penSize)
+        val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
+        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current)
     }
 
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
@@ -434,6 +452,10 @@ fun EditorScreen(
         color = color.inPalette(palette)
         textColor = textColor.inPalette(palette)
     }
+
+    // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
+    val nightShown = viewportTick.let { nightMode && !NightMode.isDarkPaper(surface.currentPaperArgb()) }
+    LaunchedEffect(surface, nightMode, settings.nightInvertPictures) { surface.setNight(nightMode, settings.nightInvertPictures) }
 
     // Where the floating bars are, so pages are laid out next to them, not under them.
     val position = settings.toolbarPosition
@@ -449,10 +471,11 @@ fun EditorScreen(
     }
     // Around the pages: the same colour as the library's background.
     val deskColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
-    LaunchedEffect(surface, darkUi, deskColor) {
+    LaunchedEffect(surface, darkUi, deskColor, nightMode) {
         (surface as? PagedCanvasView)?.apply {
-            darkDesk = darkUi
-            deskArgb = deskColor
+            // A light desk around dark pages would glare, so night mode darkens it in light app mode too.
+            darkDesk = darkUi || nightMode
+            deskArgb = if (nightMode && !darkUi) NightMode.DESK else deskColor
         }
     }
     LaunchedEffect(surface, zoomLocked) { surface.zoomLocked = zoomLocked }
@@ -492,7 +515,8 @@ fun EditorScreen(
     val toolbarState = ToolbarState(
         tool = tool, onTool = { tool = it },
         color = color, onColor = { color = it }, palette = palette,
-        penSize = penSize, onPenSize = { penSize = it },
+        widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
+        night = nightShown,
         eraserMode = eraserMode, onEraserMode = { eraserMode = it },
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
         selectMode = selectMode, onSelectMode = { selectMode = it },
@@ -520,6 +544,11 @@ fun EditorScreen(
             onViewOnly = {
                 viewOnly = it
                 app.library.setViewOnly(notebookId, it)
+            },
+            night = nightMode,
+            onNight = {
+                nightMode = it
+                app.library.setNightMode(notebookId, it)
             },
             layoutMenu = layoutMenu,
         )
@@ -597,6 +626,7 @@ fun EditorScreen(
                 SelectionActionBar(
                     surface = surface,
                     colors = palette,
+                    night = nightShown,
                     onScreenshot = { showScreenshot = true },
                 )
             }

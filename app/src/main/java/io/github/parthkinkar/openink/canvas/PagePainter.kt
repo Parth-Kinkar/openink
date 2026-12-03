@@ -145,10 +145,12 @@ object PagePainter {
         renderer: CanvasStrokeRenderer,
         widthPx: Int,
         heightPx: Int,
+        /** Night mode (the on-screen minimap only; thumbnails keep the real colours). */
+        night: Boolean = false,
+        invertPictures: Boolean = false,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(style.paperArgb)
         val scale = minOf(widthPx / area.width(), heightPx / area.height())
         val matrix = Matrix().apply {
             setTranslate(-area.centerX(), -area.centerY())
@@ -158,9 +160,12 @@ object PagePainter {
         canvas.setMatrix(matrix)
         val visible = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
         Matrix().also { matrix.invert(it) }.mapRect(visible)
-        drawPattern(canvas, style, visible, scale)
-        for (e in elements) ElementPainter.draw(canvas, e, assets)
-        for (stroke in strokes) renderer.draw(canvas, stroke, matrix)
+        NightMode.draw(canvas, night) {
+            canvas.drawColor(style.paperArgb)
+            drawPattern(canvas, style, visible, scale)
+        }
+        NightMode.drawElements(canvas, elements, night, invertPictures) { ElementPainter.draw(canvas, it, assets) }
+        NightMode.draw(canvas, night) { for (stroke in strokes) renderer.draw(canvas, stroke, matrix) }
         return bitmap
     }
 

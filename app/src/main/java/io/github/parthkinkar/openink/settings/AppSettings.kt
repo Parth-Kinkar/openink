@@ -66,6 +66,8 @@ data class AppSettings(
     val eraserBackToPen: Boolean = true,
     /** The tablet doesn't dim or lock while a notebook is open. */
     val keepScreenOn: Boolean = false,
+    /** Night mode also darkens inserted pictures (off: they keep their real colours). */
+    val nightInvertPictures: Boolean = false,
     /** Ask GitHub once a day whether a newer version exists. */
     val autoUpdateCheck: Boolean = false,
     /** The newer release found by the last check (JSON, see update/UpdateManager), or empty. */
@@ -96,6 +98,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
+    private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyAutoUpdate = booleanPreferencesKey("auto_update_check")
     private val keyFoundUpdate = stringPreferencesKey("found_update")
     private val keySkippedUpdate = stringPreferencesKey("skipped_update")
@@ -117,6 +120,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
+            nightInvertPictures = this[keyNightPictures] ?: false,
             autoUpdateCheck = this[keyAutoUpdate] ?: false,
             foundUpdate = this[keyFoundUpdate].orEmpty(),
             skippedUpdate = this[keySkippedUpdate].orEmpty(),
@@ -179,6 +183,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
+
+    fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
 
     fun setAutoUpdateCheck(on: Boolean) = save { it[keyAutoUpdate] = on }
 

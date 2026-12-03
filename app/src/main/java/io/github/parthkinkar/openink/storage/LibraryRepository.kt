@@ -304,6 +304,8 @@ class LibraryRepository(
 
     fun setViewOnly(id: String, viewOnly: Boolean) = updateNotebook(id) { it.copy(viewOnly = viewOnly) }
 
+    fun setNightMode(id: String, nightMode: Boolean) = updateNotebook(id) { it.copy(nightMode = nightMode) }
+
     /** The notebook's contents were saved. Not a structural change. */
     fun markModified(id: String) = change(structural = false) { s ->
         s.copy(notebooks = s.notebooks.map { if (it.id == id) it.copy(modifiedAt = System.currentTimeMillis()) else it })
@@ -344,7 +346,7 @@ class LibraryRepository(
             remote.folders.filter { it.id !in localIds }
         val remoteNotebooks = remote.notebooks.associateBy { it.id }
         val notebooks = if (!adoptRemote) s.notebooks else s.notebooks.map { n ->
-            remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly, favorite = r.favorite, position = r.position, tags = r.tags) } ?: n
+            remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly, nightMode = r.nightMode, favorite = r.favorite, position = r.position, tags = r.tags) } ?: n
         }
         // Tags: like folders, new ones are always added; existing ones follow the other device with adoptRemote.
         val remoteTags = remote.tags.associateBy { it.id }
@@ -392,6 +394,7 @@ class LibraryRepository(
                     kind = NotebookKind.entries.firstOrNull { k -> k.name == it.optString("kind") }
                         ?: NotebookKind.PAGES,
                     viewOnly = it.optBoolean("viewOnly", false),
+                    nightMode = it.optBoolean("nightMode", false),
                     favorite = it.optBoolean("favorite", false),
                     tags = it.optJSONArray("tags").strings(),
                     position = it.optLong("position", 0),
@@ -425,6 +428,7 @@ class LibraryRepository(
                     .put("template", it.template.name)
                     .put("kind", it.kind.name)
                     .put("viewOnly", it.viewOnly)
+                    .put("nightMode", it.nightMode)
                     .put("favorite", it.favorite)
                     .put("position", it.position)
                     .put("tags", JSONArray(it.tags))

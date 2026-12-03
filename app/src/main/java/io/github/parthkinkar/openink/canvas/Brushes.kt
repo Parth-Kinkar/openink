@@ -35,11 +35,20 @@ enum class EraserSize(val radiusDp: Float) {
     LARGE(22f),
 }
 
-/** Stroke thickness presets, in page points (1/72 inch); they scale with zoom like real ink. */
-enum class PenSize(val penPt: Float, val highlighterPt: Float) {
-    FINE(0.8f, 7f),
-    MEDIUM(1.35f, 11f),
-    BOLD(2.2f, 16f),
+/**
+ * Which tool a stroke width belongs to, with its range and its three starting presets, in page
+ * points (1/72 inch); widths scale with zoom like real ink.
+ */
+enum class WidthKind(val min: Float, val max: Float, val step: Float, val defaults: List<Float>) {
+    PEN(0.1f, 20f, 0.1f, listOf(0.8f, 1.35f, 2.2f)),
+    HIGHLIGHTER(2f, 60f, 1f, listOf(7f, 11f, 16f)),
+    SHAPE(0.1f, 20f, 0.1f, listOf(1.2f, 2f, 3.3f)),
+}
+
+/** The three width circles of one tool: their numbers (editable) and which one is in use. */
+data class WidthPresets(val values: List<Float>, val selected: Int = 1) {
+    val current: Float get() = values[selected]
+    fun withCurrent(width: Float) = copy(values = values.mapIndexed { i, v -> if (i == selected) width else v })
 }
 
 /**
@@ -153,17 +162,18 @@ object Brushes {
         if (isHighlighter(brush.family)) (colorArgb and 0x00FFFFFF) or (HIGHLIGHTER_ALPHA shl 24) else colorArgb,
     )
 
-    fun create(tool: Tool, colorArgb: Int, size: PenSize): Brush = when (tool) {
+    /** [width] is the highlighter's width for the highlighter, the pen's for every other tool. */
+    fun create(tool: Tool, colorArgb: Int, width: Float): Brush = when (tool) {
         Tool.HIGHLIGHTER -> Brush.createWithColorIntArgb(
             family = highlighter,
             colorIntArgb = (colorArgb and 0x00FFFFFF) or (HIGHLIGHTER_ALPHA shl 24),
-            size = size.highlighterPt,
+            size = width,
             epsilon = EPSILON,
         )
         else -> Brush.createWithColorIntArgb(
             family = pressurePen,
             colorIntArgb = colorArgb,
-            size = size.penPt,
+            size = width,
             epsilon = EPSILON,
         )
     }

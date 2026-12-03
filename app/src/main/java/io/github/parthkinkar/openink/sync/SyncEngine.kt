@@ -299,6 +299,7 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             template = remoteMeta?.template ?: PageTemplate.BLANK,
             kind = info.kind,
             viewOnly = remoteMeta?.viewOnly ?: false,
+            nightMode = remoteMeta?.nightMode ?: false,
             favorite = remoteMeta?.favorite ?: false,
             tags = remoteMeta?.tags ?: emptyList(),
             position = remoteMeta?.position ?: 0,

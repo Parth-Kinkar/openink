@@ -118,6 +118,11 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
 
+    override fun paperArgbAt(docX: Float, docY: Float): Int = pages.indices.firstOrNull { i ->
+        val style = pages[i].page.style
+        docX >= lefts[i] && docX <= lefts[i] + style.width && docY >= tops[i] && docY <= tops[i] + style.height
+    }?.let { pages[it].page.style.paperArgb } ?: currentPaperArgb()
+
     /** Zooms so the current page fits entirely on screen. */
     override fun zoomToFitPage() {
         val i = currentPageIndex()
@@ -530,11 +535,16 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             canvas.clipRect(0f, 0f, style.width, style.height)
             val bg = state.page.pdf
             val pdf = pdfPages
-            PagePainter.drawPaper(canvas, style, background = if (bg != null && pdf != null) {
-                { c -> pdf.draw(c, bg, style.width, style.height) }
-            } else null)
-            drawElements(canvas, state.elements)
-            for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, stroke, pageToScreen)
+            val night = nightOn(style.paperArgb)
+            NightMode.draw(canvas, night) {
+                PagePainter.drawPaper(canvas, style, background = if (bg != null && pdf != null) {
+                    { c -> pdf.draw(c, bg, style.width, style.height) }
+                } else null)
+            }
+            drawElements(canvas, state.elements, night)
+            if (state.strokes.isNotEmpty()) NightMode.draw(canvas, night) {
+                for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, stroke, pageToScreen)
+            }
             canvas.restoreToCount(save)
         }
         // Once the view stops moving, render the visible parts of PDF pages sharply.

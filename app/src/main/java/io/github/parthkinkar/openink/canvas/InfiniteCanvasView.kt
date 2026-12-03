@@ -230,27 +230,33 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     private val strokeRect = RectF()
 
     override fun drawContent(canvas: Canvas) {
-        canvas.drawColor(style.paperArgb)
+        val night = nightOn(style.paperArgb)
         visibleDocRect(visible)
+        NightMode.draw(canvas, night) {
+            canvas.drawColor(style.paperArgb)
+            val save = canvas.save()
+            canvas.concat(docToScreen)
+            PagePainter.drawPattern(canvas, style, visible, scale)
+            canvas.restoreToCount(save)
+        }
         val save = canvas.save()
         canvas.concat(docToScreen)
-        PagePainter.drawPattern(canvas, style, visible, scale)
-        for (tile in tiles.values) {
-            val b = tileBounds(tile) ?: continue
-            if (!RectF.intersects(b, visible)) continue
-            drawElements(canvas, tile.elements)
-        }
+        val shown = tiles.values.filter { tile -> tileBounds(tile)?.let { RectF.intersects(it, visible) } == true }
+        drawElements(canvas, shown.flatMap { it.elements }, night)
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
-        for (tile in tiles.values) {
-            val b = tileBounds(tile) ?: continue
-            if (!RectF.intersects(b, visible)) continue
-            for (stroke in tile.strokes) {
+        if (shown.any { it.strokes.isNotEmpty() }) NightMode.draw(canvas, night) {
+            for (tile in shown) for (stroke in tile.strokes) {
                 val sb = stroke.shape.computeBoundingBox() ?: continue
                 strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
                 if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) renderer.draw(canvas, stroke, docToScreen)
             }
         }
         canvas.restoreToCount(save)
+    }
+
+    override fun onNightChanged() {
+        minimapFramePaint.color = if (nightOn(style.paperArgb)) 0x66FFFFFF else 0x33000000
+        rebuildMinimapSoon()
     }
 
     // ---- Minimap -----------------------------------------------------------------------------
@@ -304,9 +310,11 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val elements = tiles.values.flatMap { it.elements }
         val pictures = assets?.blocking
         val style = style
+        val night = nightOn(style.paperArgb)
+        val invertPictures = nightInvertsPictures
         val generation = ++minimapGeneration
         minimapExecutor.execute {
-            val bitmap = PagePainter.renderCanvas(style, strokes, elements, pictures, area, minimapRenderer, w, h)
+            val bitmap = PagePainter.renderCanvas(style, strokes, elements, pictures, area, minimapRenderer, w, h, night, invertPictures)
             post {
                 if (generation != minimapGeneration) {
                     bitmap.recycle()

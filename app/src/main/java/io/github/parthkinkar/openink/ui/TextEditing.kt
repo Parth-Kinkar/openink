@@ -131,11 +131,12 @@ fun TextEditOverlay(
     val focus = remember { FocusRequester() }
     LaunchedEffect(e.id) { focus.requestFocus() }
     viewportTick.let { } // re-place when the page scrolls or zooms
+    val night = surface.showsNight(e.cx, e.cy)
     val scale = surface.pxPerPt
     val left = surface.screenX(e.cx - e.width / 2)
     val top = surface.screenY(e.cy - e.height / 2)
     val style = TextStyle(
-        color = Color(e.colorArgb),
+        color = Color(e.colorArgb).shownAt(night),
         fontSize = with(density) { (e.fontSize * scale).toSp() },
         fontFamily = TextFont.of(e.font).composeFamily(),
         fontWeight = if (e.bold) FontWeight.Bold else FontWeight.Normal,
@@ -160,7 +161,7 @@ fun TextEditOverlay(
             .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
             .width(with(density) { (e.width * scale).toDp() })
             .graphicsLayer { rotationZ = e.rotation; transformOrigin = TransformOrigin(0.5f, 0f) }
-            .background(e.backgroundArgb?.let { Color(it) } ?: Color.Transparent)
+            .background(e.backgroundArgb?.let { Color(it).shownAt(night) } ?: Color.Transparent)
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
             .padding(with(density) { (TextMeasure.PAD * scale).toDp() })
             .focusRequester(focus),

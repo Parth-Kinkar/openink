@@ -109,7 +109,14 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                             ) { Text(mode.label) }
                         }
                     }
-                    Hint("System follows your tablet's dark-mode setting. Paper stays white; a separate document dark mode comes later.")
+                    Hint("System follows your tablet's dark-mode setting. Paper keeps its colour; to read and write on dark paper, use the moon button inside a notebook.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Darken pictures in night mode", style = MaterialTheme.typography.bodyLarge)
+                            Hint("Off: inserted pictures keep their real colours. Pictures that are part of an imported PDF page are always darkened with the page.")
+                        }
+                        Switch(checked = settings.nightInvertPictures, onCheckedChange = repo::setNightInvertPictures)
+                    }
 
                     Spacer(Modifier.height(12.dp))
                     Section("Screen")

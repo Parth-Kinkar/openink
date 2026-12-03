@@ -86,11 +86,38 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var assets: AssetCache? = null
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
-    protected fun drawElements(canvas: Canvas, elements: List<Element>) {
-        for (e in elements) if (!isHidden(e) && e.id != editingElementId) {
+    protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
+        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId }, night, nightInvertsPictures) { e ->
             ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
     }
+
+    // ---- Night mode --------------------------------------------------------------------------
+
+    /** The document is shown dark. Display only: stored colours, exports and thumbnails don't change. */
+    protected var nightMode = false
+        private set
+    protected var nightInvertsPictures = false
+        private set
+
+    fun setNight(on: Boolean, invertPictures: Boolean) {
+        if (on == nightMode && invertPictures == nightInvertsPictures) return
+        nightMode = on
+        nightInvertsPictures = invertPictures
+        onNightChanged()
+        redraw()
+    }
+
+    protected open fun onNightChanged() {}
+
+    /** Paper that's already dark is left alone: inverting it would make it glaring. */
+    protected fun nightOn(paperArgb: Int) = nightMode && !NightMode.isDarkPaper(paperArgb)
+
+    /** Paper colour at a document point. */
+    protected open fun paperArgbAt(docX: Float, docY: Float): Int = currentPaperArgb()
+
+    /** Whether what's at this document point is currently shown in night colours. */
+    fun showsNight(docX: Float, docY: Float) = nightOn(paperArgbAt(docX, docY))
 
     // ---- Settings from the toolbar -----------------------------------------------------------
 
@@ -439,6 +466,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val predictor = MotionEventPredictor.newInstance(this)
     /** Which region each in-progress stroke belongs to. */
     private val strokeRegions = mutableMapOf<InProgressStrokeId, String>()
+    /** Strokes being drawn in night colours → the real brush to store them with. */
+    private val strokeBrushes = mutableMapOf<InProgressStrokeId, Brush>()
 
     init {
         addView(contentLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -448,8 +477,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-        for ((id, stroke) in strokes) {
+        for ((id, drawn) in strokes) {
+            val real = strokeBrushes.remove(id)
             val key = strokeRegions.remove(id) ?: continue
+            val stroke = if (real != null) drawn.copy(real) else drawn
             val region = region(key, create = true) ?: continue
             region.strokes += stroke
             record(listOf(RegionChange(key, removed = emptyList(), added = listOf(stroke))))
@@ -576,8 +607,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         predictor.record(event)
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
-        val id = inProgressLayer.startStroke(event, activePointerId, brush, screenToDoc, strokeToDoc)
+        // The fast ink layer isn't filtered, so in night mode it gets the night colour directly.
+        val night = showsNight(toDocX(event.getX(index)), toDocY(event.getY(index)))
+        val live = if (night) brush.copyWithColorIntArgb(NightMode.color(brush.colorIntArgb)) else brush
+        val id = inProgressLayer.startStroke(event, activePointerId, live, screenToDoc, strokeToDoc)
         strokeRegions[id] = region.key
+        if (night) strokeBrushes[id] = brush
         activeStrokeId = id
         mode = Mode.DRAW
     }
@@ -872,6 +907,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     if (canceled) {
                         inProgressLayer.cancelStroke(id, event)
                         strokeRegions.remove(id)
+                        strokeBrushes.remove(id)
                     } else {
                         predictor.record(event)
                         inProgressLayer.finishStroke(event, activePointerId, id)
@@ -910,6 +946,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.DRAW -> activeStrokeId?.let {
                 inProgressLayer.cancelStroke(it, event)
                 strokeRegions.remove(it)
+                strokeBrushes.remove(it)
             }
             Mode.ERASE -> endErase() // keep what was erased; it's in undo history
             Mode.LASSO -> cancelLasso()
@@ -1539,7 +1576,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val keep = RectF((c.l - 0.5f) * c.fullW, (c.t - 0.5f) * c.fullH, (c.r - 0.5f) * c.fullW, (c.b - 0.5f) * c.fullH)
         val save = canvas.save()
         canvas.concat(m)
-        ElementPainter.draw(canvas, full, assets)
+        val night = nightInvertsPictures && showsNight(origin.first + c.fullCx, origin.second + c.fullCy)
+        NightMode.draw(canvas, night) { ElementPainter.draw(canvas, full, assets) }
         // Dim everything outside the kept part.
         canvas.save()
         canvas.clipOutRect(keep)
@@ -1845,8 +1883,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 m.postConcat(docToScreen)
                 val save = canvas.save()
                 canvas.concat(m)
-                if (pass == 0) item.element?.let { ElementPainter.draw(canvas, it, assets) }
-                if (pass == 1) item.stroke?.let { renderer.draw(canvas, it, m) }
+                val night = nightOn(paperArgbAt(region.originX + 1f, region.originY + 1f))
+                if (pass == 0) item.element?.let { e ->
+                    NightMode.drawElements(canvas, listOf(e), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
+                }
+                if (pass == 1) item.stroke?.let { NightMode.draw(canvas, night) { renderer.draw(canvas, it, m) } }
                 canvas.restoreToCount(save)
             }
         }
@@ -2013,7 +2054,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val shape = draggedShape() ?: return
         val save = canvas.save()
         canvas.concat(docToScreen)
-        ElementPainter.draw(canvas, shape, null)
+        NightMode.draw(canvas, showsNight(shape.cx, shape.cy)) { ElementPainter.draw(canvas, shape, null) }
         canvas.restoreToCount(save)
     }
 
