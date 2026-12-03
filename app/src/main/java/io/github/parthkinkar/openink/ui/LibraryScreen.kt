@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -177,7 +178,7 @@ private sealed interface DialogState {
     data class Rename(val target: Target) : DialogState
     data class Move(val target: Target) : DialogState
     data class Delete(val target: Target) : DialogState
-    data class ExportPdf(val notebook: NotebookMeta) : DialogState
+    data class Export(val notebook: NotebookMeta) : DialogState
     data class FolderColor(val folder: Folder) : DialogState
     data object MoveMany : DialogState
     data object DeleteMany : DialogState
@@ -653,7 +654,7 @@ fun LibraryScreen(
                 onDismiss = { dialog = null },
             )
         }
-        is DialogState.ExportPdf -> ExportPdfDialog(
+        is DialogState.Export -> ExportDialog(
             notebookId = d.notebook.id,
             title = d.notebook.title,
             kind = d.notebook.kind,
@@ -1012,7 +1013,7 @@ private fun SelectionBar(
                 Text("Move to…")
             }
             TextButton(onClick = onExport, enabled = canExport) {
-                Icon(Icons.Outlined.PictureAsPdf, null)
+                Icon(Icons.Outlined.SaveAlt, null)
                 Spacer(Modifier.width(6.dp))
                 Text("Export")
             }
@@ -1362,9 +1363,9 @@ private fun ItemMenu(state: LibraryRepository.State, target: Target, onAction: (
             )
             if (target is Target.NotebookItem) {
                 DropdownMenuItem(
-                    text = { Text("Export as PDF") },
-                    leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
-                    onClick = { open = false; onAction(DialogState.ExportPdf(target.notebook)) },
+                    text = { Text("Export…") },
+                    leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) },
+                    onClick = { open = false; onAction(DialogState.Export(target.notebook)) },
                 )
             }
             DropdownMenuItem(

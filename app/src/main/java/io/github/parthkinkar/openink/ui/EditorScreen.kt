@@ -1,6 +1,8 @@
 package io.github.parthkinkar.openink.ui
 
+import android.app.Activity
 import android.graphics.ImageDecoder
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -382,6 +384,14 @@ fun EditorScreen(
         onDispose { OpenNotebooks.ids -= notebookId }
     }
 
+    // "Keep the screen awake" (Settings): the tablet doesn't dim or lock while a notebook is open.
+    // FLAG_KEEP_SCREEN_ON is a window flag, needs no permission, and only counts while we're visible.
+    DisposableEffect(settings.keepScreenOn) {
+        val window = (context as? Activity)?.window
+        if (settings.keepScreenOn) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
     // If the current tool was hidden in Settings, switch to the first visible drawing tool.
     val visibleTools = settings.visibleTools
     LaunchedEffect(visibleTools) {
@@ -500,8 +510,8 @@ fun EditorScreen(
     )
     val layoutMenu: @Composable () -> Unit = {
         when (surface) {
-            is PagedCanvasView -> PageMenu(surface, viewportTick, onExportPdf = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
-            is InfiniteCanvasView -> CanvasMenu(surface, onExportPdf = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
+            is PagedCanvasView -> PageMenu(surface, viewportTick, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
+            is InfiniteCanvasView -> CanvasMenu(surface, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
         }
     }
     val rightCluster: @Composable () -> Unit = {
@@ -597,7 +607,9 @@ fun EditorScreen(
         if (showExport) {
             // Save first; the export reads from disk on the same thread, after this save.
             LaunchedEffect(Unit) { session.flush() }
-            ExportPdfDialog(notebookId, title, kind, onDismiss = { showExport = false })
+            // The page on screen, for PNG's "This page" choice (null on the canvas).
+            val currentPageId = remember { (surface as? PagedCanvasView)?.let { it.pageList().getOrNull(it.currentPageIndex())?.id } }
+            ExportDialog(notebookId, title, kind, onDismiss = { showExport = false }, currentPageId = currentPageId)
         }
 
         // "3 / 12 | 248%" in a corner the toolbar doesn't use; shown for 5 s after scrolling.
@@ -671,7 +683,7 @@ fun EditorScreen(
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.
                 LaunchedEffect(ids) { session.flush() }
-                ExportPdfDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids)
+                ExportDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids)
             }
         }
 

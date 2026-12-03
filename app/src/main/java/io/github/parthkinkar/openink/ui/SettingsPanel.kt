@@ -112,6 +112,16 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                     Hint("System follows your tablet's dark-mode setting. Paper stays white; a separate document dark mode comes later.")
 
                     Spacer(Modifier.height(12.dp))
+                    Section("Screen")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Keep the screen awake", style = MaterialTheme.typography.bodyLarge)
+                            Hint("While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.")
+                        }
+                        Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
+                    }
+
+                    Spacer(Modifier.height(12.dp))
                     Section("Toolbar")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

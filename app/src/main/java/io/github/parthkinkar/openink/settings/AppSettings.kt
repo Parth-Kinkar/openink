@@ -63,6 +63,8 @@ data class AppSettings(
     val recentNotebooks: List<String> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
+    /** The tablet doesn't dim or lock while a notebook is open. */
+    val keepScreenOn: Boolean = false,
     val libraryView: LibraryView = LibraryView.GRID,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
 ) {
@@ -86,6 +88,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
+    private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNewPagesStyle = stringPreferencesKey("new_pages_style")
     private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
     private val keyLibraryView = stringPreferencesKey("library_view")
@@ -102,6 +105,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
+            keepScreenOn = this[keyKeepScreenOn] ?: false,
             libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
             librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
         )
@@ -159,6 +163,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setToolbarPosition(position: ToolbarPosition) = save { it[keyToolbar] = position.name }
 
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
+
+    fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
 
     fun setLibraryView(view: LibraryView) = save { it[keyLibraryView] = view.name }
 

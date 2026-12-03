@@ -38,7 +38,7 @@ import androidx.compose.material.icons.outlined.DoNotTouch
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
@@ -327,7 +327,7 @@ private fun ShapeKindButton(kind: ShapeKind, selected: Boolean, onClick: () -> U
 
 /** Menu for the infinite canvas: zoom to fit, background, export, clear. */
 @Composable
-internal fun CanvasMenu(canvas: InfiniteCanvasView, onExportPdf: () -> Unit, onEditTemplate: () -> Unit) {
+internal fun CanvasMenu(canvas: InfiniteCanvasView, onExport: () -> Unit, onEditTemplate: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     Box {
@@ -341,9 +341,9 @@ internal fun CanvasMenu(canvas: InfiniteCanvasView, onExportPdf: () -> Unit, onE
                 onClick = { canvas.zoomToFit(); open = false },
             )
             DropdownMenuItem(
-                text = { Text("Export as PDF") },
-                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
-                onClick = { open = false; onExportPdf() },
+                text = { Text("Export…") },
+                leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) },
+                onClick = { open = false; onExport() },
             )
             DropdownMenuItem(
                 text = { Text("Canvas template…") },
@@ -371,7 +371,7 @@ internal fun CanvasMenu(canvas: InfiniteCanvasView, onExportPdf: () -> Unit, onE
 }
 
 @Composable
-internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExportPdf: () -> Unit, onEditTemplate: () -> Unit) {
+internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExport: () -> Unit, onEditTemplate: () -> Unit) {
     val pageIndex = viewportTick.let { canvas.currentPageIndex() }
     val pageCount = canvas.pageCount()
     var open by remember { mutableStateOf(false) }
@@ -385,9 +385,9 @@ internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExportPdf: (
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MenuLabel("Page ${pageIndex + 1} of $pageCount")
             DropdownMenuItem(
-                text = { Text("Export as PDF") },
-                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
-                onClick = { open = false; onExportPdf() },
+                text = { Text("Export…") },
+                leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) },
+                onClick = { open = false; onExport() },
             )
             DropdownMenuItem(
                 text = { Text("Page template…") },

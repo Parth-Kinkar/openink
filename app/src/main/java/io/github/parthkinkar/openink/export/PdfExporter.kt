@@ -54,7 +54,7 @@ object PdfExporter {
     private const val PDF_PAGE_PX_PER_PT = 3f
 
     /** Margin around canvas content, points. */
-    private const val MARGIN = 24f
+    internal const val MARGIN = 24f
     /** Largest page side most PDF viewers accept (200 inches). */
     private const val MAX_PAGE_SIDE = 14400f
 
@@ -122,7 +122,7 @@ object PdfExporter {
                 val h = ceil(area.height() * scale).toInt().coerceAtLeast(1)
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, 1).create())
                 val m = Matrix().apply { setTranslate(-area.left, -area.top); postScale(scale, scale) }
-                drawCanvasPart(page.canvas, m, area, scale, style, options, elements, strokes, renderer, pictures)
+                drawCanvasPart(page.canvas, m, area, scale, style, options.includeBackground, Color.WHITE, elements, strokes, renderer, pictures)
                 doc.finishPage(page)
             }
             CanvasLayout.SPLIT_PAGES -> {
@@ -135,20 +135,23 @@ object PdfExporter {
                     val slice = RectF(area.left, top, area.left + Paper.WIDTH / scale, top + sliceHeight)
                     val page = doc.startPage(PdfDocument.PageInfo.Builder(Paper.WIDTH.toInt(), Paper.HEIGHT.toInt(), i + 1).create())
                     val m = Matrix().apply { setTranslate(-slice.left, -slice.top); postScale(scale, scale) }
-                    drawCanvasPart(page.canvas, m, slice, scale, style, options, elements, strokes, renderer, pictures)
+                    drawCanvasPart(page.canvas, m, slice, scale, style, options.includeBackground, Color.WHITE, elements, strokes, renderer, pictures)
                     doc.finishPage(page)
                 }
             }
         }
     }
 
-    /** Draws the part [visible] of the canvas; [m] maps canvas → PDF page points. */
-    private fun drawCanvasPart(
-        canvas: Canvas, m: Matrix, visible: RectF, scale: Float, style: PageStyle, options: Options,
+    /**
+     * Draws the part [visible] of the canvas; [m] maps canvas → output (PDF points or picture
+     * pixels). Without the paper background the area is filled with [plainArgb].
+     */
+    internal fun drawCanvasPart(
+        canvas: Canvas, m: Matrix, visible: RectF, scale: Float, style: PageStyle, includeBackground: Boolean, plainArgb: Int,
         elements: List<Element>, strokes: List<Stroke>, renderer: CanvasStrokeRenderer, pictures: AssetSource,
     ) {
-        canvas.drawColor(if (options.includeBackground) style.paperArgb else Color.WHITE)
-        if (options.includeBackground) {
+        canvas.drawColor(if (includeBackground) style.paperArgb else plainArgb)
+        if (includeBackground) {
             val save = canvas.save()
             canvas.concat(m)
             PagePainter.drawPattern(canvas, style, visible, scale)
@@ -161,8 +164,8 @@ object PdfExporter {
         drawContent(canvas, m, visibleElements, visibleStrokes, renderer, pictures)
     }
 
-    /** Objects first, ink on top (same order as on screen). [m] maps region → page coordinates. */
-    private fun drawContent(
+    /** Objects first, ink on top (same order as on screen). [m] maps region → output coordinates. */
+    internal fun drawContent(
         canvas: Canvas, m: Matrix, elements: List<Element>, strokes: List<Stroke>,
         renderer: CanvasStrokeRenderer, pictures: AssetSource,
     ) {
@@ -178,7 +181,7 @@ object PdfExporter {
         }
     }
 
-    private fun contentBounds(strokes: List<Stroke>, elements: List<Element>): RectF? {
+    internal fun contentBounds(strokes: List<Stroke>, elements: List<Element>): RectF? {
         var union: RectF? = null
         val r = RectF()
         for (s in strokes) {

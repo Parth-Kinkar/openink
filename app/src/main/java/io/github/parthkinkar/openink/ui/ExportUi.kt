@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -23,12 +26,16 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.export.PdfExporter
+import io.github.parthkinkar.openink.export.PngExporter
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.storage.DiskDispatcher
@@ -46,26 +54,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+enum class ExportFormat(val label: String) { PDF("PDF"), PNG("PNG pictures") }
+
 /**
- * "Export as PDF": options, then Share (share sheet) or Save to device (Android's file picker).
- * Export runs on the disk thread, so it always sees the latest autosave.
+ * "Export": PDF or PNG, then Share (share sheet) or Save to device (Android's file picker); PNG can
+ * also go to the Gallery or the clipboard. Export runs on the disk thread, so it always sees the
+ * latest autosave.
  */
 @Composable
-fun ExportPdfDialog(
+fun ExportDialog(
     notebookId: String,
     title: String,
     kind: NotebookKind,
     onDismiss: () -> Unit,
     /** Export only these pages (from the page manager's selection); null = the whole notebook. */
     pageIds: Set<String>? = null,
+    /** The page on screen: PNG offers "This page" (preselected) or "All pages". */
+    currentPageId: String? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val scope = rememberCoroutineScope()
     var includeBackground by remember { mutableStateOf(true) }
     var layout by remember { mutableStateOf(PdfExporter.CanvasLayout.SPLIT_PAGES) }
+    var format by remember { mutableStateOf(ExportFormat.PDF) }
+    var quality by remember { mutableStateOf(PngExporter.Quality.HIGH) }
+    var allPages by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var pngProgress by remember { mutableStateOf<String?>(null) }
+    val png = format == ExportFormat.PNG
     val options = PdfExporter.Options(includeBackground, layout, pageIds)
+    val allPictures by produceState<List<PngExporter.Picture>?>(null) {
+        value = withContext(DiskDispatcher) {
+            runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
+        }
+    }
+    val canPickPages = pageIds == null && currentPageId != null && (allPictures?.size ?: 0) > 1
+    val wanted = pageIds ?: currentPageId?.takeIf { canPickPages && !allPages }?.let { setOf(it) }
+    val pictures = allPictures?.filter { wanted == null || it.pageId in wanted }
     val fileName = safeFileName(title) + (pageIds?.let { " (${pagesLabel(it.size)})" } ?: "") + ".pdf"
 
     // Android's own "save as" screen: the user picks a folder (Downloads, Drive, …).
@@ -85,22 +111,28 @@ fun ExportPdfDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (pageIds == null) "Export as PDF" else "Export ${pagesLabel(pageIds.size)} as PDF") },
+        onDismissRequest = { if (!busy && pngProgress == null) onDismiss() },
+        title = { Text(if (pageIds == null) "Export" else "Export ${pagesLabel(pageIds.size)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Include paper background", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (includeBackground) "Lines, grid or dots are printed." else "Ink and objects on plain white.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = includeBackground, onCheckedChange = { includeBackground = it })
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(ExportFormat.entries, format, { it.label }, enabled = !busy && pngProgress == null) { format = it }
+                if (png && canPickPages) {
+                    Text("Pages", style = MaterialTheme.typography.bodyLarge)
+                    Choice(listOf(false, true), allPages, { if (it) "All ${allPictures?.size} pages" else "This page" }) { allPages = it }
                 }
-                if (kind == NotebookKind.CANVAS) {
+                if (png) {
+                    Hint(
+                        when {
+                            kind == NotebookKind.CANVAS -> "One picture of everything on the canvas."
+                            pictures == null -> "Reading pages…"
+                            pictures.size == 1 -> "One picture."
+                            else -> "${pictures.size} pictures, one per page."
+                        },
+                    )
+                }
+                BackgroundSwitch(includeBackground, png) { includeBackground = it }
+                if (png) QualityChoice(quality) { quality = it }
+                if (!png && kind == NotebookKind.CANVAS) {
                     Text("Canvas layout", style = MaterialTheme.typography.bodyLarge)
                     PdfExporter.CanvasLayout.entries.forEach { option ->
                         Row(
@@ -118,17 +150,17 @@ fun ExportPdfDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (busy) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Creating PDF…")
-                    }
-                }
+                if (busy) ProgressRow("Creating PDF…")
+                pngProgress?.let { ProgressRow(it) }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (png) {
+                PngActions(
+                    pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
+                    busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss,
+                )
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { saveLauncher.launch(fileName) }, enabled = !busy) {
                     Icon(Icons.Outlined.SaveAlt, null)
                     Spacer(Modifier.width(6.dp))
@@ -158,6 +190,7 @@ fun ExportPdfDialog(
                 }
             }
         },
+        // Cancel also stops a long PNG export (between two pictures).
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
     )
 }
@@ -187,7 +220,8 @@ private fun safeFileName(title: String): String =
 
 /**
  * Export of several notebooks at once (library select mode): one PDF each, shared together
- * (share sheet) or saved into a folder the user picks (Android's folder picker).
+ * (share sheet) or saved into a folder the user picks (Android's folder picker); PNGs can also go
+ * to the Gallery.
  */
 @Composable
 fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
@@ -196,8 +230,12 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var includeBackground by remember { mutableStateOf(true) }
     var layout by remember { mutableStateOf(PdfExporter.CanvasLayout.SPLIT_PAGES) }
+    var format by remember { mutableStateOf(ExportFormat.PDF) }
+    var quality by remember { mutableStateOf(PngExporter.Quality.HIGH) }
     var progress by remember { mutableStateOf<Int?>(null) } // notebooks done so far, while busy
-    val busy = progress != null
+    var pngProgress by remember { mutableStateOf<String?>(null) }
+    val busy = progress != null || pngProgress != null
+    val png = format == ExportFormat.PNG
     val options = PdfExporter.Options(includeBackground, layout, null)
     val hasCanvas = notebooks.any { it.kind == NotebookKind.CANVAS }
     // Two notebooks with the same title get "Title (2).pdf".
@@ -209,6 +247,15 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
             var n = 2
             while (!used.add(name.lowercase())) name = "$base (${n++}).pdf"
             name
+        }
+    }
+
+    val pictures by produceState<List<PngExporter.Picture>?>(null, fileNames) {
+        value = withContext(DiskDispatcher) {
+            notebooks.indices.flatMap { i ->
+                runCatching { PngExporter.pictures(app.notebookStore, notebooks[i].id, fileNames[i].removeSuffix(".pdf")) }
+                    .getOrDefault(emptyList())
+            }
         }
     }
 
@@ -244,26 +291,17 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Export ${notebooksLabel(notebooks.size)} as PDF") },
+        title = { Text("Export ${notebooksLabel(notebooks.size)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "One PDF per notebook.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(ExportFormat.entries, format, { it.label }, enabled = !busy) { format = it }
+                Hint(
+                    if (!png) "One PDF per notebook."
+                    else pictures?.let { "${it.size} pictures: one per page, one per canvas." } ?: "Reading pages…",
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Include paper background", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (includeBackground) "Lines, grid or dots are printed." else "Ink and objects on plain white.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = includeBackground, onCheckedChange = { includeBackground = it })
-                }
-                if (hasCanvas) {
+                BackgroundSwitch(includeBackground, png) { includeBackground = it }
+                if (png) QualityChoice(quality) { quality = it }
+                if (!png && hasCanvas) {
                     Text("Canvas layout (infinite canvases)", style = MaterialTheme.typography.bodyLarge)
                     PdfExporter.CanvasLayout.entries.forEach { option ->
                         Row(
@@ -275,17 +313,17 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                progress?.let { done ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Creating PDF ${done + 1} of ${notebooks.size}…")
-                    }
-                }
+                progress?.let { ProgressRow("Creating PDF ${it + 1} of ${notebooks.size}…") }
+                pngProgress?.let { ProgressRow(it) }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (png) {
+                PngActions(
+                    pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
+                    busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss,
+                )
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { folderLauncher.launch(null) }, enabled = !busy) {
                     Icon(Icons.Outlined.SaveAlt, null)
                     Spacer(Modifier.width(6.dp))
@@ -315,8 +353,60 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = progress == null) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, enabled: Boolean = true, onPick: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, option ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onPick(option) },
+                enabled = enabled,
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+            ) { Text(label(option)) }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun BackgroundSwitch(checked: Boolean, png: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Include paper background", style = MaterialTheme.typography.bodyLarge)
+            Hint(
+                when {
+                    checked -> "Paper colour and its lines, grid or dots are included."
+                    png -> "Only ink and objects, on a transparent (see-through) background."
+                    else -> "Ink and objects on plain white."
+                },
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun QualityChoice(quality: PngExporter.Quality, onPick: (PngExporter.Quality) -> Unit) {
+    Text("Quality", style = MaterialTheme.typography.bodyLarge)
+    Choice(PngExporter.Quality.entries, quality, { it.label }, onPick = onPick)
+    Hint(if (quality == PngExporter.Quality.HIGH) "Sharp when zoomed in; larger files." else "Smaller files, good for chats.")
+}
+
+@Composable
+private fun ProgressRow(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(text)
+    }
 }
 
 private fun sharePdfs(context: Context, files: List<File>) {

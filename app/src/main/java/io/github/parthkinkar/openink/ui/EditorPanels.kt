@@ -12,7 +12,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FormatListNumbered
-import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -172,7 +172,7 @@ private val BookmarkRed = Color(0xFFE03131)
 fun PageManagerPanel(
     canvas: PagedCanvasView,
     onClose: () -> Unit,
-    /** Export these pages as a PDF (the editor shows the export dialog). */
+    /** Export these pages (the editor shows the export dialog). */
     onExportPages: (Set<String>) -> Unit = {},
 ) {
     var pages by remember { mutableStateOf(canvas.pageList()) }
@@ -595,7 +595,7 @@ private fun SelectionActionBar(
             }
         }
         FilledTonalButton(onClick = onExport, enabled = count > 0) {
-            Icon(Icons.Outlined.PictureAsPdf, null, Modifier.size(18.dp))
+            Icon(Icons.Outlined.SaveAlt, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Export")
         }
