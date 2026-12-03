@@ -155,6 +155,10 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                     }
 
                     Spacer(Modifier.height(12.dp))
+                    Section("Handwriting")
+                    AiSettings(settings)
+
+                    Spacer(Modifier.height(12.dp))
                     Section("Google Drive")
                     DriveSyncSettings()
 

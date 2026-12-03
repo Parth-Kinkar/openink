@@ -89,6 +89,10 @@ import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.sync.OpenNotebooks
+import android.util.Log
+import io.github.parthkinkar.openink.ai.TextFinder
+import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.runtime.key
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -228,6 +232,14 @@ fun EditorScreen(
     // Bumped whenever the selection (or the ink clipboard) changes.
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
+    var showConvert by remember { mutableStateOf(false) }
+    // Search inside the notebook; opened from the library's results, it starts on that match.
+    val searchJump = remember(notebookId) { SearchJump.take(notebookId) }
+    var searching by remember(notebookId) { mutableStateOf(searchJump != null) }
+    // What the search bar starts with; a new number starts the bar afresh.
+    var searchStart by remember(notebookId) { mutableStateOf(searchJump?.query.orEmpty() to searchJump?.hit) }
+    var searchRun by remember(notebookId) { mutableIntStateOf(0) }
+    var textTick by remember { mutableIntStateOf(0) }
     var showExport by remember { mutableStateOf(false) }
     /** Pages picked in the page manager for "Export" (null = no dialog). */
     var exportPageIds by remember { mutableStateOf<Set<String>?>(null) }
@@ -266,6 +278,24 @@ fun EditorScreen(
                 pdfPages = PdfPageRenderer(app.notebookStore.assetsDir(notebookId)) { refresh() }
             }
             session.surface = this
+        }
+    }
+
+    // ---- Selecting text with a long press -------------------------------------------------------
+    val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
+    SideEffect {
+        surface.onTextSelectionChanged = { textTick++ }
+        surface.onLongPressText = { snapshot, x, y, slack ->
+            scope.launch {
+                val found = runCatching { textFinder.find(notebookId, snapshot, x, y, slack) }
+                    .onFailure { if (it is CancellationException) throw it; Log.w("OpeninkAi", "Couldn't find text", it) }
+                    .getOrNull()
+                if (found != null) {
+                    surface.showTextSelection(found.first, found.second)
+                } else if (!app.settings.state.value.handwritingOn && snapshot.strokes.isNotEmpty()) {
+                    Toast.makeText(context, "To select handwriting, switch on recognition in Settings", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -366,6 +396,7 @@ fun EditorScreen(
     val commitTextNow by rememberUpdatedState(::commitText)
     // Finish typing when switching tools, going view-only, or leaving.
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) commitText() }
+    LaunchedEffect(tool, viewOnly) { surface.clearTextSelection() }
 
     LaunchedEffect(notebookId) {
         app.settings.noteOpened(notebookId)
@@ -398,7 +429,10 @@ fun EditorScreen(
     // Drive sync leaves a notebook alone while it's open here.
     DisposableEffect(notebookId) {
         OpenNotebooks.ids += notebookId
-        onDispose { OpenNotebooks.ids -= notebookId }
+        onDispose {
+            OpenNotebooks.ids -= notebookId
+            app.ai.requestIndex() // read what was written
+        }
     }
 
     // "Keep the screen awake" (Settings): the tablet doesn't dim or lock while a notebook is open.
@@ -560,6 +594,11 @@ fun EditorScreen(
             stylusOnly = stylusOnly, onStylusOnly = { stylusOnly = it },
             onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
             onSettings = onOpenSettings,
+            onSearch = {
+                commitText()
+                searching = !searching
+                if (searching) { searchStart = "" to null; searchRun++ } else surface.setSearchHighlights(emptyList(), 0, scroll = false)
+            },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitText(); onOpenNotebook(it) } },
         )
@@ -625,14 +664,46 @@ fun EditorScreen(
             SelectionBarPlacement(selectionRect, chrome) {
                 SelectionActionBar(
                     surface = surface,
+                    revision = selectionTick,
                     colors = palette,
                     night = nightShown,
                     onScreenshot = { showScreenshot = true },
+                    onConvert = { showConvert = true },
                 )
             }
         }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
+        }
+        if (showConvert) {
+            ConvertDialog(surface, onDismiss = { showConvert = false })
+        }
+        if (searching && loaded) {
+            fun close() {
+                searching = false
+                surface.setSearchHighlights(emptyList(), 0, scroll = false)
+            }
+            BackHandler { close() }
+            key(searchRun) { NotebookSearchBar(
+                surface, notebookId, searchStart.first, searchStart.second,
+                save = session::flush,
+                onClose = ::close,
+                // Under the top-right cluster; left of a toolbar on the right edge.
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp, end = if (position == ToolbarPosition.RIGHT) BarSpan * 2 + 12.dp else 6.dp),
+            ) }
+        }
+        // Actions for text selected with a long press.
+        val textRect = (textTick + viewportTick).let { surface.textSelectionScreenRect() }
+        if (textRect != null) {
+            BackHandler { surface.clearTextSelection() }
+            SelectionBarPlacement(textRect, chrome) {
+                TextSelectionBar(surface, canHighlight = !viewOnly, onSearch = { words ->
+                    searchStart = words to null
+                    searchRun++
+                    searching = true
+                })
+            }
         }
         if (showExport) {
             // Save first; the export reads from disk on the same thread, after this save.

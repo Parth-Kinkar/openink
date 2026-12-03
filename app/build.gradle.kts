@@ -24,6 +24,8 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "1.1.0"
+        // ARM only: the handwriting recognizer's native library is large, and Android tablets are ARM.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -71,6 +73,9 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.play.services.auth)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.mlkit.digital.ink)
+    implementation(libs.mlkit.text)
+    implementation(libs.play.services.base)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

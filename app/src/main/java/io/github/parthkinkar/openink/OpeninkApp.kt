@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink
 
 import android.app.Application
+import io.github.parthkinkar.openink.ai.AiManager
 import io.github.parthkinkar.openink.settings.SettingsRepository
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
@@ -28,6 +29,10 @@ class OpeninkApp : Application() {
     lateinit var sync: SyncManager
         private set
 
+    /** Handwriting recognition and search, on the tablet. */
+    lateinit var ai: AiManager
+        private set
+
     /** New versions from GitHub: checked only on request, or daily if switched on. */
     lateinit var updates: UpdateManager
         private set
@@ -42,6 +47,7 @@ class OpeninkApp : Application() {
         settings = SettingsRepository(this, appScope)
         sync = SyncManager(this, appScope)
         updates = UpdateManager(this, settings, appScope)
+        ai = AiManager(this, settings, library, notebookStore, appScope)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         library.onNotebooksDeleted = { sync.notebooksDeleted(it) }
     }

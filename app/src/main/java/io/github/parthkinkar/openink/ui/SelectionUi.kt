@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
@@ -139,10 +140,13 @@ fun SelectionBarPlacement(
 @Composable
 fun SelectionActionBar(
     surface: InkSurfaceView,
+    /** Changes with the selection, so the buttons offered match what's selected now. */
+    revision: Int,
     colors: List<Color>,
     /** Swatches show night-mode colours; picking one still stores the real colour. */
     night: Boolean,
     onScreenshot: () -> Unit,
+    onConvert: () -> Unit,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
     // One slider at a time, just above the bar; the selection changes live while sliding and
@@ -290,6 +294,9 @@ fun SelectionActionBar(
                 if (surface.selectedImage() != null && surface.selectionOnlyImages() && surface.selectionCount() == 1) {
                     BarButton(onClick = { closeSlider(); surface.beginCrop() }) { Icon(Icons.Outlined.Crop, contentDescription = "Crop") }
                 }
+            }
+            if (revision >= 0 && surface.selectionHasHandwriting()) {
+                BarButton(onClick = { closeSlider(); onConvert() }) { Icon(Icons.Outlined.TextFields, contentDescription = "Convert to text") }
             }
             SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
             BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {

@@ -5,6 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import io.github.parthkinkar.openink.ai.CANVAS_REGION
+import io.github.parthkinkar.openink.ai.PlacedStroke
+import io.github.parthkinkar.openink.ai.RegionSnapshot
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -95,6 +98,14 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     override fun zoomToFitContent() = zoomToFit()
 
     override fun currentPaperArgb(): Int = style.paperArgb
+
+    /** Search results on the canvas are in canvas coordinates. */
+    override fun searchOrigin(key: String): Pair<Float, Float> = 0f to 0f
+
+    override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot {
+        val ordered = tiles.toSortedMap().values // the search index's order
+        return RegionSnapshot(CANVAS_REGION, ordered.flatMap { t -> t.strokes.map { PlacedStroke(it) } }, ordered.flatMap { it.elements }, null, 0f)
+    }
 
     fun zoomToFit() {
         val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()

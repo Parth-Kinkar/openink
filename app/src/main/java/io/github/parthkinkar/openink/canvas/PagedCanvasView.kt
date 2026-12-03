@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import io.github.parthkinkar.openink.ai.PlacedStroke
+import io.github.parthkinkar.openink.ai.RegionSnapshot
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -117,6 +119,15 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
+
+    override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot? {
+        val i = pages.indices.firstOrNull { i ->
+            val style = pages[i].page.style
+            docX >= lefts[i] && docX <= lefts[i] + style.width && docY >= tops[i] && docY <= tops[i] + style.height
+        } ?: return null
+        val state = pages[i]
+        return RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
+    }
 
     override fun paperArgbAt(docX: Float, docY: Float): Int = pages.indices.firstOrNull { i ->
         val style = pages[i].page.style

@@ -18,7 +18,16 @@ import android.widget.OverScroller
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
+import android.view.ViewConfiguration
+import android.view.HapticFeedbackConstants
+import androidx.ink.brush.InputToolType
+import androidx.ink.strokes.MutableStrokeInputBatch
+import androidx.ink.strokes.StrokeInput
 import androidx.ink.brush.Brush
+import io.github.parthkinkar.openink.ai.InkLines
+import io.github.parthkinkar.openink.ai.PlacedStroke
+import io.github.parthkinkar.openink.ai.RegionSnapshot
+import io.github.parthkinkar.openink.ai.TextBlock
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
@@ -444,6 +453,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val contentLayer = object : View(context) {
         override fun onDraw(canvas: Canvas) {
             drawContent(canvas)
+            drawSearch(canvas)
+            drawTextSelection(canvas)
             drawSelection(canvas)
             drawCrop(canvas)
             drawShapePreview(canvas)
@@ -492,13 +503,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     protected fun markModified(key: String) {
+        clearTextSelection() // the words may have moved or gone
         onRegionContentChanged(key)
         onRegionModified(key)
     }
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
@@ -516,11 +528,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (crop != null) { handleCropTouch(event); return true }
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
+        watchLongPress(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 scroller.forceFinished(true)
                 pullArmed = atBottomEnd()
-                beginSinglePointer(event, event.actionIndex)
+                if (!grabTextHandle(event)) beginSinglePointer(event, event.actionIndex)
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -549,6 +562,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.MOVE, Mode.SCALE, Mode.ROTATE -> moveTransform(event)
                 Mode.SHAPE -> moveShape(event)
                 Mode.TEXT_TAP, Mode.TEXT_DRAG -> moveTextTap(event)
+                Mode.TEXT_HANDLE -> moveTextHandle(event)
                 Mode.IDLE -> Unit
             }
 
@@ -582,9 +596,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
         eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
+        // Starting to write or erase puts a text selection away; scrolling keeps it.
+        if (!viewOnly && (stylus || !stylusOnly)) clearTextSelection()
         when {
-            viewOnly -> startPan(event, index) // view-only: pen and finger just scroll
-            !stylus && stylusOnly -> startPan(event, index)
+            viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
+            !stylus && stylusOnly -> { startPan(event, index); startLongPress(event, index) }
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
             tool == Tool.SHAPE -> startShape(event, index, stylus)
@@ -936,6 +952,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.ZOOM -> endPull(release = true)
             Mode.SHAPE -> endShape(commit = true)
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
+            Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
             Mode.IDLE -> Unit
         }
         resetPointer()
@@ -952,6 +969,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.LASSO -> cancelLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
             Mode.SHAPE -> endShape(commit = false)
+            Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged() }
             else -> Unit
         }
         resetPointer()
@@ -1973,6 +1991,280 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
     }
 
+    // ---- Handwriting to text ---------------------------------------------------------------------
+
+    /** The selected pen strokes (highlighter left out), placed in document coordinates. */
+    fun selectedInk(): List<PlacedStroke> = selection.mapNotNull { item ->
+        val s = item.stroke?.takeIf { !Brushes.isHighlighter(it.brush.family) } ?: return@mapNotNull null
+        region(item.key, create = false)?.let { PlacedStroke(s, it.originX, it.originY) }
+    }
+
+    fun selectionHasHandwriting() = selection.any { item -> item.stroke?.let { !Brushes.isHighlighter(it.brush.family) } == true }
+
+    /**
+     * Puts [text] in a text box where the selected writing was, and removes that writing (other
+     * selected things stay). The size of the letters follows the writing. One undo step.
+     */
+    fun replaceSelectedInk(text: String) {
+        val items = selection.filter { item -> item.stroke?.let { !Brushes.isHighlighter(it.brush.family) } == true }
+        val ink = selectedInk()
+        if (items.isEmpty()) return
+        val area = RectF()
+        ink.forEach { s -> InkLines.boundsOf(s)?.let { if (area.isEmpty) area.set(it) else area.union(it) } }
+        val lineHeights = InkLines.group(ink).map { it.box.height() }.sorted()
+        val size = (lineHeights.getOrElse(lineHeights.size / 2) { 20f } * 0.7f).roundToInt().coerceIn(8, 48).toFloat()
+        val blank = TextElement(newId(), 0f, 0f, 0f, 0f, 0f, text, size, items.first().stroke!!.brush.colorIntArgb)
+        // As wide as its longest line, so lines don't wrap, but not wildly wider than the writing.
+        val paint = TextMeasure.paint(blank)
+        val longest = text.lines().maxOf { paint.measureText(it) } + 2 * TextMeasure.PAD + 2
+        val width = longest.coerceIn(TextMeasure.MIN_WIDTH, maxOf(area.width() * 1.3f, 120f))
+        val height = TextMeasure.height(blank, width)
+        val box = blank.copy(cx = area.left + width / 2, cy = area.top + height / 2, width = width, height = height)
+        val home = items.first().key
+        val to = regionForNewStroke(box.cx, box.cy) ?: region(home, create = false) ?: return
+        val placed = box.copy(cx = box.cx - to.originX, cy = box.cy - to.originY)
+        val changes = ChangeSet()
+        for (item in items) {
+            val region = region(item.key, create = false) ?: continue
+            if (region.strokes.remove(item.stroke)) changes.remove(item.key, item.stroke!!)
+        }
+        to.elements.add(placed)
+        changes.addElement(to.key, placed)
+        clearSelection()
+        changes.commit()
+        setSelection(listOf(Selected(to.key, element = placed)))
+    }
+
+    // ---- Selecting text (long press) -------------------------------------------------------------
+
+    /** A finger was held on the page: what's there, and the point in region coordinates. */
+    var onLongPressText: (RegionSnapshot, x: Float, y: Float, slack: Float) -> Unit = { _, _, _, _ -> }
+    var onTextSelectionChanged: () -> Unit = {}
+
+    /** What's on the page (or canvas) at a document point; null off the page. */
+    protected open fun textSnapshot(docX: Float, docY: Float): RegionSnapshot? = null
+
+    private class TextSelection(val block: TextBlock, var from: Int, var to: Int)
+
+    private var textSelection: TextSelection? = null
+    private var draggingStart = false
+    private var longPressX = 0f
+    private var longPressY = 0f
+    private var longPressMoved = false
+    private var lastStylusTime = 0L
+
+    private val longPress = Runnable {
+        if (mode != Mode.PAN) return@Runnable
+        val x = toDocX(longPressX)
+        val y = toDocY(longPressY)
+        val snapshot = textSnapshot(x, y) ?: return@Runnable
+        val (ox, oy) = searchOrigin(snapshot.regionKey) ?: return@Runnable
+        endPull(release = false)
+        resetPointer() // the finger no longer scrolls
+        clearTextSelection()
+        onLongPressText(snapshot, x - ox, y - oy, LONG_PRESS_SLACK_DP * density / scale)
+    }
+
+    private fun startLongPress(event: MotionEvent, index: Int) {
+        val stylus = isStylus(event.getToolType(index))
+        // A resting palm must not select text: not while the pen is around, and not for a broad touch.
+        if (!stylus && (event.eventTime - lastStylusTime < PEN_NEARBY_MS || event.getTouchMajor(index) > PALM_DP * density)) return
+        longPressX = event.getX(index)
+        longPressY = event.getY(index)
+        longPressMoved = false
+        postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    /** Cancels a pending long press when the touch moves or changes; a still tap closes a selection. */
+    private fun watchLongPress(event: MotionEvent) {
+        if (isStylus(event.getToolType(event.actionIndex))) lastStylusTime = event.eventTime
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> removeCallbacks(longPress)
+            MotionEvent.ACTION_MOVE -> if (!longPressMoved &&
+                hypot(event.x - longPressX, event.y - longPressY) > ViewConfiguration.get(context).scaledTouchSlop
+            ) {
+                longPressMoved = true
+                removeCallbacks(longPress)
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+                if (mode == Mode.PAN && quick && !longPressMoved && hypot(event.x - longPressX, event.y - longPressY) <= ViewConfiguration.get(context).scaledTouchSlop) {
+                    clearTextSelection()
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        if (isStylus(event.getToolType(0))) {
+            lastStylusTime = event.eventTime
+            removeCallbacks(longPress)
+        }
+        return super.dispatchHoverEvent(event)
+    }
+
+    fun showTextSelection(block: TextBlock, word: Int) {
+        clearSelection()
+        textSelection = TextSelection(block, word, word)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        redraw()
+        onTextSelectionChanged()
+    }
+
+    fun clearTextSelection() {
+        if (textSelection == null) return
+        textSelection = null
+        if (mode == Mode.TEXT_HANDLE) mode = Mode.IDLE
+        redraw()
+        onTextSelectionChanged()
+    }
+
+    fun hasTextSelection() = textSelection != null
+
+    fun selectedText(): String? = textSelection?.let { it.block.text(it.from, it.to) }
+
+    fun selectAllText() {
+        val s = textSelection ?: return
+        s.from = 0
+        s.to = s.block.words.lastIndex
+        redraw()
+        onTextSelectionChanged()
+    }
+
+    /** The selected lines in screen coordinates. */
+    private fun textScreenBoxes(): List<RectF> {
+        val s = textSelection ?: return emptyList()
+        val (ox, oy) = searchOrigin(s.block.regionKey) ?: return emptyList()
+        return s.block.lineBoxes(s.from, s.to).map { box -> RectF(box).apply { offset(ox, oy); docToScreen.mapRect(this) } }
+    }
+
+    /** Bounds of the selected text on screen; null with none, or while a handle is being dragged. */
+    fun textSelectionScreenRect(): RectF? {
+        if (mode == Mode.TEXT_HANDLE) return null
+        val boxes = textScreenBoxes()
+        if (boxes.isEmpty()) return null
+        return RectF(boxes.first()).apply { boxes.forEach { union(it) }; bottom += 2 * TEXT_HANDLE_DP * density }
+    }
+
+    /** Draws highlighter ink over the selected words. One undo step. */
+    fun highlightSelectedText(colorArgb: Int) {
+        val s = textSelection ?: return
+        val (ox, oy) = searchOrigin(s.block.regionKey) ?: return
+        val changes = ChangeSet()
+        for (box in s.block.lineBoxes(s.from, s.to)) {
+            val height = box.height().coerceIn(2f, 120f)
+            val to = regionForNewStroke(box.centerX() + ox, box.centerY() + oy) ?: continue
+            val y = box.centerY() + oy - to.originY
+            val inset = minOf(height * 0.2f, box.width() / 4)
+            val batch = MutableStrokeInputBatch()
+            batch.add(StrokeInput.create(x = box.left + ox - to.originX + inset, y = y, elapsedTimeMillis = 0L, toolType = InputToolType.MOUSE))
+            batch.add(StrokeInput.create(x = box.right + ox - to.originX - inset, y = y, elapsedTimeMillis = 50L, toolType = InputToolType.MOUSE))
+            val stroke = Stroke(Brushes.create(Tool.HIGHLIGHTER, colorArgb, height * 0.9f), batch)
+            to.strokes.add(stroke)
+            changes.add(to.key, stroke)
+        }
+        clearTextSelection()
+        changes.commit()
+    }
+
+    private val textFill = Paint().apply { color = 0x553B82F6 }
+    private val textHandleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B5BDB.toInt(); strokeWidth = 2.5f * resources.displayMetrics.density }
+
+    private fun drawTextSelection(canvas: Canvas) {
+        val boxes = textScreenBoxes()
+        if (boxes.isEmpty()) return
+        boxes.forEach { canvas.drawRect(it, textFill) }
+        val r = TEXT_HANDLE_DP * density
+        val first = boxes.first()
+        val last = boxes.last()
+        for ((x, box) in listOf(first.left to first, last.right to last)) {
+            canvas.drawLine(x, box.top, x, box.bottom, textHandleFill)
+            canvas.drawCircle(x, box.bottom + r, r, textHandleFill)
+        }
+    }
+
+    /** A touch on one of the two handles starts moving that end of the selection. */
+    private fun grabTextHandle(event: MotionEvent): Boolean {
+        val boxes = textScreenBoxes()
+        if (boxes.isEmpty()) return false
+        val r = TEXT_HANDLE_DP * density
+        val toStart = hypot(event.x - boxes.first().left, event.y - boxes.first().bottom - r)
+        val toEnd = hypot(event.x - boxes.last().right, event.y - boxes.last().bottom - r)
+        if (minOf(toStart, toEnd) > TEXT_HANDLE_TOUCH_DP * density) return false
+        draggingStart = toStart < toEnd
+        activePointerId = event.getPointerId(0)
+        activeIsStylus = isStylus(event.getToolType(0))
+        mode = Mode.TEXT_HANDLE
+        onTextSelectionChanged()
+        return true
+    }
+
+    private fun moveTextHandle(event: MotionEvent) {
+        val s = textSelection ?: return
+        val i = event.findPointerIndex(activePointerId)
+        if (i < 0) return
+        val (ox, oy) = searchOrigin(s.block.regionKey) ?: return
+        // The finger is on the handle, below the line it points at.
+        val word = s.block.nearest(toDocX(event.getX(i)) - ox, toDocY(event.getY(i) - 2.5f * TEXT_HANDLE_DP * density) - oy)
+        if (draggingStart) {
+            if (word <= s.to) s.from = word else { s.from = s.to; s.to = word; draggingStart = false }
+        } else {
+            if (word >= s.from) s.to = word else { s.to = s.from; s.from = word; draggingStart = true }
+        }
+        redraw()
+    }
+
+    // ---- Search matches -----------------------------------------------------------------------
+
+    /** Matches to highlight: region key → box in region coordinates. */
+    private var searchBoxes: List<Pair<String, RectF>> = emptyList()
+    private var searchCurrent = 0
+
+    private val searchFill = Paint().apply { color = 0x55FFC107 }
+    private val searchCurrentFill = Paint().apply { color = 0x66FF9800 }
+    private val searchOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFF6D00.toInt()
+        strokeWidth = 2f * resources.displayMetrics.density
+    }
+
+    /** Where a region used for searching starts, in document coordinates; null if it's gone. */
+    protected open fun searchOrigin(key: String): Pair<Float, Float>? = regionOrigin(key)
+
+    private fun searchRect(index: Int): RectF? {
+        val (key, box) = searchBoxes.getOrNull(index) ?: return null
+        val (x, y) = searchOrigin(key) ?: return null
+        return RectF(box).apply { offset(x, y); inset(-3f, -3f) }
+    }
+
+    /** Highlights search matches; with [scroll], brings match [current] to the middle if it's off screen. */
+    fun setSearchHighlights(boxes: List<Pair<String, RectF>>, current: Int, scroll: Boolean) {
+        searchBoxes = boxes
+        searchCurrent = current
+        if (scroll) post {
+            val r = searchRect(searchCurrent) ?: return@post
+            val onScreen = RectF(r).also { docToScreen.mapRect(it) }
+            val free = RectF(chrome.left, chrome.top + 80 * density, width - chrome.right, height * 0.55f)
+            if (!free.contains(onScreen)) {
+                // A little above the middle, clear of the keyboard.
+                centerOn(r.centerX(), r.centerY() + height * 0.12f / scale)
+            }
+        }
+        redraw()
+    }
+
+    private fun drawSearch(canvas: Canvas) {
+        for (i in searchBoxes.indices) {
+            val r = searchRect(i) ?: continue
+            docToScreen.mapRect(r)
+            if (r.bottom < 0 || r.top > height) continue
+            canvas.drawRoundRect(r, 4 * density, 4 * density, if (i == searchCurrent) searchCurrentFill else searchFill)
+            if (i == searchCurrent) canvas.drawRoundRect(r, 4 * density, 4 * density, searchOutline)
+        }
+    }
+
     // ---- Shapes and text boxes ------------------------------------------------------------------
 
     /** Shape tool settings (set by the toolbar). */
@@ -2224,6 +2516,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private companion object {
+        /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
+        const val LONG_PRESS_SLACK_DP = 10f
+        const val TEXT_HANDLE_DP = 9f
+        const val TEXT_HANDLE_TOUCH_DP = 28f
+        const val PALM_DP = 40f
+        const val PEN_NEARBY_MS = 1200L
         const val PAGE_SIDE_MARGIN_DP = 20f
         /** A shape drag shorter than this (points) is ignored, so a stray tap draws nothing. */
         const val MIN_SHAPE_PT = 4f

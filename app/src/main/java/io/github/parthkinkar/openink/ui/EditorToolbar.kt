@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -128,6 +129,7 @@ internal fun SideCluster(
     stylusOnly: Boolean, onStylusOnly: (Boolean) -> Unit,
     onPages: (() -> Unit)?,
     onSettings: () -> Unit,
+    onSearch: () -> Unit,
     notebookId: String,
     onOpenNotebook: (String) -> Unit,
 ) {
@@ -151,6 +153,9 @@ internal fun SideCluster(
                 BarButton(onClick = onPages) {
                     Icon(Icons.Outlined.GridView, contentDescription = "Pages")
                 }
+            }
+            BarButton(onClick = onSearch) {
+                Icon(Icons.Outlined.Search, contentDescription = "Search this notebook")
             }
             if (!viewOnly) {
                 BarButton(onClick = onSettings) {

@@ -68,6 +68,12 @@ data class AppSettings(
     val keepScreenOn: Boolean = false,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
     val nightInvertPictures: Boolean = false,
+    /** Handwriting recognition and search (a model is downloaded from Google when switched on). */
+    val handwritingOn: Boolean = false,
+    /** Language tag of the handwriting model, e.g. "en-US". */
+    val handwritingLanguage: String = "en-US",
+    /** With recognition on: also find the printed text in imported PDFs. */
+    val pdfTextOn: Boolean = true,
     /** Ask GitHub once a day whether a newer version exists. */
     val autoUpdateCheck: Boolean = false,
     /** The newer release found by the last check (JSON, see update/UpdateManager), or empty. */
@@ -99,6 +105,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
+    private val keyHandwriting = booleanPreferencesKey("ai_handwriting")
+    private val keyLanguage = stringPreferencesKey("ai_language")
+    private val keyPdfText = booleanPreferencesKey("ai_pdf_text")
     private val keyAutoUpdate = booleanPreferencesKey("auto_update_check")
     private val keyFoundUpdate = stringPreferencesKey("found_update")
     private val keySkippedUpdate = stringPreferencesKey("skipped_update")
@@ -121,6 +130,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             eraserBackToPen = this[keyEraserBack] ?: true,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             nightInvertPictures = this[keyNightPictures] ?: false,
+            handwritingOn = this[keyHandwriting] ?: false,
+            handwritingLanguage = this[keyLanguage] ?: "en-US",
+            pdfTextOn = this[keyPdfText] ?: true,
             autoUpdateCheck = this[keyAutoUpdate] ?: false,
             foundUpdate = this[keyFoundUpdate].orEmpty(),
             skippedUpdate = this[keySkippedUpdate].orEmpty(),
@@ -185,6 +197,12 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
 
     fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
+
+    fun setHandwritingOn(on: Boolean) = save { it[keyHandwriting] = on }
+
+    fun setHandwritingLanguage(tag: String) = save { it[keyLanguage] = tag }
+
+    fun setPdfTextOn(on: Boolean) = save { it[keyPdfText] = on }
 
     fun setAutoUpdateCheck(on: Boolean) = save { it[keyAutoUpdate] = on }
 

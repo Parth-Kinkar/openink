@@ -2,6 +2,8 @@ package io.github.parthkinkar.openink.ui
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import kotlinx.coroutines.delay
+import io.github.parthkinkar.openink.ai.SearchHit
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -248,14 +250,26 @@ fun LibraryScreen(
     }
     LaunchedEffect(currentId) { endSelecting() }
 
-    val entries: List<Entry> = remember(state, currentId, query, favoritesOnly, selectedTags, sort) {
+    // Matches inside notebooks (handwriting, text boxes, PDF text), from the search index.
+    val ai by app.ai.state.collectAsState()
+    LaunchedEffect(Unit) { app.ai.requestIndex() }
+    val contentHits by produceState(emptyMap<String, List<SearchHit>>(), query, state.notebooks, ai.indexVersion) {
+        if (query.isBlank()) value = emptyMap() else {
+            delay(200) // not on every keystroke
+            value = app.ai.search(query, state.notebooks.map { it.id })
+        }
+    }
+
+    val entries: List<Entry> = remember(state, currentId, query, favoritesOnly, selectedTags, sort, contentHits) {
         if (results) {
             val q = query.trim()
             // There's no hand-made order across folders: results in Custom mode are newest first.
             val s = if (sort == LibrarySort.CUSTOM) LibrarySort.MODIFIED else sort
             fun tagged(tags: List<String>) = selectedTags.isEmpty() || tags.any { it in selectedTags }
             val folders = if (favoritesOnly) emptyList() else state.folders.filter { it.name.contains(q, ignoreCase = true) && tagged(it.tags) }
-            val notebooks = state.notebooks.filter { (!favoritesOnly || it.favorite) && it.title.contains(q, ignoreCase = true) && tagged(it.tags) }
+            val notebooks = state.notebooks.filter {
+                (!favoritesOnly || it.favorite) && (it.title.contains(q, ignoreCase = true) || it.id in contentHits) && tagged(it.tags)
+            }
             sortFolders(folders, s, state).map { Entry.FolderEntry(it) } + sortNotebooks(notebooks, s).map { Entry.NotebookEntry(it) }
         } else {
             sortFolders(state.foldersIn(currentId), sort, state).map { Entry.FolderEntry(it) } +
@@ -412,7 +426,11 @@ fun LibraryScreen(
         }
         when (entry) {
             is Entry.FolderEntry -> openFolder(entry.folder.id)
-            is Entry.NotebookEntry -> onOpenNotebook(entry.notebook.id)
+            is Entry.NotebookEntry -> {
+                // A match inside the notebook opens it at that spot, with the search carried along.
+                contentHits[entry.notebook.id]?.firstOrNull()?.takeIf { query.isNotBlank() }?.let { SearchJump.pending = SearchJump.Target(query.trim(), it) }
+                onOpenNotebook(entry.notebook.id)
+            }
         }
     }
 
@@ -590,8 +608,9 @@ fun LibraryScreen(
                             is Entry.NotebookEntry -> {
                                 val n = entry.notebook
                                 val path = if (results) pathLabel(n.folderId) else null
-                                if (list) NotebookRow(state, n, path, selection, onAction)
-                                else NotebookTile(state, n, path, selection, onAction)
+                                val match = if (query.isBlank()) null else contentHits[n.id]?.let { matchSummary(it, query) }
+                                if (list) NotebookRow(state, n, path, match, selection, onAction)
+                                else NotebookTile(state, n, path, match, selection, onAction)
                             }
                         }
                     }
@@ -1143,11 +1162,24 @@ private fun notebookThumbnail(notebook: NotebookMeta): ImageBitmap? {
     return thumbnail
 }
 
+/** "p. 3: …the words around the first match… (+2 more)". */
+private fun matchSummary(hits: List<SearchHit>, query: String): String {
+    val first = hits.first()
+    val line = first.line.trim()
+    val at = line.indexOf(query.trim(), ignoreCase = true)
+    val from = (at - 24).coerceAtLeast(0)
+    val to = (from + 70).coerceAtMost(line.length)
+    val snippet = (if (from > 0) "…" else "") + line.substring(from, to) + (if (to < line.length) "…" else "")
+    val where = first.page?.let { "p. ${it + 1}: " }.orEmpty()
+    val more = if (hits.size > 1) " (+${hits.size - 1} more)" else ""
+    return "$where“$snippet”$more"
+}
+
 private fun formatDate(millis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
 
 @Composable
-private fun NotebookTile(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
+private fun NotebookTile(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, match: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
     val thumbnail = notebookThumbnail(notebook)
     val tags = state.tagsOf(notebook.tags)
     val stripe = state.notebookColorArgb(notebook)
@@ -1189,7 +1221,13 @@ private fun NotebookTile(state: LibraryRepository.State, notebook: NotebookMeta,
                     thumbnail?.let {
                         Image(it, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
                     }
-                    if (notebook.kind == NotebookKind.CANVAS) CanvasBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
+                    if (notebook.kind == NotebookKind.CANVAS && match == null) CanvasBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
+                    match?.let {
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                            // Room on the right for the selection tick.
+                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, end = if (selection != null) 48.dp else 14.dp, top = 8.dp, bottom = 8.dp))
+                        }
+                    }
                 }
             }
             SelectionMark(selection, Modifier.align(Alignment.BottomEnd).padding(14.dp))
@@ -1209,7 +1247,7 @@ private fun CanvasBadge(modifier: Modifier) {
 }
 
 @Composable
-private fun NotebookRow(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
+private fun NotebookRow(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, match: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
     val thumbnail = notebookThumbnail(notebook)
     ListRow(
         leading = {
@@ -1227,7 +1265,7 @@ private fun NotebookRow(state: LibraryRepository.State, notebook: NotebookMeta, 
         },
         title = notebook.title,
         tags = state.tagsOf(notebook.tags),
-        subtitle = formatDate(notebook.modifiedAt) +
+        subtitle = match ?: formatDate(notebook.modifiedAt) +
             (if (notebook.kind == NotebookKind.CANVAS) " · Canvas" else "") +
             (path?.let { " · in $it" } ?: ""),
         favorite = notebook.favorite,

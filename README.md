@@ -53,21 +53,26 @@ Needs Android 10 or newer. A stylus is recommended.
   actions on several notebooks at once
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
+- **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
+  imported PDFs from the library or inside a notebook, turn selected writing into a text box, and
+  long-press a word to select, copy or highlight it
+- **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 
 ## Planned
 
-- Handwriting to text and handwriting search, speech to text
-- Laser pointer, sticky notes, ruler, tables, night mode for imported PDFs
 - Optional AI summaries, on-device or with your own API key
+- Speech to text
+- Laser pointer, sticky notes, ruler, tables
 
 See the [issues](../../issues) for what's being worked on.
 
 ## Privacy
 
-Openink works fully offline and doesn't need an account. It has no ads, analytics or tracking.
-Cloud features such as Google Drive sync are optional: off by default, and nothing is sent
+Openink works fully offline and doesn't need an account. It has no ads, and no analytics or tracking
+of its own.
+Google features (Drive sync, handwriting recognition) are optional: off by default, and nothing is sent
 anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
 Drive. Full details: [privacy policy](PRIVACY.md).
 

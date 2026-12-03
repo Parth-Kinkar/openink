@@ -3,7 +3,7 @@
 Last updated: 3 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
-data from the app. It has no ads, analytics, tracking or crash reporting.
+data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
 
 ## Your notes
 
@@ -34,6 +34,23 @@ Openink's use of information received from Google APIs follows the
 [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
 including its Limited Use requirements.
 
+## Handwriting recognition (optional, off by default)
+
+If you switch on **Handwriting recognition and search** in Settings, Openink uses Google's ML Kit
+to read your handwriting and the text on imported PDF pages. This happens on your device: your
+writing, pages and the recognised text are not sent to Google or to the developer. The search index
+stays on the device and is not part of Drive sync.
+
+While it is on:
+
+- The recognition models are downloaded from Google (the language you choose, and, for PDF text, a
+  model delivered by Google Play services).
+- ML Kit sends Google usage and diagnostic data about itself, such as device and app information,
+  identifiers, performance figures, settings and error codes, and may contact Google for fixes and
+  model updates. See [Google's ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
+
+Typed text boxes can be searched without switching this on, and nothing is sent anywhere for that.
+
 ## Update checks (on request)
 
 When you tap **Check for updates** in Settings, or after you switch on **Check automatically** (off
@@ -44,7 +61,7 @@ GitHub sees what any web request shows, such as your IP address, under
 
 ## Permissions
 
-Internet and network state (Drive sync and update checks), permission to install apps (only to
+Internet and network state (Drive sync, update checks and model downloads), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
 WorkManager needs to run that sync (wake lock, start after reboot, foreground service). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
