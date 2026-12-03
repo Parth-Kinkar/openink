@@ -404,21 +404,36 @@ fun EditorScreen(
 
     LaunchedEffect(notebookId) {
         app.settings.noteOpened(notebookId)
+        val saved = withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
         session.load()
+        if (saved != null) {
+            zoomLocked = saved.zoomLocked
+            // Reopen where the notebook was left, unless a search result says where to go.
+            if (searchJump == null) surface.restoreView(saved)
+        }
         loaded = true
     }
+
+    /** Remembers the position, zoom and zoom lock (this tablet only), for reopening the notebook. */
+    fun saveView() {
+        if (!loaded) return // still the opening view, not where the user left it
+        val view = surface.currentView(zoomLocked) ?: return
+        app.appScope.launch(DiskDispatcher) { app.viewStates.put(notebookId, view) }
+    }
+    val saveViewNow by rememberUpdatedState(::saveView)
 
     // Save when the app goes to the background, and when this screen closes.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush() }
+            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush(); saveViewNow() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             commitTextNow()
             session.flush()
+            saveViewNow()
         }
     }
 
@@ -517,6 +532,7 @@ fun EditorScreen(
         }
     }
     LaunchedEffect(surface, zoomLocked) { surface.zoomLocked = zoomLocked }
+    LaunchedEffect(surface, settings.scribbleToErase) { surface.scribbleToErase = settings.scribbleToErase }
     LaunchedEffect(scrollTick, chipMenuOpen) {
         if (scrollTick == 0) return@LaunchedEffect
         chipVisible = true

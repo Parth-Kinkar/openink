@@ -10,6 +10,7 @@ import io.github.parthkinkar.openink.sync.SyncManager
 import io.github.parthkinkar.openink.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -38,6 +39,10 @@ class OpeninkApp : Application() {
     lateinit var models: ModelManager
         private set
 
+    /** Where each notebook was left (position, zoom, zoom lock); this tablet only. */
+    lateinit var viewStates: io.github.parthkinkar.openink.storage.ViewStates
+        private set
+
     /** New versions from GitHub: checked only on request, or daily if switched on. */
     lateinit var updates: UpdateManager
         private set
@@ -55,6 +60,10 @@ class OpeninkApp : Application() {
         ai = AiManager(this, settings, library, notebookStore, appScope)
         models = ModelManager(this, settings, appScope)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
-        library.onNotebooksDeleted = { sync.notebooksDeleted(it) }
+        viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
+        library.onNotebooksDeleted = { ids ->
+            sync.notebooksDeleted(ids)
+            appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids) }
+        }
     }
 }

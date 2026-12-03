@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.storage.ViewStates
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -337,6 +338,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         super.onSizeChanged(w, h, oldw, oldh)
         if (oldw == 0) {
             resetViewport()
+            pendingView?.let { pendingView = null; applyView(it) }
         } else {
             // Rotation: keep the same relative zoom and the same spot at the top-left.
             val relativeZoom = scale / fitScale
@@ -361,6 +363,37 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         scrollBounds(bounds)
         offsetX = padLeft - bounds.left * scale
         offsetY = padTop - bounds.top * scale
+        clampViewport()
+    }
+
+    // ---- Remembered view (reopen a notebook where it was left) ---------------------------------
+
+    /** The page at the top of the screen (pages) or null (canvas: positions are canvas coordinates). */
+    protected open fun viewAnchorKey(docX: Float, docY: Float): String? = null
+
+    /** Where the view is now, to reopen the notebook there; null before the first layout. */
+    fun currentView(zoomLocked: Boolean): ViewStates.ViewState? {
+        if (width == 0) return null
+        val docX = toDocX(padLeft)
+        val docY = toDocY(padTop)
+        val key = viewAnchorKey(docX, docY)
+        val (ox, oy) = key?.let { regionOrigin(it) } ?: (0f to 0f)
+        return ViewStates.ViewState(key, docX - ox, docY - oy, scale / fitScale, zoomLocked)
+    }
+
+    private var pendingView: ViewStates.ViewState? = null
+
+    /** Scrolls and zooms back to a [currentView] (applied after the first layout if needed). */
+    fun restoreView(state: ViewStates.ViewState) {
+        if (width == 0) pendingView = state else applyView(state)
+    }
+
+    private fun applyView(state: ViewStates.ViewState) {
+        // A page that no longer exists (deleted on another device): keep the opening view.
+        val (ox, oy) = if (state.regionKey == null) 0f to 0f else regionOrigin(state.regionKey) ?: return
+        scale = (fitScale * state.zoom).coerceIn(fitScale * minZoom, fitScale * maxZoom)
+        offsetX = padLeft - (ox + state.x) * scale
+        offsetY = padTop - (oy + state.y) * scale
         clampViewport()
     }
 
@@ -493,6 +526,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val key = strokeRegions.remove(id) ?: continue
             val stroke = if (real != null) drawn.copy(real) else drawn
             val region = region(key, create = true) ?: continue
+            // A pen scribble over writing erases it and isn't kept itself.
+            if (scribbleStrokes.remove(id) && eraseUnderScribble(region, stroke)) continue
             region.strokes += stroke
             record(listOf(RegionChange(key, removed = emptyList(), added = listOf(stroke))))
             markModified(key)
@@ -500,6 +535,83 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         redraw()
         // Remove from the fast layer only once the normal layer will draw them (no flicker).
         inProgressLayer.removeFinishedStrokes(strokes.keys)
+    }
+
+    // ---- Scribble to erase ------------------------------------------------------------------------
+
+    /** Scribble to erase (Settings, off by default): a pen scribble over writing erases it. */
+    var scribbleToErase = false
+    private val scribbleStrokes = mutableSetOf<InProgressStrokeId>()
+
+    /**
+     * If [scribble] (just drawn in [home]) is a scribble over writing, erases what it covers as one
+     * undo step and returns true. Whole strokes go when at least half their points lie in the
+     * scribble's area and the scribble touches them; typed words it touches go; shapes go when the
+     * scribble touches them and their centre is in its area. Pictures and PDF pages stay.
+     * Returns false (the scribble is kept as ink) when it isn't a scribble or covers nothing.
+     */
+    private fun eraseUnderScribble(home: RegionAccess, scribble: Stroke): Boolean {
+        val inputs = scribble.inputs
+        val n = inputs.size
+        val xs = FloatArray(n) { inputs[it].x + home.originX }
+        val ys = FloatArray(n) { inputs[it].y + home.originY }
+        if (!Scribble.isScribble(xs, ys, SCRIBBLE_MIN_LENGTH_DP * density / scale)) return false
+        val reach = scribble.brush.size / 2f
+        val margin = reach + 2f
+        val left = xs.min() - margin
+        val top = ys.min() - margin
+        val right = xs.max() + margin
+        val bottom = ys.max() + margin
+        val changes = mutableListOf<RegionChange>()
+        for (region in regionsIn(left, top, right, bottom)) {
+            val ox = region.originX
+            val oy = region.originY
+            val area = RectF(left - ox, top - oy, right - ox, bottom - oy)
+            /** Whether any piece of the scribble (region coordinates) passes the test. */
+            fun touched(test: (Float, Float, Float, Float) -> Boolean) =
+                (0 until n - 1).any { i -> test(xs[i] - ox, ys[i] - oy, xs[i + 1] - ox, ys[i + 1] - oy) }
+
+            val strokes = region.strokes.filter { s ->
+                if (isHidden(s)) return@filter false
+                val pts = s.inputs
+                if (pts.size == 0) return@filter false
+                val inside = (0 until pts.size).count { area.contains(pts[it].x, pts[it].y) }
+                inside * 2 >= pts.size &&
+                    touched { ax, ay, bx, by -> Eraser.strokesTouched(listOf(s), ax, ay, bx, by, reach).isNotEmpty() }
+            }
+            val removedElements = mutableListOf<Element>()
+            val addedElements = mutableListOf<Element>()
+            for ((index, e) in region.elements.withIndex().toList().asReversed()) {
+                if (isHidden(e) || e.id == editingElementId) continue
+                when (e) {
+                    is ShapeElement -> if (area.contains(e.cx, e.cy) &&
+                        touched { ax, ay, bx, by -> ObjectEraser.touches(e, ax, ay, bx, by, reach) }
+                    ) {
+                        region.elements.removeAt(index)
+                        removedElements += e
+                    }
+                    is TextElement -> {
+                        val words = mutableSetOf<IntRange>()
+                        for (i in 0 until n - 1) {
+                            words += ObjectErasing.touchedWords(e, xs[i] - ox, ys[i] - oy, xs[i + 1] - ox, ys[i + 1] - oy, reach)
+                        }
+                        if (words.isEmpty()) continue
+                        val kept = ObjectErasing.removeWords(e, words)
+                        if (kept == null) region.elements.removeAt(index) else region.elements[index] = kept
+                        removedElements += e
+                        kept?.let { addedElements += it }
+                    }
+                    else -> {}
+                }
+            }
+            if (strokes.isEmpty() && removedElements.isEmpty()) continue
+            region.strokes.removeAll(strokes.toSet())
+            changes += RegionChange(region.key, strokes, emptyList(), removedElements, addedElements)
+        }
+        if (changes.isEmpty()) return false
+        record(changes)
+        changes.forEach { markModified(it.key) }
+        return true
     }
 
     protected fun markModified(key: String) {
@@ -629,6 +741,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val id = inProgressLayer.startStroke(event, activePointerId, live, screenToDoc, strokeToDoc)
         strokeRegions[id] = region.key
         if (night) strokeBrushes[id] = brush
+        if (scribbleToErase && tool == Tool.PEN) scribbleStrokes += id
         activeStrokeId = id
         mode = Mode.DRAW
     }
@@ -2537,6 +2650,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private companion object {
+        /** A scribble must be at least this long on screen (shorter ones are letters or dots). */
+        const val SCRIBBLE_MIN_LENGTH_DP = 12f
         /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
         const val LONG_PRESS_SLACK_DP = 10f
         const val TEXT_HANDLE_DP = 9f

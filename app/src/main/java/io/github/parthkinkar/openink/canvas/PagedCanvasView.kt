@@ -106,6 +106,12 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         } ?: 0
     }
 
+    override fun viewAnchorKey(docX: Float, docY: Float): String? = pages.indices.minByOrNull { i ->
+        val top = tops[i]
+        val bottom = top + pages[i].page.style.height + Paper.GAP
+        if (docY in top..bottom) 0f else minOf(abs(docY - top), abs(docY - bottom))
+    }?.let { pages[it].page.id }
+
     fun currentPageIsPdf(): Boolean = pages.getOrNull(currentPageIndex())?.page?.pdf != null
 
     fun currentPageStyle(): PageStyle = pages.getOrNull(currentPageIndex())?.page?.style ?: PageStyle()

@@ -26,7 +26,8 @@ is about 44 MB; AI models are separate, optional downloads.
 - **Ink that keeps up with the pen**: front-buffered, low-latency drawing with motion prediction
   (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
 - **Pen, highlighter, eraser**: stroke widths you set as numbers, a partial or whole-stroke
-  eraser (it also erases shapes, and text word by word), pen colours that adapt to dark paper, and a colour wheel for any colour.
+  eraser (it also erases shapes, and text word by word), optional scribble-to-erase (scribble over
+  writing with the pen to remove it), pen colours that adapt to dark paper, and a colour wheel for any colour.
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Shapes**: lines, arrows, rectangles and ellipses
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
@@ -68,6 +69,8 @@ is about 44 MB; AI models are separate, optional downloads.
   and are checked before use; a speed test shows how fast a model really is. You can also import
   your own model file
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
+- **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
+  zoom lock on this tablet
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - App settings on their own page in the library; only writing settings inside a notebook
@@ -78,7 +81,6 @@ is about 44 MB; AI models are separate, optional downloads.
 - Speech to text: record in a note and transcribe it on the tablet
 - Optional cloud AI with your own API key (Claude or Gemini)
 - Explain a selected line with AI
-- Scribble over writing to erase it
 - Laser pointer, sticky notes, ruler, a clipboard panel, tables, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.

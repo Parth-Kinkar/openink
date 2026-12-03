@@ -64,6 +64,8 @@ data class AppSettings(
     val recentNotebooks: List<String> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
+    /** Scribbling over writing with the pen erases it (off by default). */
+    val scribbleToErase: Boolean = false,
     /** The tablet doesn't dim or lock while a notebook is open. */
     val keepScreenOn: Boolean = false,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
@@ -108,6 +110,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
+    private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyHandwriting = booleanPreferencesKey("ai_handwriting")
@@ -136,6 +139,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
+            scribbleToErase = this[keyScribble] ?: false,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             nightInvertPictures = this[keyNightPictures] ?: false,
             handwritingOn = this[keyHandwriting] ?: false,
@@ -204,6 +208,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setToolbarPosition(position: ToolbarPosition) = save { it[keyToolbar] = position.name }
 
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
+
+    fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
 

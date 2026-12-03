@@ -128,6 +128,14 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
                         }
                         Switch(checked = settings.eraserBackToPen, onCheckedChange = repo::setEraserBackToPen)
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scribble to erase", style = MaterialTheme.typography.bodyLarge)
+                            Hint("Scribble back and forth over writing with the pen to erase it, without switching to the eraser. Whole strokes, typed words and shapes under the scribble go; pictures and PDF pages stay. Undo brings them back.")
+                        }
+                        Switch(checked = settings.scribbleToErase, onCheckedChange = repo::setScribbleToErase)
+                    }
 
                     Spacer(Modifier.height(12.dp))
                     Section("Handwriting")
