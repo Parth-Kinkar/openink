@@ -23,11 +23,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.ai.Links
+import androidx.compose.runtime.remember
 
 /** Actions for selected text: copy, explain with AI, select all, highlight (not in view-only), share, search. */
 @Composable
-fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit) {
+fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit, revision: Int = 0) {
     val context = LocalContext.current
+    // Links in the selected text get an "Open link" button.
+    val links = remember(revision) { surface.selectedText()?.let(Links::find).orEmpty() }
     Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             BarButton(onClick = {
@@ -36,6 +40,7 @@ fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (
                 Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
                 surface.clearTextSelection()
             }) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy text") }
+            if (links.isNotEmpty()) LinkButton(links, onOpened = { surface.clearTextSelection() })
             BarButton(onClick = onExplain) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Explain with AI") }
             BarButton(onClick = surface::selectAllText) { Icon(Icons.Outlined.SelectAll, contentDescription = "Select all") }
             if (canHighlight) {

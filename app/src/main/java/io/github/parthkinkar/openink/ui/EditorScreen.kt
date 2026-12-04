@@ -391,6 +391,17 @@ fun EditorScreen(
 
     // ---- Selecting text with a long press -------------------------------------------------------
     val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
+    // A finger tap on a PDF's own link (Android 15+) offers to open it.
+    var pdfLink by remember { mutableStateOf<String?>(null) }
+    SideEffect {
+        surface.onFingerTap = { snap, x, y ->
+            val pdf = snap.pdf
+            if (pdf != null) scope.launch {
+                val uri = withContext(DiskDispatcher) { io.github.parthkinkar.openink.ai.PdfLinks.at(app.notebookStore.assetsDir(notebookId), pdf, x, y) }
+                if (uri != null) pdfLink = uri
+            }
+        }
+    }
     // Set further down (paste needs the clipboard state); a long press with no words under it offers to paste.
     val offerPasteHook = remember { java.util.concurrent.atomic.AtomicReference<() -> Boolean> { false } }
     SideEffect {
@@ -1088,7 +1099,7 @@ fun EditorScreen(
         if (textRect != null) {
             BackHandler { surface.clearTextSelection() }
             SelectionBarPlacement(textRect, chrome) {
-                TextSelectionBar(surface, canHighlight = !viewOnly, onSearch = { words ->
+                TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onSearch = { words ->
                     searchStart = words to null
                     searchRun++
                     searching = true
@@ -1157,6 +1168,7 @@ fun EditorScreen(
             }
         }
 
+        pdfLink?.let { LinkDialog(it, onDismiss = { pdfLink = null }, onOpened = { pdfLink = null }) }
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })

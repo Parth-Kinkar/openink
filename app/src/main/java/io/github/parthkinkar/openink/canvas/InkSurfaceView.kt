@@ -2950,6 +2950,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var fingerDownX = 0f
     private var fingerDownY = 0f
 
+    /** A still finger tap on a page (fingers scroll, or view-only): what's there and the point in page coordinates. */
+    var onFingerTap: (RegionSnapshot, x: Float, y: Float) -> Unit = { _, _, _ -> }
+
     /** A finger was held on a picture or sticky note (not in view-only). */
     var onLongPressObject: (regionKey: String, element: Element) -> Unit = { _, _ -> }
     /** A finger was held off the page (no text possible there): offer to paste. */
@@ -3041,6 +3044,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop
                 ) {
                     tableFingerTap(event.x, event.y)
+                } else if (mode == Mode.PAN && quick && hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop) {
+                    // A still finger tap (fingers scroll): the editor checks for a PDF link there.
+                    val docX = toDocX(event.x)
+                    val docY = toDocY(event.y)
+                    textSnapshot(docX, docY)?.let { snap ->
+                        searchOrigin(snap.regionKey)?.let { (ox, oy) -> onFingerTap(snap, docX - ox, docY - oy) }
+                    }
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
