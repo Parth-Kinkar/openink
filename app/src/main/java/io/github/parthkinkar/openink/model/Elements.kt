@@ -101,6 +101,35 @@ data class ShapeElement(
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
 
+/**
+ * A sticky note: a coloured square ([fillArgb]) with a folded corner and wrapped text. The text
+ * scales with the note when it's resized. [baseHeight] is the size the note was made or resized to;
+ * when the text needs more room, [height] grows past it (and shrinks back down to it, never below).
+ * [align] LEFT / CENTER / RIGHT; [valign] TOP / CENTER / BOTTOM.
+ */
+data class StickyElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val text: String,
+    val fontSize: Float,
+    val textArgb: Int,
+    val fillArgb: Int,
+    val baseHeight: Float = height,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    val align: String = "LEFT",
+    val valign: String = "TOP",
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): StickyElement {
+        val s = if (this.width > 0f) width / this.width else 1f
+        return copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, fontSize = fontSize * s, baseHeight = baseHeight * s)
+    }
+}
+
 /** One page of an imported PDF, used as a background you can write on. [asset] is the PDF file. */
 data class PdfPageElement(
     override val id: String,

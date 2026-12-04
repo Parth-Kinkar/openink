@@ -5,6 +5,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.PdfPageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TextElement
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,6 +44,11 @@ object ElementCodec {
             is ShapeElement -> o.put("type", "shape").put("shape", e.shape.name)
                 .put("stroke", e.strokeArgb).put("strokeWidth", e.strokeWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("lineStyle", e.lineStyle)
+            is StickyElement -> o.put("type", "sticky").put("text", e.text)
+                .put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb).put("fill", e.fillArgb)
+                .put("baseHeight", e.baseHeight.toDouble())
+                .put("bold", e.bold).put("italic", e.italic).put("underline", e.underline).put("strike", e.strike)
+                .put("align", e.align).put("valign", e.valign)
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
         }
         return o
@@ -81,6 +87,14 @@ object ElementCodec {
                 strokeWidth = o.optDouble("strokeWidth", 1.5).toFloat(),
                 fillArgb = if (o.isNull("fill")) null else o.optInt("fill"),
                 lineStyle = o.optString("lineStyle", "SOLID"),
+            )
+            "sticky" -> StickyElement(
+                id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(),
+                textArgb = o.optInt("color", 0xFF1B1B1F.toInt()), fillArgb = o.optInt("fill", 0xFFFFE08A.toInt()),
+                baseHeight = o.optDouble("baseHeight", h.toDouble()).toFloat(),
+                bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),
+                underline = o.optBoolean("underline"), strike = o.optBoolean("strike"),
+                align = o.optString("align", "LEFT"), valign = o.optString("valign", "TOP"),
             )
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))
             else -> null

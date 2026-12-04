@@ -266,8 +266,15 @@ class AiManager(
 
         fun typed(files: List<File>): List<SearchLine> = files.filter { it.exists() }
             .flatMap { runCatching { ElementCodec.decode(it.readText()) }.getOrDefault(emptyList()) }
-            .filterIsInstance<TextElement>()
-            .map { SearchLine(it.text.replace('\n', ' '), emptyList(), ElementGeometry.bounds(it, 0f, 0f, RectF())) }
+            .mapNotNull { e ->
+                // Typed text: text boxes and sticky notes.
+                val text = when (e) {
+                    is TextElement -> e.text
+                    is io.github.parthkinkar.openink.model.StickyElement -> e.text
+                    else -> return@mapNotNull null
+                }
+                SearchLine(text.replace('\n', ' '), emptyList(), ElementGeometry.bounds(e, 0f, 0f, RectF()))
+            }
 
         if (info.kind == NotebookKind.PAGES) {
             PdfPageSource(notebooks.assetsDir(id)).use { pdfPages ->

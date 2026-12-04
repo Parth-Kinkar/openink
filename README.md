@@ -38,6 +38,9 @@ is about 44 MB; AI models are separate, optional downloads.
 - **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
   lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
   saved. Pick colour, size, trail length and fade-out delay from its settings card
+- **Sticky notes**: coloured notes with a folded corner. Tap to place one (or drag to size it)
+  and type; bold, italic, underline, strikethrough, horizontal and vertical alignment, font size,
+  fill and text colour. The note grows with its text; move, resize and rotate it with the lasso
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -87,7 +90,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Sticky notes, ruler, a clipboard panel, tables, opening links, and a graph view of your library
+- Ruler, a clipboard panel, tables, opening links, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

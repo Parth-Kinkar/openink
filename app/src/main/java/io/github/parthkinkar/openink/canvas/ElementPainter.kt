@@ -22,6 +22,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.PdfPageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TextElement
 import java.io.File
 import java.util.concurrent.Executors
@@ -117,6 +118,7 @@ object ElementPainter {
             is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
             is TextElement -> drawText(canvas, box, e, hiddenWords)
             is ShapeElement -> drawShape(canvas, box, e)
+            is StickyElement -> drawSticky(canvas, box, e)
         }
         canvas.restoreToCount(save)
     }
@@ -169,6 +171,51 @@ object ElementPainter {
         canvas.translate(box.left + TextMeasure.PAD, box.top + TextMeasure.PAD)
         layout.draw(canvas)
         canvas.restore()
+    }
+
+    private val stickyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** A sticky note: soft shadow, the paper with its bottom-right corner folded up, then the text. */
+    private fun drawSticky(canvas: Canvas, box: RectF, e: StickyElement) {
+        val f = StickyMeasure.fold(e)
+        val paper = Path().apply {
+            moveTo(box.left, box.top); lineTo(box.right, box.top); lineTo(box.right, box.bottom - f)
+            lineTo(box.right - f, box.bottom); lineTo(box.left, box.bottom); close()
+        }
+        val unit = e.width / 100f
+        stickyPaint.style = Paint.Style.FILL
+        stickyPaint.color = e.fillArgb
+        stickyPaint.setShadowLayer(2.5f * unit, 0f, 1.2f * unit, 0x38000000)
+        canvas.drawPath(paper, stickyPaint)
+        stickyPaint.clearShadowLayer()
+        // The folded flap: a darker triangle lying on the paper.
+        val flap = Path().apply {
+            moveTo(box.right - f, box.bottom); lineTo(box.right, box.bottom - f); lineTo(box.right - f, box.bottom - f); close()
+        }
+        stickyPaint.color = darker(e.fillArgb, 0.82f)
+        canvas.drawPath(flap, stickyPaint)
+
+        val layout = StickyMeasure.layout(e)
+        val pad = StickyMeasure.pad(e)
+        val free = box.height() - 2 * pad - layout.height
+        val shift = when (e.valign) {
+            "CENTER" -> free / 2
+            "BOTTOM" -> free
+            else -> 0f
+        }.coerceAtLeast(0f)
+        canvas.save()
+        canvas.clipRect(box)
+        canvas.translate(box.left + pad, box.top + pad + shift)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun darker(argb: Int, k: Float): Int {
+        val a = argb ushr 24
+        val r = ((argb shr 16 and 0xFF) * k).toInt()
+        val g = ((argb shr 8 and 0xFF) * k).toInt()
+        val b = ((argb and 0xFF) * k).toInt()
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun drawShape(canvas: Canvas, box: RectF, e: ShapeElement) {
@@ -320,4 +367,30 @@ object TextMeasure {
 
     /** Height a box [width] wide needs for its text. */
     fun height(e: TextElement, width: Float = e.width): Float = layout(e, width).height + 2 * PAD
+}
+
+/**
+ * Sizes and lays out sticky notes. Margin, fold and text all scale with the note's width, so a
+ * resized note looks the same, just bigger. All values in points.
+ */
+object StickyMeasure {
+    /** Side of a note placed with a tap (a drag sets its size). */
+    const val DEFAULT_SIZE = 180f
+    const val MIN_SIZE = 48f
+    const val DEFAULT_FONT_SIZE = 16
+
+    fun pad(e: StickyElement) = e.width * 0.075f
+    fun fold(e: StickyElement) = minOf(e.width, e.height) * 0.11f
+
+    /** The note's text as a text box (its style, no background), for layout. */
+    private fun asText(e: StickyElement) = TextElement(
+        e.id, 0f, 0f, e.width, 0f, 0f, e.text, e.fontSize, e.textArgb,
+        bold = e.bold, italic = e.italic, underline = e.underline, strike = e.strike, align = e.align,
+    )
+
+    fun layout(e: StickyElement): StaticLayout =
+        TextMeasure.layout(asText(e), e.width - 2 * pad(e) + 2 * TextMeasure.PAD)
+
+    /** Height the note needs: its own size, or taller when the text needs it. */
+    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + 2 * pad(e))
 }

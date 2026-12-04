@@ -280,7 +280,7 @@ internal fun TextOptions(
 private fun Color.toArgbInt(): Int = android.graphics.Color.argb((alpha * 255).roundToInt(), (red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
 
 @Composable
-private fun ToggleIcon(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+internal fun ToggleIcon(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     BarButton(
         onClick = onClick,
         modifier = if (on) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,

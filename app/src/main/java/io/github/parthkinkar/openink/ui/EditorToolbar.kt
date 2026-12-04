@@ -89,6 +89,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.SHAPE -> Tool.SHAPE
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
+    ToolId.STICKY -> Tool.STICKY
     ToolId.IMAGE -> null
 }
 
@@ -241,6 +242,8 @@ internal class ToolbarState(
     val textColor: Color, val onTextColor: (Color) -> Unit,
     /** The laser pointer's mode, size and colour (its own colour, not the pen's). */
     val laser: LaserSettings, val onLaser: (LaserSettings) -> Unit,
+    /** How new sticky notes look (and the note being typed in). */
+    val sticky: StickyStyle, val onSticky: (StickyStyle) -> Unit,
     val optionsOpen: Boolean, val onToggleOptions: () -> Unit,
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
@@ -279,6 +282,7 @@ internal fun Toolbar(
                         ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
                         ToolId.TEXT -> Icon(Icons.Outlined.TextFields, null, tint = outline, modifier = Modifier.size(22.dp))
                         ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
+                        ToolId.STICKY -> StickyIcon(outline, Color(sticky.fillArgb))
                         ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -304,8 +308,8 @@ internal fun Toolbar(
 internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state) {
     // The colour wheel edits the pen colour, or the text colour for the text tool.
     var pickingColor by remember { mutableStateOf(false) }
-    // The tool's settings card (⚙ at the end of the bar).
-    var laserCard by remember { mutableStateOf(false) }
+    // The tool's settings card (⚙ at the end of the bar); closed when the tool changes.
+    var card by remember(tool) { mutableStateOf(false) }
     val current = if (tool == Tool.TEXT) textColor else color
     val pick = if (tool == Tool.TEXT) onTextColor else onColor
 
@@ -341,7 +345,7 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
                 Tool.TEXT -> TextOptions(textStyle, onTextStyle, colours = { colours() }, vertical = vertical)
                 Tool.LASER -> {
                     // Laser colours are bright and never follow night mode: it's light, not ink.
-                    ColorDot(Color(laser.colorArgb), selected = false) { laserCard = true }
+                    ColorDot(Color(laser.colorArgb), selected = false) { card = true }
                     BarDivider(vertical)
                     LaserMode.entries.forEach { m ->
                         ToolButton("Laser: ${m.label}", selected = laser.mode == m, onClick = { onLaser(laser.copy(mode = m)) }) { outline ->
@@ -350,10 +354,22 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
                     }
                     BarDivider(vertical)
                     Box {
-                        ToolSettingsButton(open = laserCard) { laserCard = !laserCard }
-                        if (laserCard) {
-                            ToolSettingsPopup("Laser pointer", vertical, onDismiss = { laserCard = false }) {
+                        ToolSettingsButton(open = card) { card = !card }
+                        if (card) {
+                            ToolSettingsPopup("Laser pointer", vertical, onDismiss = { card = false }) {
                                 LaserSettingsContent(laser, onLaser)
+                            }
+                        }
+                    }
+                }
+                Tool.STICKY -> {
+                    StickyOptions(sticky, onSticky, vertical, onOpenCard = { card = true })
+                    BarDivider(vertical)
+                    Box {
+                        ToolSettingsButton(open = card) { card = !card }
+                        if (card) {
+                            ToolSettingsPopup("Sticky note", vertical, onDismiss = { card = false }) {
+                                StickySettingsContent(sticky, onSticky)
                             }
                         }
                     }

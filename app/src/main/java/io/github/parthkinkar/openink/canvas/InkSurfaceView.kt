@@ -37,6 +37,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
+import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.assetFiles
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.model.Paper
@@ -739,7 +740,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
             tool == Tool.SHAPE -> startShape(event, index, stylus)
-            tool == Tool.TEXT -> startTextTap(event, index, stylus)
+            tool == Tool.TEXT || tool == Tool.STICKY -> startTextTap(event, index, stylus)
             tool == Tool.LASER -> startLaser(event, index, stylus)
             else -> startDraw(event, index, stylus)
         }
@@ -1515,6 +1516,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         element = { e ->
             when (e) {
                 is TextElement -> e.copy(colorArgb = colorArgb)
+                is StickyElement -> e.copy(textArgb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
                 // A picture's colour is its border's; picking one adds a thin border if it had none.
                 is ImageElement -> e.copy(borderArgb = colorArgb, borderWidth = if (e.borderWidth > 0f) e.borderWidth else IMAGE_BORDER_WIDTHS[1])
@@ -2196,7 +2198,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // ---- Summaries --------------------------------------------------------------------------------
 
     /** Text of the selected text boxes. */
-    fun selectedTypedText(): List<String> = selection.mapNotNull { (it.element as? TextElement)?.text?.takeIf(String::isNotBlank) }
+    fun selectedTypedText(): List<String> = selection.mapNotNull { s ->
+        when (val e = s.element) {
+            is TextElement -> e.text
+            is StickyElement -> e.text
+            else -> null
+        }?.takeIf(String::isNotBlank)
+    }
 
     /** The page (or canvas tile) the selection starts in, or null with none. */
     fun selectionRegionKey(): String? = selection.firstOrNull()?.key
@@ -2612,6 +2620,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun endTextTap() {
+        if (tool == Tool.STICKY) { endStickyTap(); return }
         if (mode == Mode.TEXT_DRAG) {
             val left = toDocX(minOf(tapDownX, dragX))
             val top = toDocY(minOf(tapDownY, dragY))
@@ -2627,11 +2636,38 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         onTextBox(docX, docY, null, hit?.second, hit?.first)
     }
 
+    /**
+     * The sticky-note tool was tapped or dragged. A tap on a note edits it; a tap elsewhere places
+     * a default-size note there (its top-left corner at the tap); a drag sets the note's size.
+     */
+    var onStickyBox: (docLeft: Float, docTop: Float, docWidth: Float?, docHeight: Float?, existing: StickyElement?, regionKey: String?) -> Unit =
+        { _, _, _, _, _, _ -> }
+
+    private fun endStickyTap() {
+        if (mode == Mode.TEXT_DRAG) {
+            val left = toDocX(minOf(tapDownX, dragX))
+            val top = toDocY(minOf(tapDownY, dragY))
+            val w = (abs(dragX - tapDownX) / scale).coerceAtLeast(StickyMeasure.MIN_SIZE)
+            val h = (abs(dragY - tapDownY) / scale).coerceAtLeast(StickyMeasure.MIN_SIZE)
+            mode = Mode.IDLE
+            redraw()
+            onStickyBox(left, top, w, h, null, null)
+            return
+        }
+        val docX = toDocX(tapDownX)
+        val docY = toDocY(tapDownY)
+        val hit = elementAt<StickyElement>(docX, docY)
+        onStickyBox(docX, docY, null, null, hit?.second, hit?.first)
+    }
+
     /** The topmost text box under a document point, with its region key. */
-    private fun textBoxAt(docX: Float, docY: Float): Pair<String, TextElement>? {
+    private fun textBoxAt(docX: Float, docY: Float): Pair<String, TextElement>? = elementAt<TextElement>(docX, docY)
+
+    /** The topmost object of kind [T] under a document point, with its region key. */
+    private inline fun <reified T : Element> elementAt(docX: Float, docY: Float): Pair<String, T>? {
         for (region in regionsIn(docX - 1, docY - 1, docX + 1, docY + 1)) {
             for (e in region.elements.asReversed()) {
-                if (e !is TextElement) continue
+                if (e !is T) continue
                 val a = Math.toRadians(-e.rotation.toDouble())
                 val px = docX - region.originX - e.cx
                 val py = docY - region.originY - e.cy
@@ -2711,6 +2747,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId())
         is TextElement -> copy(id = newId())
         is ShapeElement -> copy(id = newId())
+        is StickyElement -> copy(id = newId())
         is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
     }
 

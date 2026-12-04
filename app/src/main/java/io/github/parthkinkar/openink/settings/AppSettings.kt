@@ -53,6 +53,7 @@ enum class ToolId(val label: String) {
     TEXT("Text"),
     IMAGE("Insert image"),
     LASER("Laser pointer"),
+    STICKY("Sticky note"),
 }
 
 data class AppSettings(

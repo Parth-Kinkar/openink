@@ -159,6 +159,23 @@ fun LaserIcon(outline: Color, beam: Color, modifier: Modifier = Modifier, size: 
     }
 }
 
+/** Sticky note: a square note in its fill colour with the bottom-right corner folded up. */
+@Composable
+fun StickyIcon(outline: Color, fill: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        onGrid {
+            val line = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val note = Path().apply {
+                moveTo(4f, 4f); lineTo(20f, 4f); lineTo(20f, 14.5f); lineTo(14.5f, 20f); lineTo(4f, 20f); close()
+            }
+            drawPath(note, fill.copy(alpha = 0.85f))
+            drawPath(note, outline, style = line)
+            val flap = Path().apply { moveTo(14.5f, 20f); lineTo(14.5f, 14.5f); lineTo(20f, 14.5f) }
+            drawPath(flap, outline, style = line)
+        }
+    }
+}
+
 /** Lets icon code use a 24×24 coordinate grid at any icon size. */
 private inline fun DrawScope.onGrid(block: DrawScope.() -> Unit) {
     val s = size.minDimension / GRID

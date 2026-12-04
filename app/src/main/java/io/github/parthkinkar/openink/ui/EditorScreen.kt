@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.LaserSettings
+import io.github.parthkinkar.openink.canvas.StickyMeasure
+import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
@@ -124,6 +126,7 @@ private object ToolMemory {
     var textStyle = TextStyleChoice()
     var textColor: Color? = null
     var laser = LaserSettings()
+    var sticky = StickyStyle()
     /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
     var optionsOpen = true
     private var loaded = false
@@ -169,6 +172,18 @@ private object ToolMemory {
                 fadeDelaySeconds = l.optDouble("delay", d.fadeDelaySeconds.toDouble()).toFloat().coerceIn(LaserSettings.DELAY_MIN, LaserSettings.DELAY_MAX),
             )
         }
+        o.optJSONObject("sticky")?.let { t ->
+            val d = StickyStyle()
+            val recent = t.optJSONArray("recent")?.let { a -> (0 until a.length()).map { a.getInt(it) } }?.takeIf { it.size == 3 }
+            sticky = StickyStyle(
+                fontSize = t.optInt("size", d.fontSize).coerceIn(8, 72),
+                textArgb = t.optInt("text", d.textArgb), fillArgb = t.optInt("fill", d.fillArgb),
+                bold = t.optBoolean("bold"), italic = t.optBoolean("italic"),
+                underline = t.optBoolean("underline"), strike = t.optBoolean("strike"),
+                align = t.optString("align", d.align), valign = t.optString("valign", d.valign),
+                recentFills = recent ?: d.recentFills,
+            )
+        }
         optionsOpen = o.optBoolean("optionsOpen", optionsOpen)
     }
 
@@ -185,6 +200,10 @@ private object ToolMemory {
         .put("laser", JSONObject()
             .put("mode", laser.mode.name).put("size", laser.size).put("color", laser.colorArgb)
             .put("trail", laser.trailSeconds.toDouble()).put("delay", laser.fadeDelaySeconds.toDouble()))
+        .put("sticky", JSONObject()
+            .put("size", sticky.fontSize).put("text", sticky.textArgb).put("fill", sticky.fillArgb)
+            .put("bold", sticky.bold).put("italic", sticky.italic).put("underline", sticky.underline).put("strike", sticky.strike)
+            .put("align", sticky.align).put("valign", sticky.valign).put("recent", JSONArray(sticky.recentFills)))
         .put("text", JSONObject()
             .put("font", textStyle.font.name).put("size", textStyle.size)
             .put("bold", textStyle.bold).put("italic", textStyle.italic)
@@ -203,6 +222,7 @@ private fun Tool.toolId() = when (this) {
     Tool.SHAPE -> ToolId.SHAPE
     Tool.TEXT -> ToolId.TEXT
     Tool.LASER -> ToolId.LASER
+    Tool.STICKY -> ToolId.STICKY
 }
 
 @Composable
@@ -243,6 +263,10 @@ fun EditorScreen(
     var textStyle by remember { mutableStateOf(ToolMemory.textStyle) }
     var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
     var laser by remember { mutableStateOf(ToolMemory.laser) }
+    var sticky by remember { mutableStateOf(ToolMemory.sticky) }
+    // The sticky note being typed in on the page (null = none), and its text.
+    var stickyEditing by remember { mutableStateOf<StickyEditing?>(null) }
+    var stickyValue by remember { mutableStateOf(TextFieldValue("")) }
     var optionsOpen by remember { mutableStateOf(ToolMemory.optionsOpen) }
     // The text box being typed into on the page (null = none), and its text.
     var textEditing by remember { mutableStateOf<TextEditing?>(null) }
@@ -368,6 +392,68 @@ fun EditorScreen(
         surface.editingElementId = e.id
     }
 
+    // ---- Sticky notes, typed right on the page ---------------------------------------------------
+
+    /** Ends typing in a sticky note: saves it (an empty note stays: it's a coloured square to write on). One undo step. */
+    fun commitSticky() {
+        val ed = stickyEditing ?: return
+        stickyEditing = null
+        surface.editingElementId = null
+        keyboard?.hide()
+        val typed = ed.element.copy(text = stickyValue.text.trimEnd())
+        // Keep the top edge where it is; the note grows (or shrinks back) with its text.
+        val h = StickyMeasure.height(typed)
+        val shift = (h - typed.height) / 2
+        val a = Math.toRadians(typed.rotation.toDouble())
+        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        val key = ed.regionKey
+        if (ed.original != null && key != null) {
+            val (ox, oy) = surface.regionOrigin(key) ?: return
+            val updated = doc.copy(cx = doc.cx - ox, cy = doc.cy - oy)
+            if (updated != ed.original) surface.replaceObject(key, ed.original, updated)
+        } else {
+            surface.addObject(doc)
+        }
+    }
+
+    fun startNewSticky(tapLeft: Float, top: Float, width: Float?, height: Float?) {
+        val w = width ?: StickyMeasure.DEFAULT_SIZE
+        val h = height ?: StickyMeasure.DEFAULT_SIZE
+        // A tapped note near the right edge moves left so it starts fully on screen.
+        val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
+        val visibleRight = cx + visibleW / 2 - 8f
+        val left = if (width == null && tapLeft + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else tapLeft
+        val blank = sticky.applyTo(StickyElement(newId(), left + w / 2, top + h / 2, w, h, 0f, "", 0f, 0, 0, baseHeight = h))
+        stickyValue = TextFieldValue("")
+        stickyEditing = StickyEditing(blank, null, null)
+    }
+
+    fun editExistingSticky(key: String, e: StickyElement) {
+        val (ox, oy) = surface.regionOrigin(key) ?: return
+        stickyValue = TextFieldValue(e.text, TextRange(e.text.length))
+        sticky = sticky.from(e)
+        stickyEditing = StickyEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
+        surface.editingElementId = e.id
+    }
+
+    SideEffect {
+        surface.onStickyBox = { left, top, w, h, existing, key ->
+            val current = stickyEditing
+            if (current == null || existing?.id != current.element.id) { // tapping the note being typed in: keep typing
+                val wasTyping = current != null
+                commitSticky()
+                when {
+                    existing != null && key != null -> editExistingSticky(key, existing)
+                    w != null -> startNewSticky(left, top, w, h)
+                    !wasTyping -> startNewSticky(left, top, null, null) // a tap away from the note only finishes typing
+                }
+            }
+        }
+    }
+
+    /** Finishes typing in a text box or a sticky note. */
+    fun commitTyping() { commitText(); commitSticky() }
+
     // Eraser tool: the pen (or the highlighter, if that came before the eraser) returns when the
     // pen or finger lifts, if that's switched on in Settings.
     var toolBeforeEraser by remember { mutableStateOf(Tool.PEN) }
@@ -415,9 +501,10 @@ fun EditorScreen(
             }
         }
     }
-    val commitTextNow by rememberUpdatedState(::commitText)
+    val commitTextNow by rememberUpdatedState(::commitTyping)
     // Finish typing when switching tools, going view-only, or leaving.
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) commitText() }
+    LaunchedEffect(tool, viewOnly) { if (tool != Tool.STICKY || viewOnly) commitSticky() }
     LaunchedEffect(tool, viewOnly) { surface.clearTextSelection() }
 
     LaunchedEffect(notebookId) {
@@ -458,6 +545,7 @@ fun EditorScreen(
     BackHandler(onBack = onClose)
     // Registered after the one above, so while typing, Back finishes the text box instead of leaving.
     BackHandler(enabled = textEditing != null) { commitText() }
+    BackHandler(enabled = stickyEditing != null) { commitSticky() }
     BackHandler(enabled = cropping) { surface.endCrop(commit = false) }
     // Close the PDF files and free their bitmaps when the notebook closes.
     DisposableEffect(surface) {
@@ -490,7 +578,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky) {
         ToolMemory.color = color
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
@@ -502,6 +590,7 @@ fun EditorScreen(
         ToolMemory.textColor = textColor
         ToolMemory.optionsOpen = optionsOpen
         ToolMemory.laser = laser
+        ToolMemory.sticky = sticky
         app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
@@ -599,12 +688,14 @@ fun EditorScreen(
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         textColor = textColor,
         laser = laser, onLaser = { laser = it },
+        sticky = sticky,
+        onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
         canPaste = selectionTick.let { !InkClipboard.isEmpty() },
         onPaste = surface::paste,
         canUndo = canUndo, canRedo = canRedo,
-        onUndo = { commitText(); surface.undo() }, onRedo = { commitText(); surface.redo() },
+        onUndo = { commitTyping(); surface.undo() }, onRedo = { commitTyping(); surface.redo() },
         onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
     )
     val layoutMenu: @Composable () -> Unit = {
@@ -636,16 +727,16 @@ fun EditorScreen(
             onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
             onSettings = onOpenSettings,
             onSearch = {
-                commitText()
+                commitTyping()
                 searching = !searching
                 if (searching) { searchStart = "" to null; searchRun++ } else surface.setSearchHighlights(emptyList(), 0, scroll = false)
             },
             onSummarize = {
-                commitText()
+                commitTyping()
                 aiPanel = if (aiPanel == null) AiPanelSource.Notebook else null
             },
             notebookId = notebookId,
-            onOpenNotebook = { if (it != notebookId) { commitText(); onOpenNotebook(it) } },
+            onOpenNotebook = { if (it != notebookId) { commitTyping(); onOpenNotebook(it) } },
         )
     }
 
@@ -827,6 +918,18 @@ fun EditorScreen(
         textEditing?.let { ed ->
             TextEditOverlay(surface, ed, textValue, { textValue = it }, viewportTick)
             // Keep it above the on-screen keyboard.
+            val imeBottom = WindowInsets.ime.getBottom(density)
+            LaunchedEffect(imeBottom, ed.element.id) {
+                if (imeBottom <= 0) return@LaunchedEffect
+                val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
+                val visibleBottom = surface.height - imeBottom
+                if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
+            }
+        }
+
+        // The sticky note being typed in, the same way.
+        stickyEditing?.let { ed ->
+            StickyEditOverlay(surface, ed, stickyValue, { stickyValue = it }, viewportTick)
             val imeBottom = WindowInsets.ime.getBottom(density)
             LaunchedEffect(imeBottom, ed.element.id) {
                 if (imeBottom <= 0) return@LaunchedEffect
