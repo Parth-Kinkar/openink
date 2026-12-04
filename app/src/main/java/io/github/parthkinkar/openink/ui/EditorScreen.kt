@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -96,6 +97,7 @@ import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.ClipEntry
 import io.github.parthkinkar.openink.sync.OpenNotebooks
 import android.util.Log
 import io.github.parthkinkar.openink.ai.TextFinder
@@ -359,15 +361,20 @@ fun EditorScreen(
 
     // ---- Selecting text with a long press -------------------------------------------------------
     val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
+    // Set further down (paste needs the clipboard state); a long press with no words under it offers to paste.
+    val offerPasteHook = remember { java.util.concurrent.atomic.AtomicReference<() -> Boolean> { false } }
     SideEffect {
         surface.onTextSelectionChanged = { textTick++ }
         surface.onLongPressText = { snapshot, x, y, slack ->
+            val offerPasteNow = offerPasteHook.get()
             scope.launch {
                 val found = runCatching { textFinder.find(notebookId, snapshot, x, y, slack) }
                     .onFailure { if (it is CancellationException) throw it; Log.w("OpeninkAi", "Couldn't find text", it) }
                     .getOrNull()
                 if (found != null) {
                     surface.showTextSelection(found.first, found.second)
+                } else if (!viewOnly && offerPasteNow()) {
+                    // No words there: offer to paste instead.
                 } else if (!app.settings.state.value.handwritingOn && snapshot.strokes.isNotEmpty()) {
                     Toast.makeText(context, "To select handwriting, switch on recognition in Settings", Toast.LENGTH_SHORT).show()
                 }
@@ -691,6 +698,16 @@ fun EditorScreen(
         }
     }
 
+    /** A picture object for an imported image: within 60% of the visible area, at most its natural size (1 px ≈ 0.5 pt). */
+    fun pictureElement(imported: io.github.parthkinkar.openink.storage.NotebookStore.ImportedImage): ImageElement {
+        val (_, _, vw, vh) = surface.visibleCenterAndSize().toList()
+        val natural = imported.widthPx * 0.5f
+        val aspect = imported.heightPx.toFloat() / imported.widthPx
+        var w = min(natural, vw * 0.6f)
+        if (w * aspect > vh * 0.6f) w = vh * 0.6f / aspect
+        return ImageElement(newId(), 0f, 0f, w, w * aspect, 0f, imported.name)
+    }
+
     // Insert image: Android's photo picker (no storage permission needed).
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -704,15 +721,90 @@ fun EditorScreen(
                 Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            // Fit into 60% of the visible area, at most its natural size (1 px ≈ 0.5 pt).
-            val (cx, cy, vw, vh) = surface.visibleCenterAndSize().toList()
-            val natural = imported.widthPx * 0.5f
-            val aspect = imported.heightPx.toFloat() / imported.widthPx
-            var w = min(natural, vw * 0.6f)
-            if (w * aspect > vh * 0.6f) w = vh * 0.6f / aspect
+            val (cx, cy) = surface.visibleCenterAndSize().toList()
             tool = Tool.LASSO // so the new picture is selected and can be moved/resized right away
-            surface.insertElement(ImageElement(newId(), 0f, 0f, w, w * aspect, 0f, imported.name), cx, cy)
+            surface.insertElement(pictureElement(imported), cx, cy)
         }
+    }
+
+    // ---- Clipboard: the panel, and long press to paste or select ----------------------------------
+
+    val clipEntries by app.clipboard.entries.collectAsState()
+    // What the canvas copies goes into the clipboard panel too (with copies of its pictures).
+    SideEffect {
+        surface.onCopied = {
+            val strokes = InkClipboard.strokes
+            val elements = InkClipboard.elements
+            val dir = InkClipboard.assetDir
+            val w = InkClipboard.width
+            val h = InkClipboard.height
+            app.appScope.launch(DiskDispatcher) { app.clipboard.add(strokes, elements, dir, w, h) }
+        }
+    }
+
+    // Long press selects or pastes with the lasso just for that: the tool comes back when the
+    // selection goes away. Null = not borrowed.
+    var lassoReturn by remember { mutableStateOf<Tool?>(null) }
+    LaunchedEffect(tool) { if (tool != Tool.LASSO) lassoReturn = null }
+    LaunchedEffect(selectionTick) {
+        val back = lassoReturn
+        if (back != null && tool == Tool.LASSO && !surface.hasSelection()) { lassoReturn = null; tool = back }
+    }
+    /** Runs [select] (which selects something) with the lasso, borrowed if another tool is in use. */
+    fun withLasso(select: () -> Unit) {
+        commitTyping()
+        if (tool != Tool.LASSO && lassoReturn == null) lassoReturn = tool
+        surface.tool = Tool.LASSO
+        select()
+        tool = Tool.LASSO
+    }
+
+    /** Pastes a clipboard-panel entry in the middle of the screen, selected. */
+    fun pasteEntry(entry: ClipEntry, at: Pair<Float, Float>?) {
+        scope.launch {
+            val content = withContext(DiskDispatcher) { app.clipboard.read(entry.id) }
+            if (content == null) { Toast.makeText(context, "Couldn't read that copy", Toast.LENGTH_SHORT).show(); return@launch }
+            InkClipboard.set(content.strokes, content.elements, content.assetDir, content.width, content.height, copiedAt = entry.time)
+            withLasso { if (at != null) surface.pasteAt(at.first, at.second) else surface.paste() }
+        }
+    }
+
+    // The "Paste" bubble after a long press on empty paper: where, and what it would paste.
+    var pasteOffer by remember { mutableStateOf<Pair<FloatArray, PasteSource>?>(null) }
+    fun offerPaste(): Boolean {
+        val source = findPasteSource(context, clipEntries) ?: return false
+        pasteOffer = surface.lastLongPress.copyOf() to source
+        return true
+    }
+    fun doPaste(where: FloatArray, source: PasteSource) {
+        val docX = where[2]
+        val docY = where[3]
+        when (source) {
+            is PasteSource.Ink -> if (!InkClipboard.isEmpty()) withLasso { surface.pasteAt(docX, docY) } else source.entry?.let { pasteEntry(it, docX to docY) }
+            PasteSource.Picture -> scope.launch {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                val uri = runCatching { cm.primaryClip?.getItemAt(0)?.uri }.getOrNull()
+                val imported = uri?.let {
+                    withContext(DiskDispatcher) {
+                        runCatching { app.notebookStore.importImage(notebookId, ImageDecoder.createSource(context.contentResolver, it)) }.getOrNull()
+                    }
+                }
+                if (imported == null) { Toast.makeText(context, "Couldn't paste that picture", Toast.LENGTH_SHORT).show(); return@launch }
+                withLasso { surface.insertElement(pictureElement(imported), docX, docY) }
+            }
+            PasteSource.Text -> {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                val text = runCatching { cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()?.trim()
+                if (text.isNullOrEmpty()) { Toast.makeText(context, "Nothing to paste", Toast.LENGTH_SHORT).show(); return }
+                val w = TextMeasure.DEFAULT_WIDTH
+                withLasso { surface.insertTextBox(text, docX - w / 2, docY, w, DEFAULT_TEXT_SIZE.toFloat()) }
+            }
+        }
+    }
+    SideEffect {
+        offerPasteHook.set(::offerPaste)
+        surface.onLongPressObject = { key, e -> withLasso { surface.selectObject(key, e) } }
+        surface.onLongPressEmpty = { if (!offerPaste()) Toast.makeText(context, "Nothing to paste", Toast.LENGTH_SHORT).show() }
     }
 
     val toolbarState = ToolbarState(
@@ -731,6 +823,10 @@ fun EditorScreen(
         sticky = sticky,
         ruler = ruler, onRuler = { ruler = it }, rulerAngle = rulerAngle,
         rulerBar = rulerBar, onRulerBar = { rulerBar = it },
+        clipEntries = clipEntries, clipThumb = { app.clipboard.thumbFile(it.id) },
+        onClipPaste = { pasteEntry(it, null) },
+        onClipDelete = { e -> app.appScope.launch(DiskDispatcher) { app.clipboard.delete(e.id) } },
+        onClipClear = { app.appScope.launch(DiskDispatcher) { app.clipboard.clear() } },
         onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
@@ -967,6 +1063,11 @@ fun EditorScreen(
                 val visibleBottom = surface.height - imeBottom
                 if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
             }
+        }
+
+        pasteOffer?.let { (where, source) ->
+            val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
+            PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })
         }
 
         // The sticky note being typed in, the same way.

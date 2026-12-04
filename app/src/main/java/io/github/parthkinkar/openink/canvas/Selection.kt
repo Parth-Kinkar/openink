@@ -112,9 +112,14 @@ object InkClipboard {
     var height = 0f
         private set
 
+    /** When it was copied (System.currentTimeMillis), to tell whether Android's clipboard is newer. */
+    var copiedAt = 0L
+        private set
+
     fun isEmpty() = strokes.isEmpty() && elements.isEmpty()
 
-    internal fun set(strokes: List<Stroke>, elements: List<io.github.parthkinkar.openink.model.Element>, assetDir: java.io.File?, width: Float, height: Float) {
+    fun set(strokes: List<Stroke>, elements: List<io.github.parthkinkar.openink.model.Element>, assetDir: java.io.File?, width: Float, height: Float, copiedAt: Long = System.currentTimeMillis()) {
+        this.copiedAt = copiedAt
         this.strokes = strokes
         this.elements = elements
         this.assetDir = assetDir

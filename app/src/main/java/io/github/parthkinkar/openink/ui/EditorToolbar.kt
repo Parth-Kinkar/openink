@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ContentPaste
+import io.github.parthkinkar.openink.storage.ClipEntry
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.RulerKind
 import io.github.parthkinkar.openink.canvas.RulerState
@@ -93,7 +95,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
     ToolId.STICKY -> Tool.STICKY
-    ToolId.IMAGE, ToolId.RULER -> null
+    ToolId.IMAGE, ToolId.RULER, ToolId.CLIPBOARD -> null
 }
 
 /** A row (horizontal toolbar) or column (toolbar on the left/right edge). */
@@ -251,6 +253,10 @@ internal class ToolbarState(
     val ruler: RulerState, val onRuler: (RulerState) -> Unit,
     val rulerAngle: Float,
     val rulerBar: Boolean, val onRulerBar: (Boolean) -> Unit,
+    /** The clipboard panel: what was copied in Openink, newest first. */
+    val clipEntries: List<ClipEntry>,
+    val clipThumb: (ClipEntry) -> java.io.File,
+    val onClipPaste: (ClipEntry) -> Unit, val onClipDelete: (ClipEntry) -> Unit, val onClipClear: () -> Unit,
     val optionsOpen: Boolean, val onToggleOptions: () -> Unit,
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
@@ -280,6 +286,22 @@ internal fun Toolbar(
             // Tools in the user's order (Settings → Toolbar), hidden ones left out.
             for (id in tools) {
                 val mode = id.canvasTool()
+                if (id == ToolId.CLIPBOARD) {
+                    var open by remember { mutableStateOf(false) }
+                    Box {
+                        ToolButton(id.label, selected = open, onClick = { open = !open }) { outline -> ToolGlyph(id, outline) }
+                        if (open) {
+                            ToolSettingsPopup("Clipboard", vertical, onDismiss = { open = false }) {
+                                ClipboardPanelContent(
+                                    clipEntries, clipThumb,
+                                    onPaste = { open = false; onClipPaste(it) },
+                                    onDelete = onClipDelete, onClear = onClipClear,
+                                )
+                            }
+                        }
+                    }
+                    continue
+                }
                 if (id == ToolId.RULER) {
                     // An add-on, not a tool: it's shown or put away, whatever the tool.
                     ToolButton(id.label, selected = ruler.on, onClick = {
@@ -321,6 +343,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
         ToolId.STICKY -> StickyIcon(outline, Color(sticky.fillArgb))
         ToolId.RULER -> RulerKindIcon(ruler.kind, outline)
+        ToolId.CLIPBOARD -> Icon(Icons.Outlined.ContentPaste, null, tint = outline, modifier = Modifier.size(22.dp))
         ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
     }
 }

@@ -2075,8 +2075,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
         }
         InkClipboard.set(strokes, elements, assets?.dir, selectionBounds.width(), selectionBounds.height())
+        onCopied()
         onSelectionChanged()
     }
+
+    /** Something was copied (or cut) to [InkClipboard] (the editor adds it to the clipboard panel). */
+    var onCopied: () -> Unit = {}
 
     fun cutSelection() {
         copySelection()
@@ -2085,9 +2089,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Pastes the clipboard in the middle of the free screen area and selects it. One undo step. */
     fun paste() {
+        if (width == 0) return
+        pasteAt(toDocX((width + padLeft - padRight) / 2f), toDocY((height + padTop - padBottom) / 2f))
+    }
+
+    /** Pastes the clipboard centred on a document point and selects it. One undo step. */
+    fun pasteAt(cx: Float, cy: Float) {
         if (InkClipboard.isEmpty() || width == 0) return
-        val cx = toDocX((width + padLeft - padRight) / 2f)
-        val cy = toDocY((height + padTop - padBottom) / 2f)
         val place = Matrix().apply { setTranslate(cx - InkClipboard.width / 2, cy - InkClipboard.height / 2) }
         importClipboardAssets()
         val changes = ChangeSet()
@@ -2505,11 +2513,43 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var longPressMoved = false
     private var lastStylusTime = 0L
 
+    /** A finger was held on a picture or sticky note (not in view-only). */
+    var onLongPressObject: (regionKey: String, element: Element) -> Unit = { _, _ -> }
+    /** A finger was held off the page (no text possible there): offer to paste. */
+    var onLongPressEmpty: () -> Unit = {}
+    /** Where the last long press was: screen px and document points. */
+    val lastLongPress = FloatArray(4)
+
+    /** Selects one object (the tool must be the lasso). */
+    fun selectObject(regionKey: String, element: Element) {
+        val region = region(regionKey, create = false) ?: return
+        val e = region.elements.firstOrNull { it.id == element.id } ?: return
+        clearTextSelection()
+        setSelection(listOf(Selected(regionKey, element = e)))
+    }
+
     private val longPress = Runnable {
         if (mode != Mode.PAN) return@Runnable
         val x = toDocX(longPressX)
         val y = toDocY(longPressY)
-        val snapshot = textSnapshot(x, y) ?: return@Runnable
+        lastLongPress[0] = longPressX; lastLongPress[1] = longPressY; lastLongPress[2] = x; lastLongPress[3] = y
+        // A picture or sticky note under the finger is selected (easier than the lasso).
+        if (!viewOnly) {
+            val hit = elementAt<io.github.parthkinkar.openink.model.ImageElement>(x, y)
+                ?: elementAt<StickyElement>(x, y)
+            if (hit != null) {
+                endPull(release = false)
+                resetPointer()
+                clearTextSelection()
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onLongPressObject(hit.first, hit.second)
+                return@Runnable
+            }
+        }
+        val snapshot = textSnapshot(x, y) ?: run {
+            if (!viewOnly) { endPull(release = false); resetPointer(); onLongPressEmpty() }
+            return@Runnable
+        }
         val (ox, oy) = searchOrigin(snapshot.regionKey) ?: return@Runnable
         endPull(release = false)
         resetPointer() // the finger no longer scrolls

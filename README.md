@@ -45,6 +45,10 @@ is about 44 MB; AI models are separate, optional downloads.
   (60°/30°, 45°/45°, 30°/60°), in centimetres or inches at the page's real size. The pen and
   highlighter follow its edges and arcs for straight lines and circles, with a live length or angle
   readout. One finger moves it; two fingers turn it (clicking to 15° steps) and resize it
+- **Clipboard**: the last 20 things you copied with the lasso, in every notebook (also after a
+  restart); tap one to paste it. **Press and hold** empty paper with a finger to paste there,
+  whether it's ink or objects from Openink or a picture or text copied in another app; press and
+  hold a picture or sticky note to select it
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -94,7 +98,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- A clipboard panel, tables, opening links, and a graph view of your library
+- Tables, opening links, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

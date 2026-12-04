@@ -16,6 +16,10 @@ device. They leave it only in these cases:
 - **Android's own device backup is on.** Android may then include app data in the backup in your
   Google account. This is controlled in your device's settings.
 
+The clipboard panel keeps copies of the last 20 selections you copied in the app (with their
+pictures) in the same private storage, on this device only; they are never synced. Openink reads
+Android's clipboard only when you tap Paste after pressing and holding the page.
+
 ## Google Drive sync (optional, off by default)
 
 Nothing is sent to Google by Openink unless you connect Drive in Settings.
