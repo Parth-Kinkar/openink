@@ -138,6 +138,12 @@ data class TableCell(
     val bold: Boolean = false,
     /** LEFT, CENTER or RIGHT. */
     val align: String = "LEFT",
+    /** Own text size / font (a TextFont name); null = the table's. */
+    val fontSize: Float? = null,
+    val font: String? = null,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
 )
 
 /**
@@ -163,6 +169,8 @@ data class TableElement(
     val fillArgb: Int? = null,
     val fontSize: Float = 12f,
     val textArgb: Int = 0xFF1B1B1F.toInt(),
+    /** TextFont name of the table's text. */
+    val font: String = "SANS",
 ) : Element() {
     val rows get() = rowHeights.size
     val cols get() = colWidths.size
@@ -173,6 +181,7 @@ data class TableElement(
         return copy(
             cx = cx, cy = cy, width = width, height = height, rotation = rotation,
             fontSize = fontSize * s, borderWidth = borderWidth * s, outerBorderWidth = outerBorderWidth * s,
+            cells = if (s == 1f) cells else cells.map { c -> c.fontSize?.let { c.copy(fontSize = it * s) } ?: c },
         )
     }
 

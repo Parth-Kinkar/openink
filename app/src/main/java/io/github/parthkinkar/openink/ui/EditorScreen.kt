@@ -203,6 +203,9 @@ private object ToolMemory {
                 borderArgb = t.optInt("borderColor", d.borderArgb),
                 fillArgb = if (t.has("fill")) t.getInt("fill") else null,
                 textArgb = t.optInt("text", d.textArgb),
+                fontSize = t.optDouble("size", d.fontSize.toDouble()).toFloat().coerceIn(6f, 72f),
+                font = t.optString("font", d.font), bold = t.optBoolean("bold"), italic = t.optBoolean("italic"),
+                underline = t.optBoolean("underline"), strike = t.optBoolean("strike"), align = t.optString("align", d.align),
             )
         }
         o.optJSONObject("ruler")?.let { r ->
@@ -243,6 +246,8 @@ private object ToolMemory {
         .put("table", JSONObject()
             .put("rows", table.rows).put("cols", table.cols).put("headerRow", table.headerRow).put("headerColumn", table.headerColumn)
             .put("border", table.borderWidth.toDouble()).put("borderColor", table.borderArgb).put("text", table.textArgb)
+            .put("size", table.fontSize.toDouble()).put("font", table.font).put("bold", table.bold).put("italic", table.italic)
+            .put("underline", table.underline).put("strike", table.strike).put("align", table.align)
             .apply { table.fillArgb?.let { put("fill", it) } })
         .put("ruler", JSONObject()
             .put("on", ruler.on).put("kind", ruler.kind.name).put("imperial", ruler.imperial)

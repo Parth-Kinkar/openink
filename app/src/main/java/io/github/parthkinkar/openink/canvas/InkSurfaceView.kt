@@ -1182,6 +1182,53 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         tableAction = TableAction.CREATE
     }
 
+    /** A finger tap with the table tool: like the pen's tap, but fingers never draw a new table. */
+    private fun tableFingerTap(x: Float, y: Float) {
+        val sel = selectedTable()
+        if (sel != null) {
+            val (key, t) = sel
+            val p = screenToTable(x, y) ?: return
+            val u = density / scale
+            val off = TABLE_BUTTON_OFFSET_DP * u
+            if (hypot(p[0] - (t.width / 2 + off), p[1] - (t.height / 2 + off)) <= 22 * u) { onTablePlus(); return }
+            val cell = Tables.cellAt(t, p[0], p[1])
+            if (cell != null) {
+                tableCells = null
+                onTableSelectionChanged()
+                onTableCellTap(key, t, cell.first, cell.second)
+                redraw()
+                return
+            }
+        }
+        val hit = elementAt<TableElement>(toDocX(x), toDocY(y))
+        when {
+            hit != null && hit.second.id != tableId -> selectTable(hit.first, hit.second.id)
+            hit == null && sel != null -> clearTableSelection()
+        }
+    }
+
+    // Live changes from sliders (border width, text size): shown at once, one undo step at the end.
+    private var tablePreviewBase: TableElement? = null
+
+    /** Shows the selected table changed by [change] (applied to how it was when the slide began). */
+    fun previewSelectedTable(change: (TableElement) -> TableElement) {
+        val base = tablePreviewBase ?: selectedTable()?.second ?: return
+        tablePreviewBase = base
+        tablePreview = change(base)
+        redraw()
+        onTableSelectionChanged()
+    }
+
+    /** Ends a slide: keeps the change as one undo step ([commit]) or drops it. */
+    fun endTablePreview(commit: Boolean) {
+        val base = tablePreviewBase ?: return
+        val preview = tablePreview
+        tablePreviewBase = null
+        tablePreview = null
+        val key = tableKey
+        if (commit && preview != null && key != null && preview != base) updateTable(key, base.id) { preview } else redraw()
+    }
+
     private val tableLongPress = Runnable {
         if (mode != Mode.TABLE || tableAction != TableAction.TAP) return@Runnable
         val (r, c) = tableTapCell ?: return@Runnable
@@ -2197,20 +2244,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** The first selected picture (for the sliders' starting values). */
     fun selectedImage(): ImageElement? = selection.firstNotNullOfOrNull { it.element as? ImageElement }
 
-    /** Selected pictures before a slider started: element id → (region key, element). */
-    private var imagePreviewOriginals: Map<String, Pair<String, ImageElement>>? = null
+    /** Selected objects before a slider started: element id → (region key, element). */
+    private var imagePreviewOriginals: Map<String, Pair<String, Element>>? = null
 
-    /** Starts a live change of the selected pictures (corner radius, opacity sliders). */
+    /** Starts a live change of the selected objects (corner radius, opacity, outer border sliders). */
     fun beginImagePreview() {
         if (imagePreviewOriginals != null) return
-        imagePreviewOriginals = selection.mapNotNull { item -> (item.element as? ImageElement)?.let { it.id to (item.key to it) } }.toMap()
+        imagePreviewOriginals = selection.mapNotNull { item -> item.element?.let { it.id to (item.key to it) } }.toMap()
     }
 
     /** Shows every selected picture changed by [change] (applied to its look before the slider started). */
-    fun previewImages(change: (ImageElement) -> ImageElement) {
+    fun previewImages(change: (ImageElement) -> ImageElement) = previewElements { if (it is ImageElement) change(it) else it }
+
+    /** Shows every selected object changed by [change] (applied to how it was before the slider started). */
+    fun previewElements(change: (Element) -> Element) {
         val originals = imagePreviewOriginals ?: return
         selection = selection.map { item ->
-            val e = item.element as? ImageElement ?: return@map item
+            val e = item.element ?: return@map item
             val (_, original) = originals[e.id] ?: return@map item
             val region = region(item.key, create = false) ?: return@map item
             val updated = change(original).placed(e.cx, e.cy, e.width, e.height, e.rotation)
@@ -2227,7 +2277,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         imagePreviewOriginals = null
         val changes = ChangeSet()
         selection = selection.map { item ->
-            val e = item.element as? ImageElement ?: return@map item
+            val e = item.element ?: return@map item
             val (key, original) = originals[e.id] ?: return@map item
             if (e == original) return@map item
             val region = region(key, create = false) ?: return@map item
@@ -2897,6 +2947,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var longPressY = 0f
     private var longPressMoved = false
     private var lastStylusTime = 0L
+    private var fingerDownX = 0f
+    private var fingerDownY = 0f
 
     /** A finger was held on a picture or sticky note (not in view-only). */
     var onLongPressObject: (regionKey: String, element: Element) -> Unit = { _, _ -> }
@@ -2971,7 +3023,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun watchLongPress(event: MotionEvent) {
         if (isStylus(event.getToolType(event.actionIndex))) lastStylusTime = event.eventTime
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> removeCallbacks(longPress)
+            MotionEvent.ACTION_DOWN -> { removeCallbacks(longPress); fingerDownX = event.x; fingerDownY = event.y }
             MotionEvent.ACTION_MOVE -> if (!longPressMoved &&
                 hypot(event.x - longPressX, event.y - longPressY) > ViewConfiguration.get(context).scaledTouchSlop
             ) {
@@ -2983,6 +3035,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
                 if (mode == Mode.PAN && quick && !longPressMoved && hypot(event.x - longPressX, event.y - longPressY) <= ViewConfiguration.get(context).scaledTouchSlop) {
                     clearTextSelection()
+                }
+                // A finger tap with the table tool (fingers scroll): pick a table, or type in a cell of the picked one.
+                if (mode == Mode.PAN && quick && tool == Tool.TABLE && !viewOnly &&
+                    hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop
+                ) {
+                    tableFingerTap(event.x, event.y)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)

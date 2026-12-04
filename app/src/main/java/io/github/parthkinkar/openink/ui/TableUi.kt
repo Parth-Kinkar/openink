@@ -27,6 +27,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatStrikethrough
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatClear
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.FormatColorText
@@ -80,6 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.parthkinkar.openink.canvas.CellRange
+import io.github.parthkinkar.openink.canvas.CellLook
+import io.github.parthkinkar.openink.canvas.TableLooks
+import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.ElementPainter
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.Tables
@@ -96,13 +102,31 @@ data class TableStyle(
     val borderArgb: Int = 0xFF5C6370.toInt(),
     val fillArgb: Int? = null,
     val textArgb: Int = 0xFF1B1B1F.toInt(),
+    val fontSize: Float = 12f,
+    val font: String = "SANS",
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    val align: String = "LEFT",
 ) {
     /** A table with this look, [width] × [height] points. */
-    fun make(id: String, width: Float = cols * Tables.DEFAULT_COL_WIDTH, height: Float = rows * Tables.DEFAULT_ROW_HEIGHT) =
-        Tables.create(id, rows, cols, width, height).copy(
+    fun make(id: String, width: Float = cols * Tables.DEFAULT_COL_WIDTH, height: Float = rows * Tables.DEFAULT_ROW_HEIGHT): TableElement {
+        val t = Tables.create(id, rows, cols, width, height)
+        return t.copy(
             headerRow = headerRow, headerColumn = headerColumn, borderWidth = borderWidth, borderArgb = borderArgb,
-            outerBorderWidth = borderWidth * 1.5f, fillArgb = fillArgb, textArgb = textArgb,
+            outerBorderWidth = borderWidth * 1.5f, fillArgb = fillArgb, textArgb = textArgb, fontSize = fontSize, font = font,
+            cells = t.cells.map { it.copy(bold = bold, italic = italic, underline = underline, strike = strike, align = align) },
         )
+    }
+
+    /** The text look new tables get, for the text card. */
+    fun look() = CellLook(fontSize, font, bold, italic, underline, strike, align, textArgb, fillArgb)
+
+    fun withLook(l: CellLook) = copy(
+        fontSize = l.fontSize, font = l.font, bold = l.bold, italic = l.italic, underline = l.underline,
+        strike = l.strike, align = l.align, textArgb = l.colorArgb, fillArgb = l.fillArgb,
+    )
 
     companion object {
         const val MAX_COUNT = 20
@@ -116,20 +140,18 @@ private val TableFills = listOf(
     Color(0xFFE9ECEF), Color(0xFFFFE3E3), Color(0xFFFFF3BF), Color(0xFFD3F9D8), Color(0xFFD0EBFF), Color(0xFFE5DBFF), Color(0xFFFFFFFF),
 )
 private val TableTextColors = listOf(Color(0xFF1B1B1F), Color(0xFF3B5BDB), Color(0xFFE03131), Color(0xFF2F9E44), Color(0xFF9C36B5), Color(0xFFFFFFFF))
-private val BorderWidths = listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f, 4f)
 
 /** The table tool's bar: border width, colours, more (card), text colour, insert a table. */
 @Composable
 internal fun TableToolOptions(style: TableStyle, onStyle: (TableStyle) -> Unit, vertical: Boolean, onOpenCard: () -> Unit, onInsert: () -> Unit) {
-    MenuButton(icon = { Icon(Icons.Outlined.LineWeight, null) }, label = "Border width") { close ->
-        BorderWidths.forEach { w -> WidthItem(w, w == style.borderWidth) { onStyle(style.copy(borderWidth = w)); close() } }
-    }
+    SliderButton(
+        Icons.Outlined.LineWeight, "Border width", style.borderWidth, 0f..6f, steps = 11, format = ::points,
+        onSlide = { onStyle(style.copy(borderWidth = it)) }, onDone = {},
+    )
     BarDivider(vertical)
     TableBorderColors.take(3).forEach { c -> RingDot(c, selected = c.toArgb() == style.borderArgb) { onStyle(style.copy(borderArgb = c.toArgb())) } }
     BarButton(onClick = onOpenCard) { Icon(Icons.Outlined.AddCircleOutline, contentDescription = "More colours and settings") }
-    MenuButton(icon = { Icon(Icons.Outlined.FormatColorText, null) }, label = "Text colour") { close ->
-        ColorRow(TableTextColors, style.textArgb) { c -> if (c != null) onStyle(style.copy(textArgb = c)); close() }
-    }
+    TextCardButton(vertical, "Text of new tables", style.look(), fillLabel = "Table fill", onChange = { f, _ -> onStyle(style.withLook(f(style.look()))) }, onSlideDone = {})
     BarDivider(vertical)
     BarButton(onClick = onInsert) { Icon(Icons.Outlined.TableChart, contentDescription = "Insert a table") }
 }
@@ -144,23 +166,6 @@ private fun RingDot(color: Color, selected: Boolean, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(20.dp).border(4.dp, color, CircleShape).border(5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), CircleShape))
     }
-}
-
-@Composable
-private fun WidthItem(w: Float, selected: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val c = MaterialTheme.colorScheme.onSurface
-                Canvas(Modifier.size(width = 64.dp, height = 16.dp)) {
-                    if (w > 0f) drawLine(c, Offset(0f, center.y), Offset(size.width, center.y), strokeWidth = (w * 1.6f).dp.toPx())
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(if (w == 0f) "None" else "${w.toString().removeSuffix(".0")} pt", color = if (selected) MaterialTheme.colorScheme.primary else Color.Unspecified)
-            }
-        },
-        onClick = onClick,
-    )
 }
 
 /** A row of colour dots (+ the wheel) inside a menu. [none] adds a "no colour" choice. */
@@ -312,11 +317,12 @@ internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () 
             MenuButton(icon = { Icon(Icons.Outlined.FormatColorFill, null) }, label = "Fill colour") { close ->
                 ColorRow(TableFills, table.fillArgb, none = true) { c -> surface.updateSelectedTable { it.copy(fillArgb = c) }; close() }
             }
-            MenuButton(icon = { Icon(Icons.Outlined.LineWeight, null) }, label = "Border width") { close ->
-                BorderWidths.forEach { w ->
-                    WidthItem(w, w == table.borderWidth) { surface.updateSelectedTable { it.copy(borderWidth = w, outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) }; close() }
-                }
-            }
+            SliderButton(
+                Icons.Outlined.LineWeight, "Border width", table.borderWidth, 0f..6f, steps = 11, format = ::points,
+                onSlide = { w -> surface.previewSelectedTable { it.copy(borderWidth = w, outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) } },
+                onDone = { surface.endTablePreview(commit = true) },
+            )
+            TextCardButton(false, "Table text", TableLooks.of(table, null), fillLabel = "Table fill", onChange = { f, live -> changeText(surface, null, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) })
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
             Toggle("Header row", table.headerRow, { surface.updateSelectedTable { it.copy(headerRow = !it.headerRow) } }) { HeaderIcon(row = true, color = it) }
             Toggle("Header column", table.headerColumn, { surface.updateSelectedTable { it.copy(headerColumn = !it.headerColumn) } }) { HeaderIcon(row = false, color = it) }
@@ -342,9 +348,7 @@ internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRa
             MenuButton(icon = { Icon(Icons.Outlined.FormatColorFill, null) }, label = "Cell colour") { close ->
                 ColorRow(TableFills, first.fillArgb, none = true) { c -> cells { it.copy(fillArgb = c) }; close() }
             }
-            MenuButton(icon = { Icon(Icons.Outlined.FormatColorText, null) }, label = "Text colour") { close ->
-                ColorRow(TableTextColors, first.textArgb ?: table.textArgb) { c -> cells { it.copy(textArgb = c) }; close() }
-            }
+            TextCardButton(false, "Cell text", TableLooks.of(table, range), fillLabel = "Cell colour", onChange = { f, live -> changeText(surface, range, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) })
             Toggle("Bold", first.bold, { cells { c -> c.copy(bold = !first.bold) } }) { Icon(Icons.Outlined.FormatBold, "Bold", tint = it) }
             BarButton(onClick = {
                 val next = when (first.align) { "LEFT" -> "CENTER"; "CENTER" -> "RIGHT"; else -> "LEFT" }
@@ -432,4 +436,220 @@ internal fun TableCellEditOverlay(surface: InkSurfaceView, typing: TableTyping, 
             .padding(with(density) { (Tables.CELL_PAD * scale).toDp() })
             .focusRequester(focus),
     )
+}
+
+private fun points(v: Float) = if (v == 0f) "None" else "${(v * 10).roundToInt() / 10f} pt".replace(".0 pt", " pt")
+
+/** Changes the text of picked cells ([range]) or the whole table (null); a live change is previewed until the slide ends. */
+private fun changeText(surface: InkSurfaceView, range: CellRange?, f: (CellLook) -> CellLook, live: Boolean) {
+    if (live) surface.previewSelectedTable { TableLooks.apply(it, range, f) }
+    else surface.updateSelectedTable { TableLooks.apply(it, range, f) }
+}
+
+/** Places a popup above its anchor (the button), or below when there's no room above. */
+private object AboveOrBelow : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize,
+    ): IntOffset {
+        val gap = 12
+        val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(8, maxOf(8, windowSize.width - popupContentSize.width - 8))
+        val above = anchorBounds.top - gap - popupContentSize.height
+        val y = if (above >= 8) above else anchorBounds.bottom + gap
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * A bar button that opens a slider just above it; the value changes live while sliding ([onSlide])
+ * and [onDone] runs when the finger lifts or the slider closes (one undo step there).
+ */
+@Composable
+internal fun SliderButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: Float,
+    range: ClosedFloatingPointRange<Float>, steps: Int, format: (Float) -> String,
+    onSlide: (Float) -> Unit, onDone: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var v by remember(value, open) { mutableStateOf(value) }
+    Box {
+        BarButton(
+            onClick = { open = !open },
+            modifier = (if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier)
+                .semantics { contentDescription = label },
+        ) { Icon(icon, null, tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+        if (open) Popup(popupPositionProvider = AboveOrBelow, onDismissRequest = { open = false; onDone() }) {
+            Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$label  ${format(v)}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(150.dp))
+                    Slider(
+                        value = v, valueRange = range, steps = steps,
+                        onValueChange = { v = it; onSlide(it) },
+                        onValueChangeFinished = onDone,
+                        modifier = Modifier.width(260.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Opens the text card ([TableTextContent]) beside the button. */
+@Composable
+private fun TextCardButton(
+    vertical: Boolean, title: String, look: CellLook, fillLabel: String,
+    onChange: (f: (CellLook) -> CellLook, live: Boolean) -> Unit, onSlideDone: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        BarButton(
+            onClick = { open = !open },
+            modifier = (if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier)
+                .semantics { contentDescription = title },
+        ) { Icon(Icons.Outlined.FormatColorText, null, tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+        if (open) ToolSettingsPopup(title, vertical, onDismiss = { open = false; onSlideDone() }) {
+            TableTextContent(look, fillLabel, onChange, onSlideDone)
+        }
+    }
+}
+
+/**
+ * The text card (like the text box's): preview, font size (live slider), font, background, style,
+ * alignment, colour. Every change is a function of the current look, so cells that differ keep
+ * what isn't changed.
+ */
+@Composable
+internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (CellLook) -> CellLook, live: Boolean) -> Unit, onSlideDone: () -> Unit) {
+    var size by remember(look.fontSize) { mutableStateOf(look.fontSize) }
+    var fontMenu by remember { mutableStateOf(false) }
+    var fillMenu by remember { mutableStateOf(false) }
+    var wheel by remember { mutableStateOf(false) }
+    val font = TextFont.of(look.font)
+    // Preview
+    Box(
+        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Text",
+            style = TextStyle(
+                color = Color(look.colorArgb),
+                fontSize = with(LocalDensity.current) { (minOf(size, 40f) * 1.6f).dp.toSp() },
+                fontFamily = font.composeFamily(),
+                fontWeight = if (look.bold) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (look.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.combine(listOfNotNull(
+                    androidx.compose.ui.text.style.TextDecoration.Underline.takeIf { look.underline },
+                    androidx.compose.ui.text.style.TextDecoration.LineThrough.takeIf { look.strike },
+                )),
+            ),
+            modifier = Modifier.background(look.fillArgb?.let { Color(it) } ?: Color.Transparent).padding(horizontal = 10.dp, vertical = 2.dp),
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Font size", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        ValueChip("${size.roundToInt()}")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BarButton(onClick = { val s = (size.roundToInt() - 1).coerceAtLeast(6).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }) { Icon(Icons.Outlined.Remove, "Smaller text") }
+        Slider(
+            value = size, valueRange = 6f..72f,
+            onValueChange = { s -> size = s.roundToInt().toFloat(); onChange({ it.copy(fontSize = size) }, true) },
+            onValueChangeFinished = onSlideDone,
+            modifier = Modifier.weight(1f),
+        )
+        BarButton(onClick = { val s = (size.roundToInt() + 1).coerceAtMost(72).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }) { Icon(Icons.Outlined.Add, "Larger text") }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    CardRow("Font") {
+        Box {
+            Box(
+                Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .clickable { fontMenu = true }.padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text(font.label, fontFamily = font.composeFamily(), style = MaterialTheme.typography.labelLarge) }
+            androidx.compose.material3.DropdownMenu(expanded = fontMenu, onDismissRequest = { fontMenu = false }) {
+                TextFont.entries.forEach { f ->
+                    DropdownMenuItem(
+                        text = { Text(f.label, fontFamily = f.composeFamily(), color = if (f == font) MaterialTheme.colorScheme.primary else Color.Unspecified) },
+                        onClick = { onChange({ it.copy(font = f.name) }, false); fontMenu = false },
+                    )
+                }
+            }
+        }
+    }
+    CardRow(fillLabel) {
+        Box {
+            val fill = look.fillArgb
+            if (fill == null) NoneDot(false) { fillMenu = true } else ColorDot(Color(fill), selected = false, size = 32.dp) { fillMenu = true }
+            androidx.compose.material3.DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
+                ColorRow(TableFills, fill, none = true) { c -> onChange({ it.copy(fillArgb = c) }, false); fillMenu = false }
+            }
+        }
+    }
+    CardRow("Style") {
+        IconSegmented(
+            listOf(
+                Triple(Icons.Outlined.FormatBold, "Bold", look.bold),
+                Triple(Icons.Outlined.FormatItalic, "Italic", look.italic),
+                Triple(Icons.Outlined.FormatUnderlined, "Underline", look.underline),
+                Triple(Icons.Outlined.FormatStrikethrough, "Strikethrough", look.strike),
+            ),
+        ) { i ->
+            onChange({
+                when (i) {
+                    0 -> it.copy(bold = !look.bold)
+                    1 -> it.copy(italic = !look.italic)
+                    2 -> it.copy(underline = !look.underline)
+                    else -> it.copy(strike = !look.strike)
+                }
+            }, false)
+        }
+    }
+    CardRow("Horizontal alignment") {
+        val aligns = listOf("LEFT", "CENTER", "RIGHT")
+        IconSegmented(
+            listOf(
+                Triple(Icons.AutoMirrored.Outlined.FormatAlignLeft, "Left", look.align == "LEFT"),
+                Triple(Icons.Outlined.FormatAlignCenter, "Centre", look.align == "CENTER"),
+                Triple(Icons.AutoMirrored.Outlined.FormatAlignRight, "Right", look.align == "RIGHT"),
+            ),
+        ) { i -> onChange({ it.copy(align = aligns[i]) }, false) }
+    }
+    Spacer(Modifier.height(6.dp))
+    Text("Colour", style = MaterialTheme.typography.titleSmall)
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TableTextColors.forEach { c -> ColorDot(c, selected = c.toArgb() == look.colorArgb, size = 30.dp) { onChange({ it.copy(colorArgb = c.toArgb()) }, false) } }
+        ColorWheelButton(Color(look.colorArgb), custom = TableTextColors.none { it.toArgb() == look.colorArgb }, size = 30.dp) { wheel = true }
+    }
+    Spacer(Modifier.height(6.dp))
+    if (wheel) ColorPickerDialog(Color(look.colorArgb), onPick = { c -> onChange({ it.copy(colorArgb = c.toArgb()) }, false) }, onDismiss = { wheel = false }, title = "Text colour")
+}
+
+@Composable
+private fun CardRow(label: String, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        content()
+    }
+}
+
+/** Joined icon buttons (selected ones filled). */
+@Composable
+private fun IconSegmented(items: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, Boolean>>, onClick: (Int) -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    val outline = MaterialTheme.colorScheme.outline
+    Row(Modifier.height(44.dp).clip(shape).border(1.dp, outline, shape)) {
+        items.forEachIndexed { i, (icon, label, on) ->
+            if (i > 0) VerticalDivider(color = outline)
+            Box(
+                Modifier.width(46.dp).height(44.dp)
+                    .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .clickable { onClick(i) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, contentDescription = label, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) }
+        }
+    }
 }

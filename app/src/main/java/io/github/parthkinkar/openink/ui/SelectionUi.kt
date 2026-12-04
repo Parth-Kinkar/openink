@@ -168,7 +168,7 @@ fun SelectionActionBar(
     fun closeSlider() {
         when (slider ?: return) {
             BarSlider.ROTATE -> surface.endRotatePreview(commit = true)
-            BarSlider.CORNERS, BarSlider.OPACITY -> surface.endImagePreview(commit = true)
+            BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER -> surface.endImagePreview(commit = true)
         }
         slider = null
     }
@@ -176,6 +176,7 @@ fun SelectionActionBar(
         BarSlider.ROTATE -> surface.setRotatePreview(v)
         BarSlider.CORNERS -> surface.previewImages { it.copy(cornerRadius = v / 100f) }
         BarSlider.OPACITY -> surface.previewImages { it.copy(opacity = v / 100f) }
+        BarSlider.OUTER -> surface.previewElements { if (it is io.github.parthkinkar.openink.model.TableElement) it.copy(outerBorderWidth = v / 10f) else it }
     }
     fun toggleSlider(kind: BarSlider) {
         val wasOpen = slider == kind
@@ -186,6 +187,7 @@ fun SelectionActionBar(
             BarSlider.ROTATE -> 0f.also { surface.beginRotatePreview() }
             BarSlider.CORNERS -> ((image?.cornerRadius ?: 0f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OPACITY -> ((image?.opacity ?: 1f) * 100f).also { surface.beginImagePreview() }
+            BarSlider.OUTER -> ((surface.selectionTable()?.second?.outerBorderWidth ?: 1.5f) * 10f).also { surface.beginImagePreview() }
         }
         slider = kind
     }
@@ -199,9 +201,10 @@ fun SelectionActionBar(
                             BarSlider.ROTATE -> "${value.roundToInt()}°"
                             BarSlider.CORNERS -> "Corners ${value.roundToInt()}%"
                             BarSlider.OPACITY -> "Opacity ${value.roundToInt()}%"
+                            BarSlider.OUTER -> "Border ${value.roundToInt() / 10f} pt"
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.width(if (kind == BarSlider.ROTATE) 44.dp else 118.dp),
+                        modifier = Modifier.width(if (kind == BarSlider.ROTATE) 44.dp else 124.dp),
                     )
                     Slider(
                         value = value,
@@ -309,14 +312,7 @@ fun SelectionActionBar(
             }
             // One table: its outer border, and its own selection (rows, columns, cells).
             if (onTable != null) {
-                MenuButton(icon = { Icon(Icons.Outlined.BorderOuter, null) }, label = "Outer border") { close ->
-                    listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f, 4f, 6f).forEach { w ->
-                        DropdownMenuItem(
-                            text = { Text(if (w == 0f) "None" else "${w.toString().removeSuffix(".0")} pt") },
-                            onClick = { surface.setSelectionOuterBorder(w); close() },
-                        )
-                    }
-                }
+                SliderButton(Icons.Outlined.BorderOuter, "Outer border", slider == BarSlider.OUTER) { toggleSlider(BarSlider.OUTER) }
                 BarButton(onClick = { closeSlider(); onTable() }) { Icon(Icons.Outlined.TableChart, contentDescription = "Select rows, columns and cells") }
             }
             SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
@@ -556,6 +552,8 @@ private enum class BarSlider(val range: ClosedFloatingPointRange<Float>, val res
     ROTATE(0f..360f, 0f),
     CORNERS(0f..100f, 0f),
     OPACITY(10f..100f, 100f),
+    /** A table's outer border, in tenths of a point (0–6 pt). */
+    OUTER(0f..60f, 15f),
 }
 
 @Composable

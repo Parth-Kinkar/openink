@@ -81,8 +81,9 @@ object Tables {
     fun layout(t: TableElement, r: Int, c: Int, colWidth: Float = t.colWidths[c] * t.width): StaticLayout {
         val cell = t.cell(r, c)
         val box = TextElement(
-            "", 0f, 0f, colWidth, 0f, 0f, cell.text, t.fontSize, cell.textArgb ?: t.textArgb,
-            bold = cell.bold || isHeader(t, r, c), align = cell.align,
+            "", 0f, 0f, colWidth, 0f, 0f, cell.text, cell.fontSize ?: t.fontSize, cell.textArgb ?: t.textArgb,
+            font = cell.font ?: t.font, bold = cell.bold || isHeader(t, r, c), italic = cell.italic,
+            underline = cell.underline, strike = cell.strike, align = cell.align,
         )
         return TextMeasure.layout(box, colWidth - 2 * CELL_PAD + 2 * TextMeasure.PAD)
     }
@@ -225,3 +226,55 @@ object Tables {
 fun tableText(t: TableElement): String = (0 until t.rows).joinToString("\n") { r ->
     (0 until t.cols).joinToString(" | ") { c -> t.cell(r, c).text.replace('\n', ' ') }
 }.trim()
+
+/** How a cell's text looks (its own values or the table's), for the text card. [fillArgb] = the cell's (or table's) background. */
+data class CellLook(
+    val fontSize: Float,
+    val font: String,
+    val bold: Boolean,
+    val italic: Boolean,
+    val underline: Boolean,
+    val strike: Boolean,
+    val align: String,
+    val colorArgb: Int,
+    val fillArgb: Int?,
+)
+
+object TableLooks {
+    fun of(t: TableElement, r: Int, c: Int): CellLook {
+        val cell = t.cell(r, c)
+        return CellLook(
+            cell.fontSize ?: t.fontSize, cell.font ?: t.font, cell.bold, cell.italic, cell.underline, cell.strike,
+            cell.align, cell.textArgb ?: t.textArgb, cell.fillArgb,
+        )
+    }
+
+    /** The look of a range's first cell, or of the whole table ([range] null: the table's fill). */
+    fun of(t: TableElement, range: CellRange?): CellLook =
+        if (range != null) of(t, range.top, range.left) else of(t, 0, 0).copy(fillArgb = t.fillArgb)
+
+    /**
+     * Applies [change] to every cell of [range] (null = the whole table: its own defaults and fill
+     * too), then makes rows tall enough for the text.
+     */
+    fun apply(t: TableElement, range: CellRange?, change: (CellLook) -> CellLook): TableElement {
+        val all = range ?: CellRange(0, 0, t.rows - 1, t.cols - 1)
+        val cells = t.cells.toMutableList()
+        for (r in all.top..all.bottom) for (c in all.left..all.right) {
+            val i = r * t.cols + c
+            if (i !in cells.indices) continue
+            val look = change(of(t, r, c))
+            cells[i] = cells[i].copy(
+                fontSize = look.fontSize, font = look.font, bold = look.bold, italic = look.italic, underline = look.underline,
+                strike = look.strike, align = look.align, textArgb = look.colorArgb,
+                fillArgb = if (range == null) cells[i].fillArgb else look.fillArgb,
+            )
+        }
+        var next = t.copy(cells = cells)
+        if (range == null) {
+            val base = change(of(t, null))
+            next = next.copy(fontSize = base.fontSize, font = base.font, textArgb = base.colorArgb, fillArgb = base.fillArgb)
+        }
+        return Tables.fitRows(next)
+    }
+}

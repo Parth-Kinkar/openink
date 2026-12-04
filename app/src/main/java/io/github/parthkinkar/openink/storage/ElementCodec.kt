@@ -56,10 +56,13 @@ object ElementCodec {
                 .put("cells", JSONArray(e.cells.map { c ->
                     JSONObject().put("t", c.text).put("fill", c.fillArgb ?: JSONObject.NULL).put("color", c.textArgb ?: JSONObject.NULL)
                         .put("bold", c.bold).put("align", c.align)
+                        .put("size", c.fontSize?.toDouble() ?: JSONObject.NULL).put("font", c.font ?: JSONObject.NULL)
+                        .put("italic", c.italic).put("underline", c.underline).put("strike", c.strike)
                 }))
                 .put("headerRow", e.headerRow).put("headerColumn", e.headerColumn)
                 .put("border", e.borderWidth.toDouble()).put("borderColor", e.borderArgb).put("outer", e.outerBorderWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb)
+                .put("font", e.font)
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
         }
         return o
@@ -115,6 +118,9 @@ object ElementCodec {
                     TableCell(
                         c.optString("t"), if (c.isNull("fill")) null else c.optInt("fill"), if (c.isNull("color")) null else c.optInt("color"),
                         c.optBoolean("bold"), c.optString("align", "LEFT"),
+                        fontSize = if (c.isNull("size") || !c.has("size")) null else c.optDouble("size").toFloat(),
+                        font = if (c.isNull("font") || !c.has("font")) null else c.optString("font"),
+                        italic = c.optBoolean("italic"), underline = c.optBoolean("underline"), strike = c.optBoolean("strike"),
                     )
                 }
                 TableElement(
@@ -125,6 +131,7 @@ object ElementCodec {
                     outerBorderWidth = o.optDouble("outer", 1.5).toFloat(),
                     fillArgb = if (o.isNull("fill")) null else o.optInt("fill"),
                     fontSize = o.optDouble("fontSize", 12.0).toFloat(), textArgb = o.optInt("color", 0xFF1B1B1F.toInt()),
+                    font = o.optString("font", "SANS"),
                 )
             }
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))
