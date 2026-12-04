@@ -139,6 +139,26 @@ fun EraserSizeIcon(diameterFraction: Float, color: Color, modifier: Modifier = M
     }
 }
 
+/** Laser pointer: a slim pointer pen and the glowing dot it casts, in the laser colour. */
+@Composable
+fun LaserIcon(outline: Color, beam: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        onGrid {
+            // The dot, with a soft halo, at the bottom-left.
+            drawCircle(beam.copy(alpha = 0.3f), radius = 3.6f, center = Offset(4.5f, 19.5f))
+            drawCircle(beam, radius = 2f, center = Offset(4.5f, 19.5f))
+            rotate(-45f, pivot = Offset(12f, 12f)) {
+                val line = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                // Pointer body and its button.
+                drawRoundRect(outline, Offset(9.5f, 10.2f), Size(12f, 3.6f), CornerRadius(1.8f), style = line)
+                drawLine(outline, Offset(14.5f, 10.2f), Offset(16.5f, 10.2f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                // Short beam from the tip towards the dot.
+                drawLine(beam.copy(alpha = 0.7f), Offset(5f, 12f), Offset(8f, 12f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
 /** Lets icon code use a 24×24 coordinate grid at any icon size. */
 private inline fun DrawScope.onGrid(block: DrawScope.() -> Unit) {
     val s = size.minDimension / GRID

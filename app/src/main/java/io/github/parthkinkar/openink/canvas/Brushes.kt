@@ -12,7 +12,7 @@ import androidx.ink.brush.StockBrushes
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 
 /** The tools in the toolbar. */
-enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT }
+enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SHAPE, TEXT, LASER }
 
 /** How the lasso tool picks ink: a freehand loop, or a rectangle. */
 enum class SelectMode { FREEHAND, RECTANGLE }

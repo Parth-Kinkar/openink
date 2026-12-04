@@ -24,6 +24,9 @@ import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
+import io.github.parthkinkar.openink.canvas.LaserMode
+import io.github.parthkinkar.openink.canvas.LaserSettings
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.parthkinkar.openink.model.ShapeKind
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
@@ -85,6 +88,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.LASSO -> Tool.LASSO
     ToolId.SHAPE -> Tool.SHAPE
     ToolId.TEXT -> Tool.TEXT
+    ToolId.LASER -> Tool.LASER
     ToolId.IMAGE -> null
 }
 
@@ -235,6 +239,8 @@ internal class ToolbarState(
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
     /** Text has its own colour, so typing in red doesn't turn the pen red. */
     val textColor: Color, val onTextColor: (Color) -> Unit,
+    /** The laser pointer's mode, size and colour (its own colour, not the pen's). */
+    val laser: LaserSettings, val onLaser: (LaserSettings) -> Unit,
     val optionsOpen: Boolean, val onToggleOptions: () -> Unit,
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
@@ -272,6 +278,7 @@ internal fun Toolbar(
                         ToolId.LASSO -> LassoIcon(outline)
                         ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
                         ToolId.TEXT -> Icon(Icons.Outlined.TextFields, null, tint = outline, modifier = Modifier.size(22.dp))
+                        ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
                         ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -297,6 +304,8 @@ internal fun Toolbar(
 internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state) {
     // The colour wheel edits the pen colour, or the text colour for the text tool.
     var pickingColor by remember { mutableStateOf(false) }
+    // The tool's settings card (⚙ at the end of the bar).
+    var laserCard by remember { mutableStateOf(false) }
     val current = if (tool == Tool.TEXT) textColor else color
     val pick = if (tool == Tool.TEXT) onTextColor else onColor
 
@@ -330,6 +339,25 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
                     WidthDots(WidthKind.SHAPE, widths.getValue(WidthKind.SHAPE), vertical) { onWidths(WidthKind.SHAPE, it) }
                 }
                 Tool.TEXT -> TextOptions(textStyle, onTextStyle, colours = { colours() }, vertical = vertical)
+                Tool.LASER -> {
+                    // Laser colours are bright and never follow night mode: it's light, not ink.
+                    ColorDot(Color(laser.colorArgb), selected = false) { laserCard = true }
+                    BarDivider(vertical)
+                    LaserMode.entries.forEach { m ->
+                        ToolButton("Laser: ${m.label}", selected = laser.mode == m, onClick = { onLaser(laser.copy(mode = m)) }) { outline ->
+                            LaserModeIcon(m, outline)
+                        }
+                    }
+                    BarDivider(vertical)
+                    Box {
+                        ToolSettingsButton(open = laserCard) { laserCard = !laserCard }
+                        if (laserCard) {
+                            ToolSettingsPopup("Laser pointer", vertical, onDismiss = { laserCard = false }) {
+                                LaserSettingsContent(laser, onLaser)
+                            }
+                        }
+                    }
+                }
                 Tool.PEN, Tool.HIGHLIGHTER -> {
                     colours()
                     BarDivider(vertical)
@@ -521,11 +549,26 @@ private fun TextChip(label: String, selected: Boolean, enabled: Boolean = true, 
     }
 }
 
+/** Opens the current tool's settings card; highlighted while it's open. */
 @Composable
-private fun ColorDot(color: Color, selected: Boolean, onClick: () -> Unit) {
+private fun ToolSettingsButton(open: Boolean, onClick: () -> Unit) {
+    BarButton(
+        onClick = onClick,
+        modifier = if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape) else Modifier,
+    ) {
+        Icon(
+            Icons.Outlined.Tune,
+            contentDescription = "Tool settings",
+            tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+internal fun ColorDot(color: Color, selected: Boolean, size: androidx.compose.ui.unit.Dp = 26.dp, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(26.dp)
+            .size(size)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)

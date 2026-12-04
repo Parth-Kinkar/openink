@@ -35,6 +35,9 @@ is about 44 MB; AI models are separate, optional downloads.
   background
 - **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), duplicate,
   recolour, change thickness or line style (dashed, dotted), copy, cut, paste, delete, screenshot
+- **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
+  lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
+  saved. Pick colour, size, trail length and fade-out delay from its settings card
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -84,7 +87,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Laser pointer, sticky notes, ruler, a clipboard panel, tables, and a graph view of your library
+- Sticky notes, ruler, a clipboard panel, tables, opening links, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

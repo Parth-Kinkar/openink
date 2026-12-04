@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import io.github.parthkinkar.openink.canvas.TextFont
+import io.github.parthkinkar.openink.canvas.LaserMode
+import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
@@ -121,6 +123,7 @@ private object ToolMemory {
     var shapeKind = ShapeKind.LINE
     var textStyle = TextStyleChoice()
     var textColor: Color? = null
+    var laser = LaserSettings()
     /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
     var optionsOpen = true
     private var loaded = false
@@ -156,6 +159,16 @@ private object ToolMemory {
             )
             if (t.has("color")) textColor = Color(t.getInt("color"))
         }
+        o.optJSONObject("laser")?.let { l ->
+            val d = LaserSettings()
+            laser = LaserSettings(
+                mode = LaserMode.entries.firstOrNull { it.name == l.optString("mode") } ?: d.mode,
+                size = l.optInt("size", d.size).coerceIn(1, 5),
+                colorArgb = l.optInt("color", d.colorArgb),
+                trailSeconds = l.optDouble("trail", d.trailSeconds.toDouble()).toFloat().coerceIn(LaserSettings.TRAIL_MIN, LaserSettings.TRAIL_MAX),
+                fadeDelaySeconds = l.optDouble("delay", d.fadeDelaySeconds.toDouble()).toFloat().coerceIn(LaserSettings.DELAY_MIN, LaserSettings.DELAY_MAX),
+            )
+        }
         optionsOpen = o.optBoolean("optionsOpen", optionsOpen)
     }
 
@@ -169,6 +182,9 @@ private object ToolMemory {
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
         .put("shapeKind", shapeKind.name).put("optionsOpen", optionsOpen)
+        .put("laser", JSONObject()
+            .put("mode", laser.mode.name).put("size", laser.size).put("color", laser.colorArgb)
+            .put("trail", laser.trailSeconds.toDouble()).put("delay", laser.fadeDelaySeconds.toDouble()))
         .put("text", JSONObject()
             .put("font", textStyle.font.name).put("size", textStyle.size)
             .put("bold", textStyle.bold).put("italic", textStyle.italic)
@@ -186,6 +202,7 @@ private fun Tool.toolId() = when (this) {
     Tool.LASSO -> ToolId.LASSO
     Tool.SHAPE -> ToolId.SHAPE
     Tool.TEXT -> ToolId.TEXT
+    Tool.LASER -> ToolId.LASER
 }
 
 @Composable
@@ -225,6 +242,7 @@ fun EditorScreen(
     var shapeKind by remember { mutableStateOf(ToolMemory.shapeKind) }
     var textStyle by remember { mutableStateOf(ToolMemory.textStyle) }
     var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
+    var laser by remember { mutableStateOf(ToolMemory.laser) }
     var optionsOpen by remember { mutableStateOf(ToolMemory.optionsOpen) }
     // The text box being typed into on the page (null = none), and its text.
     var textEditing by remember { mutableStateOf<TextEditing?>(null) }
@@ -472,7 +490,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser) {
         ToolMemory.color = color
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
@@ -483,6 +501,7 @@ fun EditorScreen(
         ToolMemory.textStyle = textStyle
         ToolMemory.textColor = textColor
         ToolMemory.optionsOpen = optionsOpen
+        ToolMemory.laser = laser
         app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
@@ -491,6 +510,7 @@ fun EditorScreen(
         surface.selectMode = selectMode
         surface.viewOnly = viewOnly
         surface.shapeKind = shapeKind
+        surface.laser = laser
         surface.shapeColorArgb = color.toArgb()
         surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
@@ -578,6 +598,7 @@ fun EditorScreen(
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         textColor = textColor,
+        laser = laser, onLaser = { laser = it },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
         canPaste = selectionTick.let { !InkClipboard.isEmpty() },

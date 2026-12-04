@@ -132,6 +132,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // ---- Settings from the toolbar -----------------------------------------------------------
 
     var tool: Tool = Tool.PEN
+        set(value) {
+            field = value
+            if (value != Tool.LASER) laserLayer.clear()
+        }
+    /** Look and mode of the laser pointer. */
+    var laser: LaserSettings
+        get() = laserLayer.settings
+        set(value) { laserLayer.settings = value }
     var eraserMode: EraserMode = EraserMode.PARTIAL
     var eraserSize: EraserSize = EraserSize.MEDIUM
     lateinit var brush: Brush
@@ -141,7 +149,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var viewOnly: Boolean = false
         set(value) {
             field = value
-            if (value) clearSelection()
+            if (value) { clearSelection(); laserLayer.clear() }
         }
 
     // ---- Callbacks to the screen -------------------------------------------------------------
@@ -329,6 +337,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Default zoom: an A4 page width fills the free width. Same for both layouts, so ink sizes match. */
     protected var fitScale = 1f
     protected val docToScreen = Matrix()
+
+    /** The laser pointer's marks, above everything (never saved). Declared after [docToScreen], which it reads. */
+    private val laserLayer = LaserLayer(context, docToScreen).also {
+        addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
     private val bounds = RectF()
 
     /** Zoom relative to the default, in percent. */
@@ -426,6 +439,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         docToScreen.setScale(scale, scale)
         docToScreen.postTranslate(offsetX, offsetY)
         contentLayer.invalidate()
+        if (laserLayer.hasContent) laserLayer.invalidate()
         onViewportClamped()
         onViewportChanged()
     }
@@ -521,6 +535,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         addView(contentLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(inProgressLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         inProgressLayer.addFinishedStrokesListener(this)
+        laserLayer.bringToFront() // added earlier (see its declaration); it must draw on top
         inProgressLayer.eagerInit()
     }
 
@@ -626,9 +641,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
+
+    /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -656,12 +674,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val newIsStylus = isStylus(event.getToolType(event.actionIndex))
                 when {
                     // Pen touches down while a finger (likely a palm) is working: drop the finger's action.
-                    newIsStylus && !activeIsStylus && (mode == Mode.DRAW || mode == Mode.ERASE || mode.isSelecting) -> {
+                    newIsStylus && !activeIsStylus && mode.isWorking -> {
                         abortCurrent(event)
                         beginSinglePointer(event, event.actionIndex)
                     }
                     // While the pen is down, ignore extra fingers (palm).
-                    activeIsStylus && (mode == Mode.DRAW || mode == Mode.ERASE || mode.isSelecting) -> Unit
+                    activeIsStylus && mode.isWorking -> Unit
                     else -> {
                         abortCurrent(event)
                         beginZoom(event)
@@ -679,6 +697,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.SHAPE -> moveShape(event)
                 Mode.TEXT_TAP, Mode.TEXT_DRAG -> moveTextTap(event)
                 Mode.TEXT_HANDLE -> moveTextHandle(event)
+                Mode.LASER -> moveLaser(event)
                 Mode.IDLE -> Unit
             }
 
@@ -721,8 +740,28 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
             tool == Tool.SHAPE -> startShape(event, index, stylus)
             tool == Tool.TEXT -> startTextTap(event, index, stylus)
+            tool == Tool.LASER -> startLaser(event, index, stylus)
             else -> startDraw(event, index, stylus)
         }
+    }
+
+    // Laser pointer: shown on its own layer, nothing is saved or undone.
+
+    private fun startLaser(event: MotionEvent, index: Int, stylus: Boolean) {
+        requestUnbufferedDispatch(event)
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        mode = Mode.LASER
+        laserLayer.down(toDocX(event.getX(index)), toDocY(event.getY(index)), event.eventTime)
+    }
+
+    private fun moveLaser(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        for (h in 0 until event.historySize) {
+            laserLayer.move(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)), event.getHistoricalEventTime(h))
+        }
+        laserLayer.move(toDocX(event.getX(index)), toDocY(event.getY(index)), event.eventTime)
     }
 
     private fun isStylus(toolType: Int) =
@@ -1070,6 +1109,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.SHAPE -> endShape(commit = true)
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
+            Mode.LASER -> laserLayer.up(event.eventTime)
             Mode.IDLE -> Unit
         }
         resetPointer()
@@ -1087,6 +1127,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
             Mode.SHAPE -> endShape(commit = false)
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged() }
+            Mode.LASER -> laserLayer.up(event.eventTime)
             else -> Unit
         }
         resetPointer()
@@ -2242,6 +2283,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (isStylus(event.getToolType(0))) {
             lastStylusTime = event.eventTime
             removeCallbacks(longPress)
+            // The laser's dot follows a hovering pen too, so it can point without touching.
+            if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(event.x), toDocY(event.y))
+                MotionEvent.ACTION_HOVER_EXIT -> laserLayer.hoverEnd()
+            }
         }
         return super.dispatchHoverEvent(event)
     }
