@@ -53,7 +53,11 @@ is about 44 MB; AI models are separate, optional downloads.
   Tap a cell to type in it (rows grow with the text); press and hold, then drag, to pick cells and
   colour them, make them bold, align them, insert or delete rows and columns. Add rows and columns
   with the + at the corner, give every row or column the same size, resize from the corners, or
-  select the table with the lasso to turn it, duplicate it or change its outer border
+  select the table with the lasso to turn it, duplicate it or change its outer border; a text card
+  sets size, font, style, alignment and colour for the table or picked cells
+- **Open links**: press and hold a web or email address in your notes (typed, handwritten or PDF
+  text) and tap the link button; the address is shown before your browser or mail app opens it.
+  A finger tap opens an imported PDF's own links (Android 15+)
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -103,7 +107,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Opening links, and a graph view of your library
+- A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

@@ -13,6 +13,7 @@ device. They leave it only in these cases:
 - **You export, share or copy something.** It goes where you send it.
 - **You switch on Google Drive sync** (see below).
 - **You use cloud AI with your own key** (see below): only what you summarise or explain.
+- **You open a link** from your notes: the address goes to the browser or mail app that opens it.
 - **Android's own device backup is on.** Android may then include app data in the backup in your
   Google account. This is controlled in your device's settings.
 
