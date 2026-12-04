@@ -139,6 +139,7 @@ class ClipboardHistory(private val root: File) {
             return when (elements.single()) {
                 is ImageElement -> "Picture"
                 is StickyElement -> "Sticky note"
+                is io.github.parthkinkar.openink.model.TableElement -> "Table"
                 is TextElement -> "Text box"
                 is ShapeElement -> "Shape"
                 else -> "PDF page"

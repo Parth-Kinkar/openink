@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.BorderOuter
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.LineWeight
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RotateRight
@@ -149,6 +151,8 @@ fun SelectionActionBar(
     onScreenshot: () -> Unit,
     onConvert: () -> Unit,
     onSummarize: () -> Unit,
+    /** Set when the selection is one table: switch to the table's own selection. */
+    onTable: (() -> Unit)? = null,
 ) {
     var pickingColor by remember { mutableStateOf(false) }
     // One slider at a time, just above the bar; the selection changes live while sliding and
@@ -303,6 +307,18 @@ fun SelectionActionBar(
             if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
                 BarButton(onClick = { closeSlider(); onSummarize() }) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize or explain selection") }
             }
+            // One table: its outer border, and its own selection (rows, columns, cells).
+            if (onTable != null) {
+                MenuButton(icon = { Icon(Icons.Outlined.BorderOuter, null) }, label = "Outer border") { close ->
+                    listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f, 4f, 6f).forEach { w ->
+                        DropdownMenuItem(
+                            text = { Text(if (w == 0f) "None" else "${w.toString().removeSuffix(".0")} pt") },
+                            onClick = { surface.setSelectionOuterBorder(w); close() },
+                        )
+                    }
+                }
+                BarButton(onClick = { closeSlider(); onTable() }) { Icon(Icons.Outlined.TableChart, contentDescription = "Select rows, columns and cells") }
+            }
             SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
             BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {
                 Icon(Icons.Outlined.ControlPointDuplicate, contentDescription = "Duplicate")
@@ -334,7 +350,7 @@ fun SelectionActionBar(
 }
 
 @Composable
-private fun MenuButton(
+internal fun MenuButton(
     icon: @Composable () -> Unit,
     label: String,
     enabled: Boolean = true,

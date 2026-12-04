@@ -35,6 +35,8 @@ import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.canvas.RulerKind
+import io.github.parthkinkar.openink.canvas.Tables
+import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.TriangleAngles
 import io.github.parthkinkar.openink.model.StickyElement
@@ -133,6 +135,7 @@ private object ToolMemory {
     var textColor: Color? = null
     var laser = LaserSettings()
     var sticky = StickyStyle()
+    var table = TableStyle()
     var ruler = RulerState()
     /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
     var optionsOpen = true
@@ -191,6 +194,17 @@ private object ToolMemory {
                 recentFills = recent ?: d.recentFills,
             )
         }
+        o.optJSONObject("table")?.let { t ->
+            val d = TableStyle()
+            table = TableStyle(
+                rows = t.optInt("rows", d.rows).coerceIn(1, TableStyle.MAX_COUNT), cols = t.optInt("cols", d.cols).coerceIn(1, TableStyle.MAX_COUNT),
+                headerRow = t.optBoolean("headerRow", d.headerRow), headerColumn = t.optBoolean("headerColumn", d.headerColumn),
+                borderWidth = t.optDouble("border", d.borderWidth.toDouble()).toFloat().coerceIn(0f, 6f),
+                borderArgb = t.optInt("borderColor", d.borderArgb),
+                fillArgb = if (t.has("fill")) t.getInt("fill") else null,
+                textArgb = t.optInt("text", d.textArgb),
+            )
+        }
         o.optJSONObject("ruler")?.let { r ->
             val d = RulerState()
             ruler = RulerState(
@@ -226,6 +240,10 @@ private object ToolMemory {
             .put("size", sticky.fontSize).put("text", sticky.textArgb).put("fill", sticky.fillArgb)
             .put("bold", sticky.bold).put("italic", sticky.italic).put("underline", sticky.underline).put("strike", sticky.strike)
             .put("align", sticky.align).put("valign", sticky.valign).put("recent", JSONArray(sticky.recentFills)))
+        .put("table", JSONObject()
+            .put("rows", table.rows).put("cols", table.cols).put("headerRow", table.headerRow).put("headerColumn", table.headerColumn)
+            .put("border", table.borderWidth.toDouble()).put("borderColor", table.borderArgb).put("text", table.textArgb)
+            .apply { table.fillArgb?.let { put("fill", it) } })
         .put("ruler", JSONObject()
             .put("on", ruler.on).put("kind", ruler.kind.name).put("imperial", ruler.imperial)
             .put("fullCircle", ruler.fullCircle).put("triangle", ruler.triangle.name).put("fixedSize", ruler.fixedSize)
@@ -250,6 +268,7 @@ private fun Tool.toolId() = when (this) {
     Tool.TEXT -> ToolId.TEXT
     Tool.LASER -> ToolId.LASER
     Tool.STICKY -> ToolId.STICKY
+    Tool.TABLE -> ToolId.TABLE
 }
 
 @Composable
@@ -291,6 +310,12 @@ fun EditorScreen(
     var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
     var laser by remember { mutableStateOf(ToolMemory.laser) }
     var sticky by remember { mutableStateOf(ToolMemory.sticky) }
+    // Tables: new-table style, the cell being typed in, the selection's revision, the + menu.
+    var tableStyle by remember { mutableStateOf(ToolMemory.table) }
+    var tableTyping by remember { mutableStateOf<TableTyping?>(null) }
+    var tableValue by remember { mutableStateOf(TextFieldValue("")) }
+    var tableTick by remember { mutableIntStateOf(0) }
+    var tablePlusMenu by remember { mutableStateOf(false) }
     // The ruler (an add-on to every tool, kept between notebooks), its live angle while turning,
     // and whether the options bar shows the ruler's settings or the tool's.
     var ruler by remember { mutableStateOf(ToolMemory.ruler) }
@@ -495,8 +520,52 @@ fun EditorScreen(
         surface.rulerDark = darkUi
     }
 
-    /** Finishes typing in a text box or a sticky note. */
-    fun commitTyping() { commitText(); commitSticky() }
+    // ---- Tables ------------------------------------------------------------------------------------
+
+    /** Saves the cell being typed in (the row grows if the text needs it). One undo step. */
+    fun commitTableTyping() {
+        val ed = tableTyping ?: return
+        tableTyping = null
+        keyboard?.hide()
+        val text = tableValue.text.trimEnd()
+        surface.updateTable(ed.regionKey, ed.tableId) { t ->
+            if (ed.row >= t.rows || ed.col >= t.cols || t.cell(ed.row, ed.col).text == text) t
+            else Tables.fitRows(Tables.updateCells(t, CellRange(ed.row, ed.col, ed.row, ed.col)) { it.copy(text = text) })
+        }
+    }
+
+    /** Puts a new table (the tool's style) with its top-left at a point, or filling a dragged box. */
+    fun createTable(left: Float, top: Float, width: Float?, height: Float?) {
+        commitTableTyping()
+        val base = tableStyle.make(newId())
+        val w = width?.coerceAtLeast(Tables.MIN_SIZE * tableStyle.cols) ?: base.width
+        val h = height?.coerceAtLeast(Tables.MIN_SIZE * tableStyle.rows) ?: base.height
+        // A tapped table near the right edge moves left so it starts on screen.
+        val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
+        val visibleRight = cx + visibleW / 2 - 8f
+        val x = if (width == null && left + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else left
+        surface.addTable(base.copy(cx = x + w / 2, cy = top + h / 2, width = w, height = h))
+    }
+
+    SideEffect {
+        surface.onTableSelectionChanged = { tableTick++ }
+        surface.onTableCreate = { l, t, w, h -> createTable(l, t, w, h) }
+        surface.onTableCellTap = { key, t, r, c ->
+            commitTableTyping()
+            val text = t.cell(r, c).text
+            tableValue = TextFieldValue(text, TextRange(text.length))
+            tableTyping = TableTyping(key, t.id, r, c)
+        }
+        surface.onTablePlus = { commitTableTyping(); tablePlusMenu = true }
+    }
+    // Typing ends when the table is put down or another one is picked.
+    LaunchedEffect(tableTick) {
+        val ed = tableTyping ?: return@LaunchedEffect
+        if (surface.selectedTable()?.second?.id != ed.tableId || surface.tableCellRange() != null) commitTableTyping()
+    }
+
+    /** Finishes typing in a text box, a sticky note or a table cell. */
+    fun commitTyping() { commitText(); commitSticky(); commitTableTyping() }
 
     // Eraser tool: the pen (or the highlighter, if that came before the eraser) returns when the
     // pen or finger lifts, if that's switched on in Settings.
@@ -590,6 +659,8 @@ fun EditorScreen(
     // Registered after the one above, so while typing, Back finishes the text box instead of leaving.
     BackHandler(enabled = textEditing != null) { commitText() }
     BackHandler(enabled = stickyEditing != null) { commitSticky() }
+    BackHandler(enabled = tableTyping != null) { commitTableTyping() }
+    LaunchedEffect(tool, viewOnly) { if (tool != Tool.TABLE || viewOnly) { commitTableTyping(); tablePlusMenu = false } }
     BackHandler(enabled = cropping) { surface.endCrop(commit = false) }
     // Close the PDF files and free their bitmaps when the notebook closes.
     DisposableEffect(surface) {
@@ -622,7 +693,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky, ruler) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
         ToolMemory.color = color
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
@@ -636,6 +707,7 @@ fun EditorScreen(
         ToolMemory.laser = laser
         ToolMemory.sticky = sticky
         ToolMemory.ruler = ruler
+        ToolMemory.table = tableStyle
         app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
@@ -827,6 +899,12 @@ fun EditorScreen(
         onClipPaste = { pasteEntry(it, null) },
         onClipDelete = { e -> app.appScope.launch(DiskDispatcher) { app.clipboard.delete(e.id) } },
         onClipClear = { app.appScope.launch(DiskDispatcher) { app.clipboard.clear() } },
+        tableStyle = tableStyle, onTableStyle = { tableStyle = it },
+        onInsertTable = {
+            val (cx, cy) = surface.visibleCenterAndSize().toList()
+            val t = tableStyle.make("size")
+            createTable(cx - t.width / 2, cy - t.height / 2, null, null)
+        },
         onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
@@ -944,6 +1022,15 @@ fun EditorScreen(
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso },
+                    onTable = surface.selectionTable()?.let { (key, t) ->
+                        {
+                            // From the lasso to the table's own selection (rows, columns, cells).
+                            surface.clearSelection()
+                            surface.tool = Tool.TABLE
+                            tool = Tool.TABLE
+                            surface.selectTable(key, t.id)
+                        }
+                    },
                 )
             }
         }
@@ -1068,6 +1155,38 @@ fun EditorScreen(
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })
+        }
+
+        // A selected table: its bar (or the picked cells' bar), the + menu, the cell being typed in.
+        val tableSel = (tableTick + selectionTick + viewportTick).let { if (tool == Tool.TABLE) surface.selectedTable() else null }
+        if (!viewOnly && tableSel != null) {
+            val (tKey, tSel) = tableSel
+            val rect = (tableTick + viewportTick).let { surface.tableScreenRect() }
+            if (rect != null && tableTyping == null) SelectionBarPlacement(rect, chrome) {
+                val range = surface.tableCellRange()
+                if (range != null) CellBar(surface, tSel, range)
+                else TableBar(surface, tSel, onLasso = { withLasso { surface.selectObject(tKey, tSel) } })
+            }
+            if (tablePlusMenu) {
+                val p = surface.tablePlusScreen()
+                if (p != null) TablePlusMenu(
+                    p[0], p[1],
+                    onRow = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertRow(it, it.rows) } },
+                    onColumn = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertColumn(it, it.cols) } },
+                    onDismiss = { tablePlusMenu = false },
+                )
+            }
+            tableTyping?.let { ed ->
+                TableCellEditOverlay(surface, ed, tableValue, { tableValue = it }, tableTick + viewportTick)
+                val imeBottom = WindowInsets.ime.getBottom(density)
+                LaunchedEffect(imeBottom, ed) {
+                    if (imeBottom <= 0) return@LaunchedEffect
+                    val geo = surface.tableCellScreen(ed.row, ed.col) ?: return@LaunchedEffect
+                    val bottom = geo[1] + geo[3] + 48 * density.density
+                    val visibleBottom = surface.height - imeBottom
+                    if (bottom > visibleBottom) surface.scrollByScreen(bottom - visibleBottom)
+                }
+            }
         }
 
         // The sticky note being typed in, the same way.

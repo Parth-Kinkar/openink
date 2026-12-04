@@ -56,6 +56,7 @@ enum class ToolId(val label: String) {
     STICKY("Sticky note"),
     RULER("Ruler"),
     CLIPBOARD("Clipboard"),
+    TABLE("Table"),
 }
 
 data class AppSettings(

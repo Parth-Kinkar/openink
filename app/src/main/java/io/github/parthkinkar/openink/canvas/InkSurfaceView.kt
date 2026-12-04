@@ -38,6 +38,7 @@ import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.model.StickyElement
+import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.assetFiles
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.model.Paper
@@ -98,7 +99,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
-        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId }, night, nightInvertsPictures) { e ->
+        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }, night, nightInvertsPictures) { e ->
             ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
     }
@@ -136,6 +137,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) {
             field = value
             if (value != Tool.LASER) laserLayer.clear()
+            if (value != Tool.TABLE && tableKey != null) clearTableSelection()
         }
     /** Look and mode of the laser pointer. */
     var laser: LaserSettings
@@ -516,6 +518,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawSearch(canvas)
             drawTextSelection(canvas)
             drawSelection(canvas)
+            drawTableOverlay(canvas)
             drawCrop(canvas)
             drawShapePreview(canvas)
             if (!eraserCursorX.isNaN()) {
@@ -652,7 +655,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
@@ -710,6 +713,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.TEXT_TAP, Mode.TEXT_DRAG -> moveTextTap(event)
                 Mode.TEXT_HANDLE -> moveTextHandle(event)
                 Mode.LASER -> moveLaser(event)
+                Mode.TABLE -> moveTable(event)
                 Mode.IDLE, Mode.BLOCKED -> Unit
             }
 
@@ -753,6 +757,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             tool == Tool.SHAPE -> startShape(event, index, stylus)
             tool == Tool.TEXT || tool == Tool.STICKY -> startTextTap(event, index, stylus)
             tool == Tool.LASER -> startLaser(event, index, stylus)
+            tool == Tool.TABLE -> startTable(event, index, stylus)
             else -> startDraw(event, index, stylus)
         }
     }
@@ -967,6 +972,381 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         ruler = rulerWorking
         rulerLayer.invalidate()
         onRulerChanged(rulerWorking)
+    }
+
+    // ---- Tables (table tool) ---------------------------------------------------------------------
+
+    /** The table picked with the table tool (region key + element id), and the cells picked in it (null = whole table). */
+    private var tableKey: String? = null
+    private var tableId: String? = null
+    private var tableCells: CellRange? = null
+    /** The table being moved or resized (drawn instead of the saved one until the finger lifts). */
+    private var tablePreview: TableElement? = null
+
+    /** The table selection or its cells changed (or went away). */
+    var onTableSelectionChanged: () -> Unit = {}
+    /** A tap on a cell of the selected table: type in it. */
+    var onTableCellTap: (regionKey: String, table: TableElement, row: Int, col: Int) -> Unit = { _, _, _, _ -> }
+    /** The table tool tapped (width null) or dragged a box on the page, away from tables (document points). */
+    var onTableCreate: (left: Float, top: Float, width: Float?, height: Float?) -> Unit = { _, _, _, _ -> }
+    /** The round + at the table's corner was tapped. */
+    var onTablePlus: () -> Unit = {}
+
+    private enum class TableAction { NONE, CREATE, TAP, CELLS, MOVE, RESIZE }
+    private var tableAction = TableAction.NONE
+    private var tableDownX = 0f
+    private var tableDownY = 0f
+    private var tableDragX = 0f
+    private var tableDragY = 0f
+    private var tableCorner = 0
+    private var tableTapCell: Pair<Int, Int>? = null
+    private var tableStartElement: TableElement? = null
+
+    fun selectedTable(): Pair<String, TableElement>? {
+        val key = tableKey ?: return null
+        val t = region(key, create = false)?.elements?.firstOrNull { it.id == tableId } as? TableElement ?: return null
+        return key to t
+    }
+
+    fun tableCellRange(): CellRange? = tableCells
+
+    /** Adds a new table (document coordinates) and selects it. One undo step. */
+    fun addTable(table: TableElement) {
+        val to = regionForNewStroke(table.cx, table.cy) ?: return
+        val placed = table.placed(table.cx - to.originX, table.cy - to.originY, table.width, table.height, table.rotation)
+        to.elements.add(placed)
+        ChangeSet().apply { addElement(to.key, placed) }.commit()
+        selectTable(to.key, placed.id)
+    }
+
+    /** The one table selected with the lasso, if that's all that's selected. */
+    fun selectionTable(): Pair<String, TableElement>? {
+        val only = selection.singleOrNull() ?: return null
+        val t = only.element as? TableElement ?: return null
+        return only.key to t
+    }
+
+    /** Outer border of tables selected with the lasso. */
+    fun setSelectionOuterBorder(width: Float) = restyle(stroke = { it }, element = { e -> if (e is TableElement) e.copy(outerBorderWidth = width) else e })
+
+    fun selectTable(regionKey: String, id: String, cells: CellRange? = null) {
+        clearSelection()
+        tableKey = regionKey
+        tableId = id
+        tableCells = cells
+        onTableSelectionChanged()
+        redraw()
+    }
+
+    fun clearTableSelection() {
+        if (tableKey == null) return
+        tableKey = null
+        tableId = null
+        tableCells = null
+        tablePreview = null
+        onTableSelectionChanged()
+        redraw()
+    }
+
+    /** Back to the whole table (drops the picked cells). */
+    fun selectWholeTable() {
+        tableCells = null
+        onTableSelectionChanged()
+        redraw()
+    }
+
+    /** Changes the selected table as one undo step ([change] returns null = delete it). */
+    fun updateSelectedTable(change: (TableElement) -> TableElement?) {
+        val (key, t) = selectedTable() ?: return
+        updateTable(key, t.id, change)
+    }
+
+    /** Changes a table by id (selected or not) as one undo step. */
+    fun updateTable(regionKey: String, id: String, change: (TableElement) -> TableElement?) {
+        val t = region(regionKey, create = false)?.elements?.firstOrNull { it.id == id } as? TableElement ?: return
+        val next = change(t)
+        if (next == t) return
+        replaceObject(regionKey, t, next)
+        if (id != tableId) { redraw(); return }
+        if (next == null) { clearTableSelection(); return }
+        tableCells = tableCells?.let { r ->
+            CellRange(r.r0.coerceAtMost(next.rows - 1), r.c0.coerceAtMost(next.cols - 1), r.r1.coerceAtMost(next.rows - 1), r.c1.coerceAtMost(next.cols - 1))
+        }
+        onTableSelectionChanged()
+        redraw()
+    }
+
+    /** Table coordinates → screen. */
+    private fun tableMatrix(key: String, t: TableElement): Matrix? {
+        val (ox, oy) = regionOrigin(key) ?: return null
+        return Matrix().apply {
+            setRotate(t.rotation)
+            postTranslate(t.cx + ox, t.cy + oy)
+            postConcat(docToScreen)
+        }
+    }
+
+    private val tablePt = FloatArray(2)
+
+    /** A screen point in the selected table's coordinates (or the preview's while moving). */
+    private fun screenToTable(x: Float, y: Float): FloatArray? {
+        val (key, saved) = selectedTable() ?: return null
+        val t = tablePreview ?: saved
+        val inv = Matrix().also { tableMatrix(key, t)?.invert(it) ?: return null }
+        tablePt[0] = x; tablePt[1] = y
+        inv.mapPoints(tablePt)
+        return tablePt
+    }
+
+    private fun tableCellAtScreen(x: Float, y: Float): Pair<Int, Int>? {
+        val (_, t) = selectedTable() ?: return null
+        val p = screenToTable(x, y) ?: return null
+        return Tables.cellAt(t, p[0], p[1])
+    }
+
+    /** The selected table's bounds on screen (for placing its bar), or null. */
+    fun tableScreenRect(): RectF? {
+        val (key, t) = selectedTable() ?: return null
+        val m = tableMatrix(key, tablePreview ?: t) ?: return null
+        return RectF(-t.width / 2, -t.height / 2, t.width / 2, t.height / 2).also { m.mapRect(it) }
+    }
+
+    /** Where the round + is on screen. */
+    fun tablePlusScreen(): FloatArray? {
+        val (key, t) = selectedTable() ?: return null
+        val m = tableMatrix(key, t) ?: return null
+        val off = TABLE_BUTTON_OFFSET_DP * density / scale
+        return floatArrayOf(t.width / 2 + off, t.height / 2 + off).also { m.mapPoints(it) }
+    }
+
+    /** A cell's top-left on screen, its size in px and the table's rotation (for the typing field). */
+    fun tableCellScreen(row: Int, col: Int): FloatArray? {
+        val (key, t) = selectedTable() ?: return null
+        val m = tableMatrix(key, t) ?: return null
+        val r = Tables.rangeRect(t, CellRange(row, col, row, col), RectF())
+        val p = floatArrayOf(r.left, r.top).also { m.mapPoints(it) }
+        return floatArrayOf(p[0], p[1], r.width() * scale, r.height() * scale, t.rotation)
+    }
+
+    private fun startTable(event: MotionEvent, index: Int, stylus: Boolean) {
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        mode = Mode.TABLE
+        val x = event.getX(index)
+        val y = event.getY(index)
+        tableDownX = x; tableDownY = y; tableDragX = x; tableDragY = y
+        tableAction = TableAction.NONE
+        val sel = selectedTable()
+        if (sel != null) {
+            val (_, t) = sel
+            val p = screenToTable(x, y)!!
+            val lx = p[0]; val ly = p[1]
+            val u = density / scale // one dp in table units
+            val reach = 22 * u
+            val off = TABLE_BUTTON_OFFSET_DP * u
+            val w2 = t.width / 2
+            val h2 = t.height / 2
+            fun near(ax: Float, ay: Float) = hypot(lx - ax, ly - ay) <= reach
+            when {
+                near(-w2 - off, -h2 - off) -> { tableAction = TableAction.MOVE; tableStartElement = t; return }
+                near(w2 + off, h2 + off) -> { onTablePlus(); return }
+            }
+            val corners = listOf(-w2 to -h2, w2 to -h2, w2 to h2, -w2 to h2)
+            corners.forEachIndexed { i, (cx, cy) ->
+                if (near(cx, cy)) { tableAction = TableAction.RESIZE; tableCorner = i; tableStartElement = t; return }
+            }
+            val strip = TABLE_STRIP_DP * u
+            if (ly in (-h2 - strip - 6 * u)..(-h2) && lx in -w2..w2) {
+                // The strip above a column picks the column.
+                val c = Tables.cellAt(t, lx, -h2 + 0.01f)?.second ?: return
+                tableCells = CellRange(0, c, t.rows - 1, c)
+                onTableSelectionChanged(); redraw(); return
+            }
+            if (lx in (-w2 - strip - 6 * u)..(-w2) && ly in -h2..h2) {
+                val r = Tables.cellAt(t, -w2 + 0.01f, ly)?.first ?: return
+                tableCells = CellRange(r, 0, r, t.cols - 1)
+                onTableSelectionChanged(); redraw(); return
+            }
+            val cell = Tables.cellAt(t, lx, ly)
+            if (cell != null) {
+                tableAction = TableAction.TAP
+                tableTapCell = cell
+                postDelayed(tableLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+                return
+            }
+            clearTableSelection() // a tap away puts the table down
+            return
+        }
+        val hit = elementAt<TableElement>(toDocX(x), toDocY(y))
+        if (hit != null) { selectTable(hit.first, hit.second.id); return }
+        tableAction = TableAction.CREATE
+    }
+
+    private val tableLongPress = Runnable {
+        if (mode != Mode.TABLE || tableAction != TableAction.TAP) return@Runnable
+        val (r, c) = tableTapCell ?: return@Runnable
+        tableAction = TableAction.CELLS
+        tableCells = CellRange(r, c, r, c)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onTableSelectionChanged()
+        redraw()
+    }
+
+    private fun moveTable(event: MotionEvent) {
+        val i = event.findPointerIndex(activePointerId)
+        if (i < 0) return
+        val x = event.getX(i)
+        val y = event.getY(i)
+        tableDragX = x; tableDragY = y
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        when (tableAction) {
+            TableAction.CREATE -> redraw()
+            TableAction.TAP -> if (hypot(x - tableDownX, y - tableDownY) > slop) {
+                // Dragging inside the table moves it.
+                removeCallbacks(tableLongPress)
+                tableAction = TableAction.MOVE
+                tableStartElement = selectedTable()?.second
+            }
+            TableAction.CELLS -> {
+                val (r, c) = tableCellAtScreen(x, y) ?: clampedCell(x, y) ?: return
+                val cur = tableCells ?: return
+                if (cur.r1 != r || cur.c1 != c) { tableCells = cur.copy(r1 = r, c1 = c); onTableSelectionChanged(); redraw() }
+            }
+            TableAction.MOVE -> {
+                val t = tableStartElement ?: return
+                tablePreview = t.copy(cx = t.cx + (x - tableDownX) / scale, cy = t.cy + (y - tableDownY) / scale)
+                redraw()
+            }
+            TableAction.RESIZE -> {
+                val t = tableStartElement ?: return
+                tablePreview = resizedTable(t, x, y)
+                redraw()
+            }
+            TableAction.NONE -> Unit
+        }
+    }
+
+    /** The cell nearest a point outside the table (while dragging a cell range past its edge). */
+    private fun clampedCell(x: Float, y: Float): Pair<Int, Int>? {
+        val (_, t) = selectedTable() ?: return null
+        val p = screenToTable(x, y) ?: return null
+        return Tables.cellAt(t, p[0].coerceIn(-t.width / 2, t.width / 2), p[1].coerceIn(-t.height / 2, t.height / 2))
+    }
+
+    /** [t] resized by dragging corner [tableCorner] to a screen point; the opposite corner stays. */
+    private fun resizedTable(t: TableElement, x: Float, y: Float): TableElement {
+        val key = tableKey ?: return t
+        val inv = Matrix().also { tableMatrix(key, t)?.invert(it) }
+        val p = floatArrayOf(x, y).also { inv.mapPoints(it) }
+        val w2 = t.width / 2
+        val h2 = t.height / 2
+        // Opposite corner (fixed) in table coordinates.
+        val fx = if (tableCorner == 0 || tableCorner == 3) w2 else -w2
+        val fy = if (tableCorner == 0 || tableCorner == 1) h2 else -h2
+        val minW = Tables.MIN_SIZE * t.cols
+        val minH = Tables.MIN_SIZE * t.rows
+        val nw = maxOf(minW, kotlin.math.abs(p[0] - fx))
+        val nh = maxOf(minH, kotlin.math.abs(p[1] - fy))
+        val ncx = fx + (if (fx > 0) -nw / 2 else nw / 2)
+        val ncy = fy + (if (fy > 0) -nh / 2 else nh / 2)
+        // Centre shift, turned back into the page's coordinates.
+        val a = Math.toRadians(t.rotation.toDouble())
+        val dx = ncx * kotlin.math.cos(a).toFloat() - ncy * kotlin.math.sin(a).toFloat()
+        val dy = ncx * kotlin.math.sin(a).toFloat() + ncy * kotlin.math.cos(a).toFloat()
+        return t.resized(t.cx + dx, t.cy + dy, nw, nh)
+    }
+
+    private fun endTable(commit: Boolean) {
+        removeCallbacks(tableLongPress)
+        val action = tableAction
+        tableAction = TableAction.NONE
+        val preview = tablePreview
+        tablePreview = null
+        if (!commit) { redraw(); return }
+        when (action) {
+            TableAction.CREATE -> {
+                val slop = ViewConfiguration.get(context).scaledTouchSlop
+                if (hypot(tableDragX - tableDownX, tableDragY - tableDownY) > slop) {
+                    val left = toDocX(minOf(tableDownX, tableDragX))
+                    val top = toDocY(minOf(tableDownY, tableDragY))
+                    onTableCreate(left, top, kotlin.math.abs(tableDragX - tableDownX) / scale, kotlin.math.abs(tableDragY - tableDownY) / scale)
+                } else {
+                    onTableCreate(toDocX(tableDownX), toDocY(tableDownY), null, null)
+                }
+            }
+            TableAction.TAP -> {
+                val (key, t) = selectedTable() ?: return
+                val (r, c) = tableTapCell ?: return
+                tableCells = null
+                onTableSelectionChanged()
+                onTableCellTap(key, t, r, c)
+            }
+            TableAction.MOVE, TableAction.RESIZE -> {
+                val (key, t) = selectedTable() ?: return
+                if (preview != null && preview != t) {
+                    replaceObject(key, t, preview)
+                    onTableSelectionChanged()
+                }
+            }
+            else -> Unit
+        }
+        redraw()
+    }
+
+    private val tableFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF2F9BFF.toInt() }
+    private val tableFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tableHandle = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** The selected table's frame, column/row strips, picked cells, handles, and the move and + buttons. */
+    private fun drawTableOverlay(canvas: Canvas) {
+        if (tool != Tool.TABLE) return
+        if (tableAction == TableAction.CREATE && hypot(tableDragX - tableDownX, tableDragY - tableDownY) > ViewConfiguration.get(context).scaledTouchSlop) {
+            canvas.drawRect(minOf(tableDownX, tableDragX), minOf(tableDownY, tableDragY), maxOf(tableDownX, tableDragX), maxOf(tableDownY, tableDragY), previewBox)
+        }
+        val (key, saved) = selectedTable() ?: return
+        val t = tablePreview ?: saved
+        val m = tableMatrix(key, t) ?: return
+        canvas.save()
+        canvas.concat(m)
+        if (tablePreview != null) {
+            NightMode.draw(canvas, showsNight(t.cx, t.cy)) { ElementPainter.draw(canvas, t.placed(0f, 0f, t.width, t.height, 0f), assets) }
+        }
+        val u = density / scale
+        val w2 = t.width / 2
+        val h2 = t.height / 2
+        val strip = TABLE_STRIP_DP * u
+        tableFill.color = 0xFF2F9BFF.toInt()
+        canvas.drawRect(-w2, -h2 - strip, w2, -h2, tableFill)
+        canvas.drawRect(-w2 - strip, -h2, -w2, h2, tableFill)
+        tableFrame.strokeWidth = 2 * u
+        canvas.drawRect(-w2, -h2, w2, h2, tableFrame)
+        tableCells?.let { range ->
+            val r = Tables.rangeRect(t, range, RectF())
+            tableFill.color = 0x332F9BFF
+            canvas.drawRect(r, tableFill)
+            tableFrame.strokeWidth = 2.5f * u
+            canvas.drawRect(r, tableFrame)
+        }
+        // Corner handles.
+        val hr = 7 * u
+        for ((cx, cy) in listOf(-w2 to -h2, w2 to -h2, w2 to h2, -w2 to h2)) {
+            tableHandle.style = Paint.Style.FILL; tableHandle.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(cx, cy, hr, tableHandle)
+            tableHandle.style = Paint.Style.STROKE; tableHandle.strokeWidth = 2.5f * u; tableHandle.color = 0xFFFF3D7F.toInt()
+            canvas.drawCircle(cx, cy, hr, tableHandle)
+        }
+        // Move button (top-left) and + (bottom-right).
+        val off = TABLE_BUTTON_OFFSET_DP * u
+        val br = 16 * u
+        tableHandle.style = Paint.Style.FILL; tableHandle.color = 0xFF2F9BFF.toInt()
+        canvas.drawCircle(-w2 - off, -h2 - off, br, tableHandle)
+        canvas.drawCircle(w2 + off, h2 + off, br, tableHandle)
+        tableHandle.color = 0xFFFFFFFF.toInt()
+        for (i in -1..1) for (j in 0..1) canvas.drawCircle(-w2 - off + i * 5 * u, -h2 - off + (j - 0.5f) * 6 * u, 1.8f * u, tableHandle)
+        tableHandle.style = Paint.Style.STROKE; tableHandle.strokeWidth = 2.5f * u
+        canvas.drawLine(w2 + off - 7 * u, h2 + off, w2 + off + 7 * u, h2 + off, tableHandle)
+        canvas.drawLine(w2 + off, h2 + off - 7 * u, w2 + off, h2 + off + 7 * u, tableHandle)
+        canvas.restore()
     }
 
     // Laser pointer: shown on its own layer, nothing is saved or undone.
@@ -1371,6 +1751,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
             Mode.LASER -> laserLayer.up(event.eventTime)
+            Mode.TABLE -> endTable(commit = true)
             Mode.IDLE, Mode.BLOCKED -> Unit
         }
         endRulerSnap()
@@ -1390,6 +1771,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.SHAPE -> endShape(commit = false)
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged() }
             Mode.LASER -> laserLayer.up(event.eventTime)
+            Mode.TABLE -> endTable(commit = false)
             else -> Unit
         }
         endRulerSnap()
@@ -1779,6 +2161,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (e) {
                 is TextElement -> e.copy(colorArgb = colorArgb)
                 is StickyElement -> e.copy(textArgb = colorArgb)
+                is TableElement -> e.copy(borderArgb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
                 // A picture's colour is its border's; picking one adds a thin border if it had none.
                 is ImageElement -> e.copy(borderArgb = colorArgb, borderWidth = if (e.borderWidth > 0f) e.borderWidth else IMAGE_BORDER_WIDTHS[1])
@@ -1796,6 +2179,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 when (e) {
                     is ShapeElement -> e.copy(strokeWidth = pen * 1.2f)
                     is ImageElement -> e.copy(borderWidth = IMAGE_BORDER_WIDTHS[index])
+                    is TableElement -> e.copy(borderWidth = pen)
                     else -> e
                 }
             },
@@ -2472,6 +2856,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         when (val e = s.element) {
             is TextElement -> e.text
             is StickyElement -> e.text
+            is TableElement -> tableText(e)
             else -> null
         }?.takeIf(String::isNotBlank)
     }
@@ -2533,6 +2918,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val x = toDocX(longPressX)
         val y = toDocY(longPressY)
         lastLongPress[0] = longPressX; lastLongPress[1] = longPressY; lastLongPress[2] = x; lastLongPress[3] = y
+        // Table tool: a finger held on a cell of the selected table picks it; dragging picks more.
+        if (tool == Tool.TABLE && !viewOnly && tableCellAtScreen(longPressX, longPressY) != null) {
+            val (r, c) = tableCellAtScreen(longPressX, longPressY)!!
+            endPull(release = false)
+            val pointer = activePointerId
+            resetPointer()
+            activePointerId = pointer
+            mode = Mode.TABLE
+            tableAction = TableAction.CELLS
+            tableCells = CellRange(r, c, r, c)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onTableSelectionChanged()
+            redraw()
+            return@Runnable
+        }
         // A picture or sticky note under the finger is selected (easier than the lasso).
         if (!viewOnly) {
             val hit = elementAt<io.github.parthkinkar.openink.model.ImageElement>(x, y)
@@ -3050,10 +3450,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         is TextElement -> copy(id = newId())
         is ShapeElement -> copy(id = newId())
         is StickyElement -> copy(id = newId())
+        is TableElement -> copy(id = newId())
         is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
     }
 
     private companion object {
+        /** Table selection: the column/row strips' thickness, and how far the move / + buttons sit from the corners. */
+        const val TABLE_STRIP_DP = 10f
+        const val TABLE_BUTTON_OFFSET_DP = 26f
         /** A stroke starting this far outside a ruler edge (or this far on it) follows the edge. */
         const val RULER_REACH_DP = 28f
         const val RULER_INSIDE_DP = 14f

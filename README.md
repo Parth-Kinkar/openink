@@ -49,6 +49,11 @@ is about 44 MB; AI models are separate, optional downloads.
   restart); tap one to paste it. **Press and hold** empty paper with a finger to paste there,
   whether it's ink or objects from Openink or a picture or text copied in another app; press and
   hold a picture or sticky note to select it
+- **Tables**: tap or drag with the table tool; header row and column, border width and colour, fill.
+  Tap a cell to type in it (rows grow with the text); press and hold, then drag, to pick cells and
+  colour them, make them bold, align them, insert or delete rows and columns. Add rows and columns
+  with the + at the corner, give every row or column the same size, resize from the corners, or
+  select the table with the lasso to turn it, duplicate it or change its outer border
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -98,7 +103,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Tables, opening links, and a graph view of your library
+- Opening links, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

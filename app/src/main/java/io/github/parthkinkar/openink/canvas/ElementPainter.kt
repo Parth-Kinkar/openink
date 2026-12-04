@@ -119,6 +119,7 @@ object ElementPainter {
             is TextElement -> drawText(canvas, box, e, hiddenWords)
             is ShapeElement -> drawShape(canvas, box, e)
             is StickyElement -> drawSticky(canvas, box, e)
+            is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
         }
         canvas.restoreToCount(save)
     }

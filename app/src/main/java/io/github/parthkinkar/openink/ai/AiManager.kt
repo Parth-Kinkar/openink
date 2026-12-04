@@ -271,6 +271,7 @@ class AiManager(
                 val text = when (e) {
                     is TextElement -> e.text
                     is io.github.parthkinkar.openink.model.StickyElement -> e.text
+                    is io.github.parthkinkar.openink.model.TableElement -> io.github.parthkinkar.openink.canvas.tableText(e)
                     else -> return@mapNotNull null
                 }
                 SearchLine(text.replace('\n', ' '), emptyList(), ElementGeometry.bounds(e, 0f, 0f, RectF()))

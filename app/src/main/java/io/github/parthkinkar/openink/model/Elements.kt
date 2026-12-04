@@ -130,6 +130,56 @@ data class StickyElement(
     }
 }
 
+/** One cell of a table: its text and look ([fillArgb]/[textArgb] null = the table's). */
+data class TableCell(
+    val text: String = "",
+    val fillArgb: Int? = null,
+    val textArgb: Int? = null,
+    val bold: Boolean = false,
+    /** LEFT, CENTER or RIGHT. */
+    val align: String = "LEFT",
+)
+
+/**
+ * A table: rows × columns of text cells. Column widths and row heights are fractions of the
+ * box (each list sums to 1); [cells] are row by row. The first row / column can be headers
+ * (tinted, bold). [borderWidth] is the inner grid lines, [outerBorderWidth] the frame. Resizing
+ * with the lasso scales text and lines; the table's own handles only change its size.
+ */
+data class TableElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val colWidths: List<Float>,
+    val rowHeights: List<Float>,
+    val cells: List<TableCell>,
+    val headerRow: Boolean = true,
+    val headerColumn: Boolean = false,
+    val borderWidth: Float = 1f,
+    val borderArgb: Int = 0xFF5C6370.toInt(),
+    val outerBorderWidth: Float = 1.5f,
+    /** Background of the whole table (null = none). */
+    val fillArgb: Int? = null,
+    val fontSize: Float = 12f,
+    val textArgb: Int = 0xFF1B1B1F.toInt(),
+) : Element() {
+    val rows get() = rowHeights.size
+    val cols get() = colWidths.size
+    fun cell(r: Int, c: Int): TableCell = cells.getOrElse(r * cols + c) { TableCell() }
+
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): TableElement {
+        val s = if (this.width > 0f) width / this.width else 1f
+        return copy(
+            cx = cx, cy = cy, width = width, height = height, rotation = rotation,
+            fontSize = fontSize * s, borderWidth = borderWidth * s, outerBorderWidth = outerBorderWidth * s,
+        )
+    }
+
+    /** New size from the table's own handles: lines and text keep their size. */
+    fun resized(cx: Float, cy: Float, width: Float, height: Float) = copy(cx = cx, cy = cy, width = width, height = height)
+}
+
 /** One page of an imported PDF, used as a background you can write on. [asset] is the PDF file. */
 data class PdfPageElement(
     override val id: String,

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.TableChart
 import io.github.parthkinkar.openink.storage.ClipEntry
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.RulerKind
@@ -95,6 +96,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
     ToolId.STICKY -> Tool.STICKY
+    ToolId.TABLE -> Tool.TABLE
     ToolId.IMAGE, ToolId.RULER, ToolId.CLIPBOARD -> null
 }
 
@@ -253,6 +255,8 @@ internal class ToolbarState(
     val ruler: RulerState, val onRuler: (RulerState) -> Unit,
     val rulerAngle: Float,
     val rulerBar: Boolean, val onRulerBar: (Boolean) -> Unit,
+    /** How new tables look; Insert puts one in the middle of the screen. */
+    val tableStyle: TableStyle, val onTableStyle: (TableStyle) -> Unit, val onInsertTable: () -> Unit,
     /** The clipboard panel: what was copied in Openink, newest first. */
     val clipEntries: List<ClipEntry>,
     val clipThumb: (ClipEntry) -> java.io.File,
@@ -344,6 +348,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.STICKY -> StickyIcon(outline, Color(sticky.fillArgb))
         ToolId.RULER -> RulerKindIcon(ruler.kind, outline)
         ToolId.CLIPBOARD -> Icon(Icons.Outlined.ContentPaste, null, tint = outline, modifier = Modifier.size(22.dp))
+        ToolId.TABLE -> Icon(Icons.Outlined.TableChart, null, tint = outline, modifier = Modifier.size(22.dp))
         ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
     }
 }
@@ -460,6 +465,16 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                             ToolSettingsPopup("Laser pointer", vertical, onDismiss = { card = false }) {
                                 LaserSettingsContent(laser, onLaser)
                             }
+                        }
+                    }
+                }
+                Tool.TABLE -> {
+                    TableToolOptions(tableStyle, onTableStyle, vertical, onOpenCard = { card = true }, onInsert = onInsertTable)
+                    BarDivider(vertical)
+                    Box {
+                        ToolSettingsButton(open = card) { card = !card }
+                        if (card) {
+                            ToolSettingsPopup("Table", vertical, onDismiss = { card = false }) { TableSettingsContent(tableStyle, onTableStyle) }
                         }
                     }
                 }
