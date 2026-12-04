@@ -41,6 +41,10 @@ is about 44 MB; AI models are separate, optional downloads.
 - **Sticky notes**: coloured notes with a folded corner. Tap to place one (or drag to size it)
   and type; bold, italic, underline, strikethrough, horizontal and vertical alignment, font size,
   fill and text colour. The note grows with its text; move, resize and rotate it with the lasso
+- **Ruler**, alongside any tool: a straight edge, a protractor (180° or 360°) or a set square
+  (60°/30°, 45°/45°, 30°/60°), in centimetres or inches at the page's real size. The pen and
+  highlighter follow its edges and arcs for straight lines and circles, with a live length or angle
+  readout. One finger moves it; two fingers turn it (clicking to 15° steps) and resize it
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -90,7 +94,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- Ruler, a clipboard panel, tables, opening links, and a graph view of your library
+- A clipboard panel, tables, opening links, and a graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
 

@@ -33,6 +33,9 @@ import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.StickyMeasure
+import io.github.parthkinkar.openink.canvas.RulerKind
+import io.github.parthkinkar.openink.canvas.RulerState
+import io.github.parthkinkar.openink.canvas.TriangleAngles
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
@@ -52,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -127,6 +131,7 @@ private object ToolMemory {
     var textColor: Color? = null
     var laser = LaserSettings()
     var sticky = StickyStyle()
+    var ruler = RulerState()
     /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
     var optionsOpen = true
     private var loaded = false
@@ -184,6 +189,21 @@ private object ToolMemory {
                 recentFills = recent ?: d.recentFills,
             )
         }
+        o.optJSONObject("ruler")?.let { r ->
+            val d = RulerState()
+            ruler = RulerState(
+                on = r.optBoolean("on"),
+                kind = RulerKind.entries.firstOrNull { it.name == r.optString("kind") } ?: d.kind,
+                imperial = r.optBoolean("imperial"), fullCircle = r.optBoolean("fullCircle"),
+                triangle = TriangleAngles.entries.firstOrNull { it.name == r.optString("triangle") } ?: d.triangle,
+                fixedSize = r.optBoolean("fixedSize"),
+                fx = r.optDouble("fx", d.fx.toDouble()).toFloat().coerceIn(0f, 1f),
+                fy = r.optDouble("fy", d.fy.toDouble()).toFloat().coerceIn(0f, 1f),
+                angle = r.optDouble("angle", 0.0).toFloat(),
+                protractorDp = r.optDouble("protractor", d.protractorDp.toDouble()).toFloat(),
+                triangleDp = r.optDouble("triangleSize", d.triangleDp.toDouble()).toFloat(),
+            )
+        }
         optionsOpen = o.optBoolean("optionsOpen", optionsOpen)
     }
 
@@ -204,6 +224,11 @@ private object ToolMemory {
             .put("size", sticky.fontSize).put("text", sticky.textArgb).put("fill", sticky.fillArgb)
             .put("bold", sticky.bold).put("italic", sticky.italic).put("underline", sticky.underline).put("strike", sticky.strike)
             .put("align", sticky.align).put("valign", sticky.valign).put("recent", JSONArray(sticky.recentFills)))
+        .put("ruler", JSONObject()
+            .put("on", ruler.on).put("kind", ruler.kind.name).put("imperial", ruler.imperial)
+            .put("fullCircle", ruler.fullCircle).put("triangle", ruler.triangle.name).put("fixedSize", ruler.fixedSize)
+            .put("fx", ruler.fx.toDouble()).put("fy", ruler.fy.toDouble()).put("angle", ruler.angle.toDouble())
+            .put("protractor", ruler.protractorDp.toDouble()).put("triangleSize", ruler.triangleDp.toDouble()))
         .put("text", JSONObject()
             .put("font", textStyle.font.name).put("size", textStyle.size)
             .put("bold", textStyle.bold).put("italic", textStyle.italic)
@@ -264,6 +289,11 @@ fun EditorScreen(
     var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
     var laser by remember { mutableStateOf(ToolMemory.laser) }
     var sticky by remember { mutableStateOf(ToolMemory.sticky) }
+    // The ruler (an add-on to every tool, kept between notebooks), its live angle while turning,
+    // and whether the options bar shows the ruler's settings or the tool's.
+    var ruler by remember { mutableStateOf(ToolMemory.ruler) }
+    var rulerAngle by remember { mutableFloatStateOf(ToolMemory.ruler.angle) }
+    var rulerBar by remember { mutableStateOf(true) }
     // The sticky note being typed in on the page (null = none), and its text.
     var stickyEditing by remember { mutableStateOf<StickyEditing?>(null) }
     var stickyValue by remember { mutableStateOf(TextFieldValue("")) }
@@ -451,6 +481,13 @@ fun EditorScreen(
         }
     }
 
+    // Fingers move, turn, resize or put away the ruler on the canvas.
+    SideEffect {
+        surface.onRulerChanged = { ruler = it }
+        surface.onRulerTurning = { rulerAngle = it }
+        surface.rulerDark = darkUi
+    }
+
     /** Finishes typing in a text box or a sticky note. */
     fun commitTyping() { commitText(); commitSticky() }
 
@@ -578,7 +615,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky, ruler) {
         ToolMemory.color = color
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
@@ -591,6 +628,7 @@ fun EditorScreen(
         ToolMemory.optionsOpen = optionsOpen
         ToolMemory.laser = laser
         ToolMemory.sticky = sticky
+        ToolMemory.ruler = ruler
         app.settings.saveToolChoices(ToolMemory.toJson())
         surface.tool = tool
         surface.eraserMode = eraserMode
@@ -600,6 +638,8 @@ fun EditorScreen(
         surface.viewOnly = viewOnly
         surface.shapeKind = shapeKind
         surface.laser = laser
+        surface.ruler = ruler
+        rulerAngle = ruler.angle
         surface.shapeColorArgb = color.toArgb()
         surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
@@ -689,6 +729,8 @@ fun EditorScreen(
         textColor = textColor,
         laser = laser, onLaser = { laser = it },
         sticky = sticky,
+        ruler = ruler, onRuler = { ruler = it }, rulerAngle = rulerAngle,
+        rulerBar = rulerBar, onRulerBar = { rulerBar = it },
         onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },

@@ -176,6 +176,64 @@ fun StickyIcon(outline: Color, fill: Color, modifier: Modifier = Modifier, size:
     }
 }
 
+/** Straight edge: a ruler at 45° with tick marks. */
+@Composable
+fun StraightEdgeIcon(outline: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        onGrid {
+            rotate(-45f, pivot = Offset(12f, 12f)) {
+                val line = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawRoundRect(outline, Offset(2f, 8.5f), Size(20f, 7f), CornerRadius(1.2f), style = line)
+                for (i in 0..4) {
+                    val x = 5.5f + i * 3.25f
+                    drawLine(outline, Offset(x, 8.5f), Offset(x, if (i % 2 == 0) 12.5f else 11f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
+/** Protractor: a half circle with degree ticks and its centre. */
+@Composable
+fun ProtractorIcon(outline: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        onGrid {
+            val line = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val arc = Path().apply {
+                moveTo(2.5f, 18f)
+                arcTo(androidx.compose.ui.geometry.Rect(2.5f, 8.5f, 21.5f, 27.5f), 180f, 180f, false)
+                close()
+            }
+            drawPath(arc, outline, style = line)
+            for (i in 1..5) {
+                val a = Math.toRadians(i * 30.0)
+                val c = kotlin.math.cos(a).toFloat()
+                val s = kotlin.math.sin(a).toFloat()
+                drawLine(outline, Offset(12f + c * 9.5f, 18f - s * 9.5f), Offset(12f + c * 7f, 18f - s * 7f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+            }
+            drawCircle(outline, radius = 1.2f, center = Offset(12f, 18f))
+        }
+    }
+}
+
+/** Set square: a right triangle with a triangular hole and ticks along its base. */
+@Composable
+fun TriangleIcon(outline: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        onGrid {
+            val line = Stroke(width = 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val outer = Path().apply { moveTo(3.5f, 20.5f); lineTo(20.5f, 20.5f); lineTo(20.5f, 3.5f); close() }
+            drawPath(outer, outline, style = line)
+            val hole = Path().apply { moveTo(12f, 17.5f); lineTo(17.5f, 17.5f); lineTo(17.5f, 12f); close() }
+            drawPath(hole, outline, style = Stroke(width = 1.2f, join = StrokeJoin.Round))
+            for (i in 0..3) {
+                val x = 6.5f + i * 3.2f
+                drawLine(outline, Offset(x, 20.5f), Offset(x, 18.8f), strokeWidth = 1.2f, cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
 /** Lets icon code use a 24×24 coordinate grid at any icon size. */
 private inline fun DrawScope.onGrid(block: DrawScope.() -> Unit) {
     val s = size.minDimension / GRID

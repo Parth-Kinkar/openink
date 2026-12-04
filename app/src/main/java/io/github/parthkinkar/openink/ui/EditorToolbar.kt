@@ -26,6 +26,9 @@ import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import io.github.parthkinkar.openink.canvas.LaserMode
+import io.github.parthkinkar.openink.canvas.RulerKind
+import io.github.parthkinkar.openink.canvas.RulerState
+import androidx.compose.foundation.layout.Spacer
 import io.github.parthkinkar.openink.canvas.LaserSettings
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.parthkinkar.openink.model.ShapeKind
@@ -90,7 +93,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
     ToolId.STICKY -> Tool.STICKY
-    ToolId.IMAGE -> null
+    ToolId.IMAGE, ToolId.RULER -> null
 }
 
 /** A row (horizontal toolbar) or column (toolbar on the left/right edge). */
@@ -244,6 +247,10 @@ internal class ToolbarState(
     val laser: LaserSettings, val onLaser: (LaserSettings) -> Unit,
     /** How new sticky notes look (and the note being typed in). */
     val sticky: StickyStyle, val onSticky: (StickyStyle) -> Unit,
+    /** The ruler (an add-on to any tool), its live angle, and whether the options bar shows its settings. */
+    val ruler: RulerState, val onRuler: (RulerState) -> Unit,
+    val rulerAngle: Float,
+    val rulerBar: Boolean, val onRulerBar: (Boolean) -> Unit,
     val optionsOpen: Boolean, val onToggleOptions: () -> Unit,
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
@@ -273,18 +280,16 @@ internal fun Toolbar(
             // Tools in the user's order (Settings → Toolbar), hidden ones left out.
             for (id in tools) {
                 val mode = id.canvasTool()
+                if (id == ToolId.RULER) {
+                    // An add-on, not a tool: it's shown or put away, whatever the tool.
+                    ToolButton(id.label, selected = ruler.on, onClick = {
+                        onRuler(ruler.copy(on = !ruler.on))
+                        if (!ruler.on) onRulerBar(true)
+                    }) { outline -> ToolGlyph(id, outline) }
+                    continue
+                }
                 ToolButton(id.label, selected = mode != null && tool == mode, onClick = { if (mode != null) onTool(mode) else onInsertImage() }) { outline ->
-                    when (id) {
-                        ToolId.PEN -> PenIcon(outline, color.shownAt(night))
-                        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.shownAt(night))
-                        ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
-                        ToolId.LASSO -> LassoIcon(outline)
-                        ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
-                        ToolId.TEXT -> Icon(Icons.Outlined.TextFields, null, tint = outline, modifier = Modifier.size(22.dp))
-                        ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
-                        ToolId.STICKY -> StickyIcon(outline, Color(sticky.fillArgb))
-                        ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
-                    }
+                    ToolGlyph(id, outline)
                 }
             }
             BarDivider(vertical)
@@ -303,9 +308,82 @@ internal fun Toolbar(
     }
 }
 
-/** Settings of the current tool (colours, sizes, modes), in their own bar next to the toolbar. */
+/** A tool's toolbar icon; [outline] is its line colour (primary when selected). */
+@Composable
+private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
+    when (id) {
+        ToolId.PEN -> PenIcon(outline, color.shownAt(night))
+        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.shownAt(night))
+        ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
+        ToolId.LASSO -> LassoIcon(outline)
+        ToolId.SHAPE -> Icon(Icons.Outlined.Category, null, tint = outline, modifier = Modifier.size(22.dp))
+        ToolId.TEXT -> Icon(Icons.Outlined.TextFields, null, tint = outline, modifier = Modifier.size(22.dp))
+        ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
+        ToolId.STICKY -> StickyIcon(outline, Color(sticky.fillArgb))
+        ToolId.RULER -> RulerKindIcon(ruler.kind, outline)
+        ToolId.IMAGE -> Icon(Icons.Outlined.AddPhotoAlternate, null, tint = outline, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * The bar under the toolbar. With the ruler out, it shows either the ruler's settings, with a
+ * round button showing the current tool (tap: that tool's settings), or the tool's settings with
+ * a round ruler button (tap: back to the ruler's).
+ */
 @Composable
 internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state) {
+    if (!ruler.on) { CurrentToolOptions(state, vertical); return@with }
+    val content: @Composable () -> Unit = {
+        if (rulerBar) {
+            val current = ToolId.entries.firstOrNull { it.canvasTool() == tool }
+            RoundBarButton("Show ${current?.label ?: "tool"} settings", onClick = { onRulerBar(false) }) {
+                if (current != null) ToolGlyph(current, MaterialTheme.colorScheme.onSurface)
+            }
+            if (vertical) Spacer(Modifier.height(6.dp)) else Spacer(Modifier.width(6.dp))
+            RulerOptions(state, vertical)
+        } else {
+            RoundBarButton("Show ruler settings", onClick = { onRulerBar(true) }) {
+                RulerKindIcon(ruler.kind, MaterialTheme.colorScheme.onSurface)
+            }
+            if (vertical) Spacer(Modifier.height(6.dp)) else Spacer(Modifier.width(6.dp))
+            CurrentToolOptions(state, vertical)
+        }
+    }
+    if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    else Row(verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+@Composable
+private fun RoundBarButton(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Surface(shape = CircleShape, tonalElevation = 3.dp, shadowElevation = 6.dp) {
+        BarButton(onClick = onClick, modifier = Modifier.padding(4.dp).semantics { contentDescription = label }) { icon() }
+    }
+}
+
+/** The ruler's settings bar: kind, live angle (tap for exact angles), ⚙ card. */
+@Composable
+private fun RulerOptions(state: ToolbarState, vertical: Boolean) = with(state) {
+    var card by remember { mutableStateOf(false) }
+    FloatingBar {
+        BarLine(vertical) {
+            RulerKind.entries.forEach { k ->
+                ToolButton(k.label, selected = ruler.kind == k, onClick = { onRuler(ruler.copy(kind = k)) }) { outline -> RulerKindIcon(k, outline) }
+            }
+            RulerAngleButton(rulerAngle) { onRuler(ruler.copy(angle = it)) }
+            BarDivider(vertical)
+            Box {
+                ToolSettingsButton(open = card) { card = !card }
+                if (card) {
+                    ToolSettingsPopup("Ruler", vertical, onDismiss = { card = false }) { RulerSettingsContent(ruler, onRuler) }
+                }
+            }
+        }
+    }
+}
+
+/** Settings of the current tool (colours, sizes, modes), in their own bar next to the toolbar. */
+@Composable
+private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(state) {
     // The colour wheel edits the pen colour, or the text colour for the text tool.
     var pickingColor by remember { mutableStateOf(false) }
     // The tool's settings card (⚙ at the end of the bar); closed when the tool changes.

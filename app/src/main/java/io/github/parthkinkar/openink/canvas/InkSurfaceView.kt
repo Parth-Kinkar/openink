@@ -151,6 +151,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) {
             field = value
             if (value) { clearSelection(); laserLayer.clear() }
+            rebuildRuler()
         }
 
     // ---- Callbacks to the screen -------------------------------------------------------------
@@ -343,6 +344,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val laserLayer = LaserLayer(context, docToScreen).also {
         addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
+
+    /** The ruler, drawn over the ink (screen coordinates). */
+    private val rulerLayer = RulerLayer(context) { scale }.also {
+        addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
     private val bounds = RectF()
 
     /** Zoom relative to the default, in percent. */
@@ -350,6 +356,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        post { rebuildRuler() }
         if (oldw == 0) {
             resetViewport()
             pendingView?.let { pendingView = null; applyView(it) }
@@ -441,6 +448,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         docToScreen.postTranslate(offsetX, offsetY)
         contentLayer.invalidate()
         if (laserLayer.hasContent) laserLayer.invalidate()
+        if (rulerLayer.shape != null) rulerLayer.invalidate() // its markings follow the zoom
         onViewportClamped()
         onViewportChanged()
     }
@@ -536,7 +544,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         addView(contentLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(inProgressLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         inProgressLayer.addFinishedStrokesListener(this)
-        laserLayer.bringToFront() // added earlier (see its declaration); it must draw on top
+        // Added earlier (see their declarations); the ruler, then the laser, draw on top.
+        rulerLayer.bringToFront()
+        laserLayer.bringToFront()
         inProgressLayer.eagerInit()
     }
 
@@ -642,12 +652,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
     /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
-    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || isSelecting
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -662,6 +672,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (crop != null) { handleCropTouch(event); return true }
+        if (handleRulerTouch(event)) return true
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
         watchLongPress(event)
         when (event.actionMasked) {
@@ -699,7 +710,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.TEXT_TAP, Mode.TEXT_DRAG -> moveTextTap(event)
                 Mode.TEXT_HANDLE -> moveTextHandle(event)
                 Mode.LASER -> moveLaser(event)
-                Mode.IDLE -> Unit
+                Mode.IDLE, Mode.BLOCKED -> Unit
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
@@ -746,6 +757,218 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
     }
 
+    // ---- Ruler ---------------------------------------------------------------------------------
+
+    /** The ruler (kind, options, where it lies), as set by the editor; fingers update it. */
+    var ruler: RulerState = RulerState()
+        set(value) {
+            if (rulerGesture) return // the fingers are moving it; the editor hears about it at the end
+            field = value
+            rebuildRuler()
+        }
+    /** The ruler was moved, turned, resized or put away by fingers (at the end of the gesture). */
+    var onRulerChanged: (RulerState) -> Unit = {}
+    /** Live angle while the ruler is being turned. */
+    var onRulerTurning: (Float) -> Unit = {}
+    /** Dark ruler look (app dark mode). */
+    var rulerDark: Boolean
+        get() = rulerLayer.dark
+        set(value) { rulerLayer.dark = value }
+
+    private val rulerPt = FloatArray(2)
+    private var rulerSnap: RulerSnap? = null
+
+    private fun rebuildRuler() {
+        rulerLayer.shape = if (ruler.on && !viewOnly && width > 0 && height > 0) RulerShape(ruler, width, height, density) else null
+    }
+
+    /**
+     * A copy of [event] with only the pen (pointer [index]) and every sample, history included,
+     * moved onto the ruler's edge. Pressure and tilt are kept. The caller recycles it.
+     */
+    private fun snappedEvent(event: MotionEvent, index: Int, action: Int, snap: RulerSnap): MotionEvent {
+        val props = arrayOf(MotionEvent.PointerProperties().also { event.getPointerProperties(index, it) })
+        val c = MotionEvent.PointerCoords()
+        fun put(target: MotionEvent.PointerCoords) {
+            snap.project(target.x, target.y, rulerPt)
+            target.x = rulerPt[0]
+            target.y = rulerPt[1]
+        }
+        val history = event.historySize
+        val first = MotionEvent.PointerCoords()
+        val firstTime: Long
+        if (history > 0) {
+            event.getHistoricalPointerCoords(index, 0, first)
+            firstTime = event.getHistoricalEventTime(0)
+        } else {
+            event.getPointerCoords(index, first)
+            firstTime = event.eventTime
+        }
+        put(first)
+        val ev = MotionEvent.obtain(
+            event.downTime, firstTime, action, 1, props, arrayOf(first), event.metaState, event.buttonState,
+            event.xPrecision, event.yPrecision, event.deviceId, 0, event.source, event.flags,
+        )
+        for (h in 1 until history) {
+            event.getHistoricalPointerCoords(index, h, c)
+            put(c)
+            ev.addBatch(event.getHistoricalEventTime(h), arrayOf(c), event.metaState)
+        }
+        if (history > 0) {
+            event.getPointerCoords(index, c)
+            put(c)
+            ev.addBatch(event.eventTime, arrayOf(c), event.metaState)
+        }
+        // The readout follows the last point.
+        snap.track(rulerPt[0], rulerPt[1])
+        rulerLayer.snap = snap
+        rulerLayer.readoutX = rulerPt[0]
+        rulerLayer.readoutY = rulerPt[1]
+        rulerLayer.invalidate()
+        return ev
+    }
+
+    private fun endRulerSnap() {
+        if (rulerSnap == null && rulerLayer.snap == null) return
+        rulerSnap = null
+        rulerLayer.snap = null
+        rulerLayer.invalidate()
+    }
+
+    // Finger gestures on the ruler: one finger moves it, two turn it (snapping to 15° steps) and
+    // resize it, or put it away with a pinch in when it can't be resized.
+
+    private var rulerGesture = false
+    private var rulerClosed = false
+    private var rulerWorking = RulerState()
+    private var rulerA = MotionEvent.INVALID_POINTER_ID
+    private var rulerB = MotionEvent.INVALID_POINTER_ID
+    private var rulerLastX = 0f
+    private var rulerLastY = 0f
+    private var rulerStart = RulerState()
+    private var rulerStartVec = 0f
+    private var rulerStartSpan = 0f
+    private var rulerStartMidX = 0f
+    private var rulerStartMidY = 0f
+    private var rulerSnappedAngle = false
+
+    private fun handleRulerTouch(event: MotionEvent): Boolean {
+        if (!rulerGesture) {
+            val shape = rulerLayer.shape ?: return false
+            if (event.actionMasked != MotionEvent.ACTION_DOWN || mode != Mode.IDLE) return false
+            if (isStylus(event.getToolType(0))) return false
+            if (!shape.contains(event.x, event.y, 6 * density)) return false
+            scroller.forceFinished(true)
+            rulerGesture = true
+            rulerClosed = false
+            rulerWorking = ruler
+            rulerA = event.getPointerId(0)
+            rulerB = MotionEvent.INVALID_POINTER_ID
+            beginRulerDrag(event, 0)
+            return true
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = event.actionIndex
+                if (isStylus(event.getToolType(i))) {
+                    // The pen comes down while a finger holds the ruler: the ruler stays, the pen draws.
+                    endRulerGesture()
+                    beginSinglePointer(event, i)
+                } else if (rulerB == MotionEvent.INVALID_POINTER_ID && !rulerClosed) {
+                    rulerB = event.getPointerId(i)
+                    beginRulerTwo(event)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> if (!rulerClosed) moveRuler(event)
+            MotionEvent.ACTION_POINTER_UP -> {
+                val id = event.getPointerId(event.actionIndex)
+                if (id == rulerA || id == rulerB) {
+                    val remaining = if (id == rulerA) rulerB else rulerA
+                    rulerA = remaining
+                    rulerB = MotionEvent.INVALID_POINTER_ID
+                    rulerLayer.turning = null
+                    val idx = if (remaining == MotionEvent.INVALID_POINTER_ID) -1 else event.findPointerIndex(remaining)
+                    if (idx >= 0) beginRulerDrag(event, idx)
+                    rulerLayer.invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> endRulerGesture()
+        }
+        return true
+    }
+
+    private fun beginRulerDrag(event: MotionEvent, index: Int) {
+        rulerLastX = event.getX(index)
+        rulerLastY = event.getY(index)
+    }
+
+    private fun beginRulerTwo(event: MotionEvent) {
+        val a = event.findPointerIndex(rulerA)
+        val b = event.findPointerIndex(rulerB)
+        if (a < 0 || b < 0) return
+        rulerStart = rulerWorking
+        rulerStartVec = atan2(event.getY(b) - event.getY(a), event.getX(b) - event.getX(a))
+        rulerStartSpan = hypot(event.getX(b) - event.getX(a), event.getY(b) - event.getY(a)).coerceAtLeast(1f)
+        rulerStartMidX = (event.getX(a) + event.getX(b)) / 2
+        rulerStartMidY = (event.getY(a) + event.getY(b)) / 2
+        rulerSnappedAngle = false
+    }
+
+    private fun moveRuler(event: MotionEvent) {
+        val a = event.findPointerIndex(rulerA)
+        val b = if (rulerB == MotionEvent.INVALID_POINTER_ID) -1 else event.findPointerIndex(rulerB)
+        if (a < 0) return
+        if (b >= 0) {
+            val vec = atan2(event.getY(b) - event.getY(a), event.getX(b) - event.getX(a))
+            val span = hypot(event.getX(b) - event.getX(a), event.getY(b) - event.getY(a))
+            val ratio = span / rulerStartSpan
+            if (!rulerStart.resizable && ratio < RULER_CLOSE_RATIO) {
+                // Pinched in: put the ruler away.
+                rulerClosed = true
+                rulerWorking = rulerWorking.copy(on = false)
+                rulerLayer.turning = null
+                applyRuler()
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                return
+            }
+            val (angle, snapped) = snapRotation(rulerStart.angle + Math.toDegrees((vec - rulerStartVec).toDouble()).toFloat())
+            if (snapped && !rulerSnappedAngle) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            rulerSnappedAngle = snapped
+            val midX = (event.getX(a) + event.getX(b)) / 2
+            val midY = (event.getY(a) + event.getY(b)) / 2
+            var next = rulerStart.copy(
+                angle = angle,
+                fx = rulerStart.fx + (midX - rulerStartMidX) / width,
+                fy = rulerStart.fy + (midY - rulerStartMidY) / height,
+            )
+            if (rulerStart.resizable) next = clampSize(next, sizeDp(rulerStart) * ratio)
+            rulerWorking = next
+            rulerLayer.turning = "${normalizeDeg(angle).roundToInt() % 360}°"
+            onRulerTurning(rulerWorking.angle)
+        } else {
+            val x = event.getX(a)
+            val y = event.getY(a)
+            rulerWorking = rulerWorking.copy(fx = rulerWorking.fx + (x - rulerLastX) / width, fy = rulerWorking.fy + (y - rulerLastY) / height)
+            rulerLastX = x
+            rulerLastY = y
+        }
+        rulerWorking = rulerWorking.copy(fx = rulerWorking.fx.coerceIn(0f, 1f), fy = rulerWorking.fy.coerceIn(0f, 1f))
+        applyRuler()
+    }
+
+    private fun applyRuler() {
+        rulerLayer.shape = if (rulerWorking.on && width > 0) RulerShape(rulerWorking, width, height, density) else null
+    }
+
+    private fun endRulerGesture() {
+        if (!rulerGesture) return
+        rulerGesture = false
+        rulerLayer.turning = null
+        ruler = rulerWorking
+        rulerLayer.invalidate()
+        onRulerChanged(rulerWorking)
+    }
+
     // Laser pointer: shown on its own layer, nothing is saved or undone.
 
     private fun startLaser(event: MotionEvent, index: Int, stylus: Boolean) {
@@ -771,7 +994,27 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // Drawing
 
     private fun startDraw(event: MotionEvent, index: Int, stylus: Boolean) {
-        val region = regionForNewStroke(toDocX(event.getX(index)), toDocY(event.getY(index))) ?: return
+        // With the ruler out, the pen and highlighter follow an edge they start near, and draw
+        // nothing on the ruler itself.
+        val shape = rulerLayer.shape
+        var snap: RulerSnap? = null
+        if (shape != null && (tool == Tool.PEN || tool == Tool.HIGHLIGHTER)) {
+            val x = event.getX(index)
+            val y = event.getY(index)
+            snap = shape.snapAt(x, y, reach = RULER_REACH_DP * density, inside = RULER_INSIDE_DP * density, offset = brush.size * scale / 2)
+            if (snap == null && shape.contains(x, y)) {
+                activePointerId = event.getPointerId(index)
+                activeIsStylus = stylus
+                mode = Mode.BLOCKED
+                return
+            }
+        }
+        if (snap != null) {
+            snap.project(event.getX(index), event.getY(index), rulerPt)
+        } else {
+            rulerPt[0] = event.getX(index); rulerPt[1] = event.getY(index)
+        }
+        val region = regionForNewStroke(toDocX(rulerPt[0]), toDocY(rulerPt[1])) ?: return
         val screenToDoc = Matrix().also { docToScreen.invert(it) }
         val strokeToDoc = Matrix().apply { setTranslate(region.originX, region.originY) }
 
@@ -782,17 +1025,30 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         // The fast ink layer isn't filtered, so in night mode it gets the night colour directly.
         val night = showsNight(toDocX(event.getX(index)), toDocY(event.getY(index)))
         val live = if (night) brush.copyWithColorIntArgb(NightMode.color(brush.colorIntArgb)) else brush
-        val id = inProgressLayer.startStroke(event, activePointerId, live, screenToDoc, strokeToDoc)
+        val id = if (snap != null) {
+            rulerSnap = snap
+            val ev = snappedEvent(event, index, MotionEvent.ACTION_DOWN, snap)
+            inProgressLayer.startStroke(ev, activePointerId, live, screenToDoc, strokeToDoc).also { ev.recycle() }
+        } else {
+            inProgressLayer.startStroke(event, activePointerId, live, screenToDoc, strokeToDoc)
+        }
         strokeRegions[id] = region.key
         if (night) strokeBrushes[id] = brush
-        if (scribbleToErase && tool == Tool.PEN) scribbleStrokes += id
+        if (scribbleToErase && tool == Tool.PEN && snap == null) scribbleStrokes += id
         activeStrokeId = id
         mode = Mode.DRAW
     }
 
     private fun moveDraw(event: MotionEvent) {
         val id = activeStrokeId ?: return
-        if (event.findPointerIndex(activePointerId) < 0) return
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        rulerSnap?.let { snap ->
+            // Along the ruler: no prediction (it would be bent off the edge's line anyway).
+            val ev = snappedEvent(event, index, MotionEvent.ACTION_MOVE, snap)
+            try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
+            return
+        }
         predictor.record(event)
         val prediction = predictor.predict()
         try {
@@ -1081,6 +1337,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         inProgressLayer.cancelStroke(id, event)
                         strokeRegions.remove(id)
                         strokeBrushes.remove(id)
+                    } else if (rulerSnap != null && event.findPointerIndex(activePointerId) >= 0) {
+                        val ev = snappedEvent(event, event.findPointerIndex(activePointerId), MotionEvent.ACTION_UP, rulerSnap!!)
+                        inProgressLayer.finishStroke(ev, activePointerId, id)
+                        ev.recycle()
                     } else {
                         predictor.record(event)
                         inProgressLayer.finishStroke(event, activePointerId, id)
@@ -1111,8 +1371,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
             Mode.LASER -> laserLayer.up(event.eventTime)
-            Mode.IDLE -> Unit
+            Mode.IDLE, Mode.BLOCKED -> Unit
         }
+        endRulerSnap()
         resetPointer()
     }
 
@@ -1131,6 +1392,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.LASER -> laserLayer.up(event.eventTime)
             else -> Unit
         }
+        endRulerSnap()
         resetPointer()
     }
 
@@ -2752,6 +3014,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private companion object {
+        /** A stroke starting this far outside a ruler edge (or this far on it) follows the edge. */
+        const val RULER_REACH_DP = 28f
+        const val RULER_INSIDE_DP = 14f
+        /** A pinch to below this fraction of its start puts a ruler that can't be resized away. */
+        const val RULER_CLOSE_RATIO = 0.55f
         /** A scribble must be at least this long on screen (shorter ones are letters or dots). */
         const val SCRIBBLE_MIN_LENGTH_DP = 12f
         /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
