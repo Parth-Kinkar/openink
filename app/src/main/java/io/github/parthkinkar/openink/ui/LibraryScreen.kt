@@ -245,11 +245,12 @@ fun LibraryScreen(
         val wide = maxWidth >= 1000.dp
         val sidebar = wide && !settings.sidebarCollapsed
         val navPage = if (folder != null) LibraryPage.FOLDERS else page
+        val topFolderCount = state.folders.count { it.parentId == null }
         Row(Modifier.fillMaxSize()) {
             if (sidebar) {
                 LibrarySidebar(
                     page = if (tagged) null else navPage,
-                    folderCount = state.folders.size,
+                    folderCount = topFolderCount,
                     notebookCount = state.notebooks.size,
                     favouriteCount = state.notebooks.count { it.favorite },
                     tags = state.sortedTags,
@@ -324,7 +325,8 @@ fun LibraryScreen(
                             sortFolders(state.folders.filter { t(it.tags) }, sort, state).map { Entry.FolderEntry(it) } +
                                 sortNotebooks(state.notebooks.filter { t(it.tags) }, sort).map { Entry.NotebookEntry(it) }
                         }
-                        page == LibraryPage.FOLDERS -> sortFolders(state.folders.filter(::folderMatches), sort, state).map { Entry.FolderEntry(it) }
+                        // The top level only (a folder moved into another one leaves this page); a filter searches every depth.
+                        page == LibraryPage.FOLDERS -> sortFolders(if (q.isEmpty()) state.foldersIn(null) else state.folders.filter(::folderMatches), sort, state).map { Entry.FolderEntry(it) }
                         page == LibraryPage.NOTEBOOKS -> {
                             val nbs = state.notebooks.filter(::nbMatches)
                             if (settings.notebooksByFolder) {
@@ -540,7 +542,7 @@ fun LibraryScreen(
                         },
                         count = when {
                             folder != null || page == LibraryPage.HOME || tagged -> null
-                            page == LibraryPage.FOLDERS -> state.folders.size
+                            page == LibraryPage.FOLDERS -> topFolderCount
                             page == LibraryPage.NOTEBOOKS -> state.notebooks.size
                             else -> null
                         },
@@ -626,9 +628,9 @@ fun LibraryScreen(
                                     }
                                     spacer("s1", 10.dp)
                                 }
-                                val folders = sortFolders(state.folders, sort, state)
+                                val folders = sortFolders(state.foldersIn(null), sort, state)
                                 full("h:folders") {
-                                    OiSectionHeader("Folders", state.folders.size.takeIf { it > 0 }, linkLabel = if (state.folders.size > preview) "All ${state.folders.size} folders" else null, onLink = { goPage(LibraryPage.FOLDERS) })
+                                    OiSectionHeader("Folders", topFolderCount.takeIf { it > 0 }, linkLabel = if (topFolderCount > preview) "All $topFolderCount folders" else null, onLink = { goPage(LibraryPage.FOLDERS) })
                                 }
                                 folders.take(preview).forEach { f -> item(key = "f:" + f.id) { Card(Entry.FolderEntry(f)) } }
                                 item(key = "new:folder") { NewItemCard(Sym.CreateNewFolder, "New folder", Modifier.fillMaxWidth().height(132.dp)) { dialog = DialogState.NewFolder(null) } }
