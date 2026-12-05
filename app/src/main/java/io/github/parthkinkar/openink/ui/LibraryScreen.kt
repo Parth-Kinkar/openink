@@ -197,7 +197,8 @@ fun LibraryScreen(
     }
 
     // What the page shows. Search on Home looks through everything; elsewhere it filters the page.
-    val searching = folder == null && page == LibraryPage.HOME && q.isNotEmpty()
+    // With tags picked, the field filters the tagged items instead of searching.
+    val searching = folder == null && page == LibraryPage.HOME && q.isNotEmpty() && selectedTags.isEmpty()
     val tagged = folder == null && selectedTags.isNotEmpty() && !searching
     fun nbMatches(n: NotebookMeta) = q.isEmpty() || n.title.contains(q, true) || n.id in contentHits
     fun folderMatches(f: Folder) = q.isEmpty() || f.name.contains(q, true)
@@ -288,6 +289,7 @@ fun LibraryScreen(
                     onPage = ::goPage,
                     onTags = { dialog = DialogState.ManageTags },
                     onSettings = onOpenSettings,
+                    tagsSelected = tagged,
                     newButton = {
                         Box {
                             Box(
@@ -322,8 +324,8 @@ fun LibraryScreen(
                         }
                         tagged -> {
                             fun t(tags: List<String>) = tags.any { it in selectedTags }
-                            sortFolders(state.folders.filter { t(it.tags) }, sort, state).map { Entry.FolderEntry(it) } +
-                                sortNotebooks(state.notebooks.filter { t(it.tags) }, sort).map { Entry.NotebookEntry(it) }
+                            sortFolders(state.folders.filter { t(it.tags) && folderMatches(it) }, sort, state).map { Entry.FolderEntry(it) } +
+                                sortNotebooks(state.notebooks.filter { t(it.tags) && nbMatches(it) }, sort).map { Entry.NotebookEntry(it) }
                         }
                         // The top level only (a folder moved into another one leaves this page); a filter searches every depth.
                         page == LibraryPage.FOLDERS -> sortFolders(if (q.isEmpty()) state.foldersIn(null) else state.folders.filter(::folderMatches), sort, state).map { Entry.FolderEntry(it) }
@@ -536,18 +538,18 @@ fun LibraryScreen(
                         wide = wide, pad = pad,
                         title = when {
                             folder != null -> folder.name
-                            tagged -> state.sortedTags.filter { it.id in selectedTags }.joinToString(", ") { it.name }
+                            tagged -> "Tagged"
                             page == LibraryPage.HOME -> if (searching) "Search" else greeting()
                             else -> page.label
                         },
                         count = when {
-                            folder != null || page == LibraryPage.HOME || tagged -> null
+                            tagged -> entries.size
+                            folder != null || page == LibraryPage.HOME -> null
                             page == LibraryPage.FOLDERS -> topFolderCount
                             page == LibraryPage.NOTEBOOKS -> state.notebooks.size
                             else -> null
                         },
                         subtitle = when {
-                            tagged -> "Tagged folders and notebooks, from the whole library"
                             folder == null && page == LibraryPage.RECENT -> "Notebooks you opened, newest first"
                             folder == null && page == LibraryPage.FAVOURITES -> "Starred notebooks, wherever they are"
                             else -> null
@@ -560,12 +562,13 @@ fun LibraryScreen(
                         query = query, onQuery = { query = it }, searchFocus = searchFocus,
                         placeholder = when {
                             folder != null -> "Search in ${folder.name}"
+                            tagged -> "Filter tagged"
                             page == LibraryPage.HOME -> "Search titles, handwriting, PDFs"
                             page == LibraryPage.FOLDERS -> "Filter folders"
                             page == LibraryPage.RECENT -> "Filter recent"
                             else -> "Filter notebooks"
                         },
-                        showSearch = !tagged,
+                        showSearch = true,
                         onCancelSearch = if (searching) ({ clearSearch() }) else null,
                         sortMenu = if (page == LibraryPage.RECENT && folder == null || searching) null else ({ open, close ->
                             SortMenuContent(sort, byFolder = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged) settings.notebooksByFolder else null,
@@ -573,7 +576,7 @@ fun LibraryScreen(
                                 onByFolder = { close(); app.settings.setNotebooksByFolder(true) })
                         }),
                         sortLabel = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged && settings.notebooksByFolder) (Sym.FolderOpen to "By folder") else (SortLabels.getValue(sort).first to SortLabels.getValue(sort).second.removePrefix("Last ").replaceFirstChar { it.uppercase() }),
-                        showViewToggle = !(folder == null && page == LibraryPage.HOME && !searching),
+                        showViewToggle = !(folder == null && page == LibraryPage.HOME && !searching && !tagged),
                         list = list, onList = { app.settings.setLibraryView(if (it) LibraryView.LIST else LibraryView.GRID) },
                         selecting = selecting,
                         canSelect = !(folder == null && page == LibraryPage.HOME && !searching) || true,
@@ -583,6 +586,7 @@ fun LibraryScreen(
                         onTag = { id -> tagFilter = if (id in selectedTags) selectedTags.toList() - id else selectedTags.toList() + id },
                         onAllTags = { tagFilter = emptyList() },
                         onEditTags = { dialog = DialogState.ManageTags },
+                        pickedTags = if (wide && tagged) state.sortedTags.filter { it.id in selectedTags } else emptyList(),
                     )
 
                     val onHome = folder == null && page == LibraryPage.HOME && !searching && !tagged
@@ -661,7 +665,7 @@ fun LibraryScreen(
                             tagged -> {
                                 val fs = entries.filterIsInstance<Entry.FolderEntry>()
                                 val ns = entries.filterIsInstance<Entry.NotebookEntry>()
-                                if (entries.isEmpty()) full("none") { EmptyBlock(Sym.Sell, c.field, c.textMuted, "Nothing with these tags yet", "Add tags with ⋯ → Tags… on a folder or notebook.") }
+                                if (entries.isEmpty()) full("none") { if (q.isNotEmpty()) NoResults(q, false) else EmptyBlock(Sym.Sell, c.field, c.textMuted, "Nothing with these tags yet", "Add tags with ⋯ → Tags… on a folder or notebook.") }
                                 if (fs.isNotEmpty()) { full("h:tf") { OiSectionHeader("Folders", fs.size, modifier = Modifier.padding(top = 6.dp, bottom = if (list) 10.dp else 0.dp)) }; entriesBlock(fs, list) }
                                 if (ns.isNotEmpty()) { full("h:tn") { OiSectionHeader("Notebooks", ns.size, modifier = Modifier.padding(top = 16.dp, bottom = if (list) 10.dp else 0.dp)) }; entriesBlock(ns, list) }
                             }
@@ -817,6 +821,8 @@ private fun TopBar(
     onTag: (String) -> Unit,
     onAllTags: () -> Unit,
     onEditTags: () -> Unit,
+    /** Wide screens on the Tagged page: the picked tags as chips under the title (tap = remove) + Clear. */
+    pickedTags: List<io.github.parthkinkar.openink.model.Tag> = emptyList(),
 ) {
     val c = Oi.colors
     @Composable
@@ -867,6 +873,13 @@ private fun TopBar(
                     if (folder != null) folderMenu()
                 }
                 if (subtitle != null) Text(subtitle, style = OiType.Body.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.textMuted)
+                if (pickedTags.isNotEmpty()) {
+                    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        pickedTags.forEach { t -> OiChip(t.name, true, { onTag(t.id) }, dot = t.colorArgb?.let { Color(it) } ?: c.textFaint, closable = true) }
+                        Text("Clear", style = OiType.Button.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.primary,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAllTags).padding(horizontal = 8.dp, vertical = 6.dp))
+                    }
+                }
             }
             if (wide) {
                 if (showSearch) Search(Modifier.width(if (onCancelSearch != null) 420.dp else 320.dp))
@@ -883,7 +896,7 @@ private fun TopBar(
         if (tags.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OiChip("All", selectedTags.isEmpty(), onAllTags)
-                tags.forEach { t -> OiChip(t.name, t.id in selectedTags, { onTag(t.id) }, dot = t.colorArgb?.let { Color(it) } ?: c.textFaint) }
+                tags.forEach { t -> OiChip(t.name, t.id in selectedTags, { onTag(t.id) }, dot = t.colorArgb?.let { Color(it) } ?: c.textFaint, closable = true) }
                 Row(Modifier.clip(RoundedCornerShape(17.dp)).clickable(onClick = onEditTags).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SymIcon(Sym.Edit, size = 16.dp, tint = c.primary)
                     Text("Edit tags", style = OiType.Button.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.primary)

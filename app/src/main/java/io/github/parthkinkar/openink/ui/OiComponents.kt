@@ -250,6 +250,8 @@ fun OiTextField(
     placeholder: String = "",
     focusRequester: FocusRequester = remember { FocusRequester() },
     onDone: () -> Unit = {},
+    /** Red outline (e.g. a name that's taken); the message goes under the field. */
+    error: Boolean = false,
 ) {
     val c = Oi.colors
     val interaction = remember { MutableInteractionSource() }
@@ -260,7 +262,7 @@ fun OiTextField(
             .height(52.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(c.field)
-            .border(2.dp, if (focused) c.primary else Color.Transparent, RoundedCornerShape(14.dp))
+            .border(2.dp, if (error) c.danger else if (focused) c.primary else Color.Transparent, RoundedCornerShape(14.dp))
             .padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -405,7 +407,7 @@ fun OiMenuLabel(text: String) {
 
 /** Filter chip: outlined, or tinted when on. An optional colour dot in front. */
 @Composable
-fun OiChip(label: String, selected: Boolean, onClick: () -> Unit, dot: Color? = null, sym: String? = null) {
+fun OiChip(label: String, selected: Boolean, onClick: () -> Unit, dot: Color? = null, sym: String? = null, closable: Boolean = false) {
     val c = Oi.colors
     Row(
         Modifier
@@ -422,6 +424,8 @@ fun OiChip(label: String, selected: Boolean, onClick: () -> Unit, dot: Color? = 
         if (dot != null) Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
         if (sym != null) SymIcon(sym, size = 16.dp, tint = if (selected) c.onPrimarySoft else c.primary)
         Text(label, style = if (selected) OiType.Button.copy(fontSize = OiType.Count.fontSize) else OiType.Count, color = if (selected) c.onPrimarySoft else c.text)
+        // A picked filter chip shows × (tapping the chip removes it).
+        if (closable && selected) SymIcon(Sym.Close, size = 16.dp, tint = c.onPrimarySoft)
     }
 }
 

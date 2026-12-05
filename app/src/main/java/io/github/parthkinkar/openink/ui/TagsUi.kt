@@ -150,7 +150,7 @@ internal fun TagEditDialog(
                 field, { field = it }, Modifier.fillMaxWidth(),
                 leading = { SymIcon(Sym.Sell, size = 20.dp, tint = color?.let { Color(it) } ?: oc.textMuted, filled = color != null) },
                 placeholder = "Tag name", focusRequester = focus,
-                onDone = { if (ok) onConfirm(trimmed, color) },
+                onDone = { if (ok) onConfirm(trimmed, color) }, error = taken,
             )
             if (taken) Text("There's already a tag with this name", style = OiType.Meta, color = oc.danger, modifier = Modifier.padding(start = 4.dp))
         }
@@ -202,51 +202,41 @@ internal fun TagsManagerDialog(state: LibraryRepository.State, library: LibraryR
     var offer by remember { mutableStateOf<Tag?>(null) } // just created: tag the same-coloured folders?
     val tags = state.sortedTags
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Tags") },
-        text = {
-            Column {
-                Text(
-                    "Give folders and notebooks tags (⋯ → Tags…). An item's first coloured tag gives it its colour; tap tags above the library to see everything with them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.size(8.dp))
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(tags, key = { it.id }) { tag ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { editing = tag }.padding(start = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TagDot(tag, 18.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(tag.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val n = state.tagUseCount(tag.id)
-                                Text(
-                                    if (n == 1) "1 item" else "$n items",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = { editing = tag }) { Icon(Icons.Outlined.Edit, "Rename or recolour ${tag.name}") }
-                            IconButton(onClick = { deleting = tag }) { Icon(Icons.Outlined.Delete, "Delete ${tag.name}") }
+    val oc = Oi.colors
+    OiDialog(onDismiss, width = 460.dp) {
+        OiDialogTitle("Tags", "An item's first coloured tag gives it its colour. Tap a tag to edit.")
+        if (tags.isEmpty()) {
+            Text("No tags yet", style = OiType.Body, color = oc.textFaint, modifier = Modifier.padding(vertical = 8.dp))
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(16.dp)).background(oc.bg).padding(vertical = 4.dp),
+            ) {
+                items(tags, key = { it.id }) { tag ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { editing = tag }.padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(10.dp).clip(CircleShape)
+                                .background(tag.colorArgb?.let { Color(it) } ?: Color.Transparent)
+                                .then(if (tag.colorArgb == null) Modifier.border(1.5.dp, oc.textFaint, CircleShape) else Modifier),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(tag.name, style = OiType.LabelStrong, color = oc.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val n = state.tagUseCount(tag.id)
+                            Text(if (n == 1) "1 item" else "$n items", style = OiType.Meta, color = oc.textFaint)
                         }
+                        OiIconButton(Sym.Edit, "Rename or recolour ${tag.name}", { editing = tag }, size = 40.dp, iconSize = 20.dp, background = Color.Transparent)
+                        OiIconButton(Sym.Delete, "Delete ${tag.name}", { deleting = tag }, size = 40.dp, iconSize = 20.dp, background = Color.Transparent)
                     }
                 }
-                if (tags.isEmpty()) {
-                    Text("No tags yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
-                }
-                TextButton(onClick = { creating = true }) {
-                    Icon(Icons.Outlined.Add, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("New tag")
-                }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+        OiDialogActions(start = { OiButton("New tag", { creating = true }, kind = OiButtonKind.Text, sym = Sym.Add) }) {
+            OiButton("Done", onDismiss)
+        }
+    }
 
     val names = tags.map { it.name.lowercase() }.toSet()
     if (creating) {

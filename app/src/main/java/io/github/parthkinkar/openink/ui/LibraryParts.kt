@@ -317,7 +317,10 @@ internal fun ListColumnHeader(showTags: Boolean, sort: LibrarySort, onSort: (Lib
     val c = Oi.colors
     val byName = sort == LibrarySort.NAME_ASC || sort == LibrarySort.NAME_DESC
     val dateLabel = if (sort == LibrarySort.CREATED) "Created" else "Modified"
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(
+        modifier.padding(bottom = 10.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(12.dp)).background(c.card).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Spacer(Modifier.width(44.dp))
         Box(Modifier.weight(1f)) {
             Row(
@@ -490,7 +493,10 @@ private fun NavItem(sym: String, label: String, selected: Boolean, count: Int?, 
 }
 
 /** Google Drive status for the sidebar card / rail button. */
-internal data class SyncLook(val sym: String, val tint: Color, val title: String, val line: String)
+internal data class SyncLook(val sym: String, val tint: Color, val title: String, val line: String, val state: SyncCardState = SyncCardState.NORMAL)
+
+/** NORMAL: muted line; ACTIVE: syncing (line and rail button in `primary`); ERROR: red-tinted card. */
+internal enum class SyncCardState { NORMAL, ACTIVE, ERROR }
 
 @Composable
 internal fun syncLook(): SyncLook {
@@ -499,9 +505,9 @@ internal fun syncLook(): SyncLook {
     val c = Oi.colors
     return when {
         !s.enabled -> SyncLook(Sym.CloudOff, c.textMuted, "Google Drive", "Off · turn on in Settings")
-        s.needsReconnect -> SyncLook(Sym.Error, c.danger, "Google Drive", "Connect again in Settings")
-        s.error != null -> SyncLook(Sym.Error, c.danger, "Google Drive", "Couldn't sync · see Settings")
-        s.running -> SyncLook(Sym.CloudSync, c.primary, "Google Drive", "Syncing…")
+        s.needsReconnect -> SyncLook(Sym.Error, c.danger, "Google Drive", "Connect again in Settings", SyncCardState.ERROR)
+        s.error != null -> SyncLook(Sym.Error, c.danger, "Google Drive", "Couldn't sync · see Settings", SyncCardState.ERROR)
+        s.running -> SyncLook(Sym.CloudSync, c.primary, "Google Drive", "Syncing…", SyncCardState.ACTIVE)
         s.lastSync > 0 -> SyncLook(Sym.CloudDone, OiAccent.SyncGreen, "Google Drive", "Synced " + relativeTime(s.lastSync).replaceFirstChar { it.lowercase() })
         else -> SyncLook(Sym.CloudSync, c.textMuted, "Google Drive", "Waiting to sync")
     }
@@ -517,7 +523,17 @@ internal fun updateWaiting(): Boolean {
 }
 
 @Composable
-private fun Dot() = Box(Modifier.size(8.dp).clip(CircleShape).background(Oi.colors.primary))
+private fun Dot(color: Color = Oi.colors.primary) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+
+/** The small "Update" pill beside Settings while a newer version waits. */
+@Composable
+private fun UpdatePill() {
+    val c = Oi.colors
+    Text(
+        "Update", style = OiType.Button.copy(fontSize = OiType.Caps.fontSize), color = c.onPrimarySoft,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(c.primarySoft).padding(horizontal = 9.dp, vertical = 3.dp),
+    )
+}
 
 /** Wide-screen sidebar (264 dp). */
 @Composable
@@ -588,20 +604,29 @@ internal fun LibrarySidebar(
             }
         }
         val sync = syncLook()
+        val err = sync.state == SyncCardState.ERROR
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.field).clickable(onClick = onSettings).padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(if (err) c.danger.copy(alpha = 0.12f) else c.field)
+                .then(if (err) Modifier.border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp)) else Modifier)
+                .clickable(onClick = onSettings).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SymIcon(sync.sym, tint = sync.tint)
             Column {
                 Text(sync.title, style = OiType.Button.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.text)
-                Text(sync.line, style = OiType.Meta, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    sync.line, style = OiType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = when (sync.state) { SyncCardState.ERROR -> c.danger; SyncCardState.ACTIVE -> c.primary; else -> c.textMuted },
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
         val waiting = updateWaiting()
-        NavItem(Sym.Settings, if (waiting) "Settings · update" else "Settings", false, null, onSettings, trailing = if (waiting) ({ Dot() }) else null)
+        NavItem(Sym.Settings, "Settings", false, null, onSettings, trailing = if (waiting) ({
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { UpdatePill(); Dot() }
+        }) else null)
     }
 }
 
@@ -615,6 +640,7 @@ internal fun LibraryRail(
     onTags: () -> Unit,
     onSettings: () -> Unit,
     newButton: @Composable () -> Unit,
+    tagsSelected: Boolean = false,
 ) {
     val c = Oi.colors
     Column(
@@ -630,10 +656,16 @@ internal fun LibraryRail(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val labels = mapOf(LibraryPage.FOLDERS to "Folders", LibraryPage.NOTEBOOKS to "Notebooks")
             LibraryPage.entries.forEach { p -> RailItem(p.sym, labels[p] ?: p.label, page == p) { onPage(p) } }
-            RailItem(Sym.Sell, "Tags", false, onTags)
+            RailItem(Sym.Sell, "Tags", tagsSelected, onTags)
         }
         val sync = syncLook()
-        OiIconButton(sync.sym, sync.title + ": " + sync.line, onSettings, size = 48.dp, tint = sync.tint)
+        Box {
+            OiIconButton(
+                sync.sym, sync.title + ": " + sync.line, onSettings, size = 48.dp, tint = sync.tint,
+                background = when (sync.state) { SyncCardState.ERROR -> c.danger.copy(alpha = 0.14f); SyncCardState.ACTIVE -> c.primarySoft; else -> c.field },
+            )
+            if (sync.state == SyncCardState.ERROR) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) { Dot(c.danger) }
+        }
         Box {
             OiIconButton(Sym.Settings, "Settings", onSettings, size = 48.dp, iconSize = 24.dp, background = Color.Transparent)
             if (updateWaiting()) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) { Dot() }

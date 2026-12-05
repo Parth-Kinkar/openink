@@ -163,7 +163,7 @@ private fun Color.luminanceLight() = (0.299f * red + 0.587f * green + 0.114f * b
 
 /** Folder pill ("University ▾") with a menu of every folder: where something new goes. */
 @Composable
-internal fun FolderPicker(state: LibraryRepository.State, folderId: String?, onPick: (String?) -> Unit) {
+internal fun FolderPicker(state: LibraryRepository.State, folderId: String?, label: String = "Save in", onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val folder = state.folder(folderId)
     Box {
@@ -175,7 +175,9 @@ internal fun FolderPicker(state: LibraryRepository.State, folderId: String?, onP
         }
         OiMenu(open, { open = false }, width = 300.dp) {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                OiMenuLabel(label)
                 OiMenuItem("Library (no folder)", Sym.Home, { open = false; onPick(null) }, selected = folderId == null)
+                if (state.folders.isNotEmpty()) OiMenuDivider()
                 folderTree(state).forEach { (f, depth) ->
                     Row(Modifier.padding(start = (depth * 18).dp)) {
                         OiMenuItem(f.name, Sym.Folder, { open = false; onPick(f.id) }, selected = f.id == folderId, iconTint = folderIconColor(state.folderColor(f)))
@@ -311,7 +313,7 @@ internal fun NewFolderDialog2(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Inside", style = OiType.Body, color = Oi.colors.textMuted)
-            FolderPicker(state, parent) { parent = it }
+            FolderPicker(state, parent, label = "Inside") { parent = it }
         }
         OiDialogActions {
             OiButton("Cancel", onDismiss, kind = OiButtonKind.Text)
@@ -322,17 +324,20 @@ internal fun NewFolderDialog2(
 
 /** Rename a folder or notebook (the name starts selected). */
 @Composable
-internal fun RenameDialog2(title: String, initial: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun RenameDialog2(
+    title: String, initial: String, onRename: (String) -> Unit, onDismiss: () -> Unit,
+    confirmLabel: String = "Rename", leading: (@Composable () -> Unit)? = null,
+) {
     var name by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     val done = { if (name.text.isNotBlank()) onRename(name.text.trim()) }
     OiDialog(onDismiss, width = 440.dp) {
         OiDialogTitle(title)
-        OiTextField(name, { name = it }, focusRequester = focus, onDone = done)
+        OiTextField(name, { name = it }, leading = leading, focusRequester = focus, onDone = done)
         LaunchedEffect(Unit) { focus.requestFocus() }
         OiDialogActions {
             OiButton("Cancel", onDismiss, kind = OiButtonKind.Text)
-            OiButton("Rename", done, enabled = name.text.isNotBlank())
+            OiButton(confirmLabel, done, enabled = name.text.isNotBlank())
         }
     }
 }
@@ -415,7 +420,9 @@ internal fun MoveDialog2(
             open = open + listOfNotNull(parent)
             picked = f.id
             naming = false
-        }, { naming = false })
+        }, { naming = false }, confirmLabel = "Create", leading = {
+            SymIcon(Sym.Folder, size = 22.dp, tint = folderIconColor(FolderColors[0]), filled = true)
+        })
     }
 }
 
