@@ -89,6 +89,10 @@ data class AppSettings(
     val skippedUpdate: String = "",
     val libraryView: LibraryView = LibraryView.GRID,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
+    /** The library's sidebar is folded into the narrow rail (wide screens; narrow ones always use the rail). */
+    val sidebarCollapsed: Boolean = false,
+    /** All notebooks is grouped by folder (notebooks without a folder first), each group in [librarySort] order. */
+    val notebooksByFolder: Boolean = true,
     /** Model chosen for summaries on the AI models page (catalogue id or "import:<id>"); empty = the recommended one. */
     val summaryModel: String = "",
     /** AI model downloads may use mobile data too (off: Wi-Fi only). */
@@ -142,6 +146,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
     private val keyLibraryView = stringPreferencesKey("library_view")
     private val keyLibrarySort = stringPreferencesKey("library_sort")
+    private val keySidebarCollapsed = booleanPreferencesKey("library_sidebar_collapsed")
+    private val keyNotebooksByFolder = booleanPreferencesKey("library_notebooks_by_folder")
     private val keySummaryModel = stringPreferencesKey("ai_summary_model")
     private val keyModelsMobileData = booleanPreferencesKey("ai_models_mobile_data")
     private val keyAiEngine = stringPreferencesKey("ai_engine")
@@ -172,6 +178,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             skippedUpdate = this[keySkippedUpdate].orEmpty(),
             libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
             librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
+            sidebarCollapsed = this[keySidebarCollapsed] ?: false,
+            notebooksByFolder = this[keyNotebooksByFolder] ?: true,
             summaryModel = this[keySummaryModel].orEmpty(),
             modelsMobileData = this[keyModelsMobileData] ?: false,
             aiEngine = this[keyAiEngine] ?: "local",
@@ -281,6 +289,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     fun setLibraryView(view: LibraryView) = save { it[keyLibraryView] = view.name }
+    fun setSidebarCollapsed(collapsed: Boolean) = save { it[keySidebarCollapsed] = collapsed }
+    fun setNotebooksByFolder(byFolder: Boolean) = save { it[keyNotebooksByFolder] = byFolder }
 
     fun setLibrarySort(sort: LibrarySort) = save { it[keyLibrarySort] = sort.name }
 

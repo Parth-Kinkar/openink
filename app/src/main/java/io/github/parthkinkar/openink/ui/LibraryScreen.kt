@@ -1,16 +1,10 @@
 package io.github.parthkinkar.openink.ui
 
-import android.graphics.BitmapFactory
 import android.net.Uri
-import kotlinx.coroutines.delay
-import io.github.parthkinkar.openink.ai.SearchHit
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +13,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,52 +27,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
-import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.AllInclusive
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,53 +41,45 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.ai.SearchHit
 import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.settings.LibrarySort
 import io.github.parthkinkar.openink.settings.LibraryView
-import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
+import kotlinx.coroutines.launch
 
-/** The six quick folder colours (⋯ menu); the first is the default. "Custom colour…" picks any other. */
+/** The six quick folder colours (⋯ menu, New folder); the first is the default. */
 internal val FolderColors = listOf(
     Color(0xFF62A0FF), // blue (default)
     Color(0xFFDD6BF5), // purple
@@ -145,24 +93,7 @@ internal val FolderColors = listOf(
 internal fun LibraryRepository.State.folderColor(folder: Folder): Color =
     folderColorArgb(folder)?.let { Color(it) } ?: FolderColors[0]
 
-/** Text and icons drawn on a folder of colour [c]. */
-private fun onFolderColor(c: Color) = if (c.luminance() > 0.5f) Color(0xFF1B1B1F) else Color.White
-
-/** What a menu or dialog is acting on. */
-private sealed interface Target {
-    val id: String
-    val name: String
-    data class FolderItem(val folder: Folder) : Target {
-        override val id get() = folder.id
-        override val name get() = folder.name
-    }
-    data class NotebookItem(val notebook: NotebookMeta) : Target {
-        override val id get() = notebook.id
-        override val name get() = notebook.title
-    }
-}
-
-/** One card in the library grid or list. [key] is also its key in the lazy grid. */
+/** One card or row. [key] is also its key in the lazy grid. */
 private sealed interface Entry {
     val key: String
     data class FolderEntry(val folder: Folder) : Entry {
@@ -171,22 +102,6 @@ private sealed interface Entry {
     data class NotebookEntry(val notebook: NotebookMeta) : Entry {
         override val key get() = "n:" + notebook.id
     }
-}
-
-private sealed interface DialogState {
-    data object NewFolder : DialogState
-    data object NewNotebook : DialogState
-    data class Rename(val target: Target) : DialogState
-    data class Move(val target: Target) : DialogState
-    data class Delete(val target: Target) : DialogState
-    data class Export(val notebook: NotebookMeta) : DialogState
-    data class FolderColor(val folder: Folder) : DialogState
-    data object MoveMany : DialogState
-    data object DeleteMany : DialogState
-    data class ExportMany(val notebooks: List<NotebookMeta>) : DialogState
-    data class Tags(val target: Target) : DialogState
-    data object TagsMany : DialogState
-    data object ManageTags : DialogState
 }
 
 private fun sortFolders(list: List<Folder>, sort: LibrarySort, state: LibraryRepository.State): List<Folder> = when (sort) {
@@ -205,6 +120,27 @@ private fun sortNotebooks(list: List<NotebookMeta>, sort: LibrarySort): List<Not
     LibrarySort.CUSTOM -> list.sortedWith(compareBy({ it.position }, { it.createdAt }))
 }
 
+private val SortLabels = mapOf(
+    LibrarySort.MODIFIED to (Sym.Schedule to "Last modified"),
+    LibrarySort.CREATED to (Sym.CalendarAddOn to "Date created"),
+    LibrarySort.NAME_ASC to (Sym.SortByAlpha to "Name A–Z"),
+    LibrarySort.NAME_DESC to (Sym.SortByAlpha to "Name Z–A"),
+    LibrarySort.CUSTOM to (Sym.DragIndicator to "Custom (drag)"),
+)
+
+/** "p. 3 · “…the words around the first match…” +2 more". */
+private fun matchSummary(hits: List<SearchHit>, query: String): String {
+    val first = hits.first()
+    val line = first.line.trim()
+    val at = line.indexOf(query.trim(), ignoreCase = true)
+    val from = (at - 24).coerceAtLeast(0)
+    val to = (from + 70).coerceAtMost(line.length)
+    val snippet = (if (from > 0) "…" else "") + line.substring(from, to) + (if (to < line.length) "…" else "")
+    val where = first.page?.let { "p. ${it + 1} · " }.orEmpty()
+    val more = if (hits.size > 1) "  +${hits.size - 1} more" else ""
+    return "$where“$snippet”$more"
+}
+
 @Composable
 fun LibraryScreen(
     folderId: String?,
@@ -218,1201 +154,976 @@ fun LibraryScreen(
     val library = app.library
     val state by library.state.collectAsState()
     val settings by app.settings.state.collectAsState()
+    val c = Oi.colors
     var dialog by remember { mutableStateOf<DialogState?>(null) }
 
-    // A folder deleted elsewhere (or a bad id) falls back to the top level.
+    // Where we are: a folder (when [folderId] points at one), else one of the sidebar's pages.
     val folder = state.folder(folderId)
     val currentId = folder?.id
+    var pageName by rememberSaveable { mutableStateOf(LibraryPage.HOME.name) }
+    val page = LibraryPage.valueOf(pageName)
 
-    // Search and the Favourites filter look through the whole library (a flat list of results).
     var query by rememberSaveable { mutableStateOf("") }
-    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
-    // Tag filter: items with any of these tags (tags deleted meanwhile drop out).
     var tagFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
-    val results = query.isNotBlank() || favoritesOnly || selectedTags.isNotEmpty()
+    val q = query.trim()
 
-    // The sort just picked (or switched to Custom by a drag) applies at once; settings save in the background.
     var pickedSort by remember { mutableStateOf<LibrarySort?>(null) }
     val sort = pickedSort ?: settings.librarySort
-    fun chooseSort(s: LibrarySort) {
-        pickedSort = s
-        app.settings.setLibrarySort(s)
-    }
-    val view = settings.libraryView
+    fun chooseSort(s: LibrarySort) { pickedSort = s; app.settings.setLibrarySort(s) }
+    val list = settings.libraryView == LibraryView.LIST
 
-    // Select mode: picked cards by entry key.
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    fun endSelecting() {
-        selecting = false
-        picked = emptySet()
+    fun endSelecting() { selecting = false; picked = emptySet() }
+    LaunchedEffect(currentId, page, selectedTags) { endSelecting() }
+
+    val focus = LocalFocusManager.current
+    fun clearSearch() { query = ""; focus.clearFocus() }
+    fun goPage(p: LibraryPage) {
+        clearSearch(); tagFilter = emptyList(); pageName = p.name
+        if (folderId != null) onOpenFolder(null)
     }
-    LaunchedEffect(currentId) { endSelecting() }
+    fun openFolder(id: String?) { clearSearch(); tagFilter = emptyList(); onOpenFolder(id) }
 
     // Matches inside notebooks (handwriting, text boxes, PDF text), from the search index.
     val ai by app.ai.state.collectAsState()
     LaunchedEffect(Unit) { app.ai.requestIndex() }
-    val contentHits by produceState(emptyMap<String, List<SearchHit>>(), query, state.notebooks, ai.indexVersion) {
-        if (query.isBlank()) value = emptyMap() else {
-            delay(200) // not on every keystroke
-            value = app.ai.search(query, state.notebooks.map { it.id })
+    val contentHits by produceState(emptyMap<String, List<SearchHit>>(), q, state.notebooks, ai.indexVersion) {
+        if (q.isEmpty()) value = emptyMap() else {
+            delay(200)
+            value = app.ai.search(q, state.notebooks.map { it.id })
         }
     }
 
-    val entries: List<Entry> = remember(state, currentId, query, favoritesOnly, selectedTags, sort, contentHits) {
-        if (results) {
-            val q = query.trim()
-            // There's no hand-made order across folders: results in Custom mode are newest first.
-            val s = if (sort == LibrarySort.CUSTOM) LibrarySort.MODIFIED else sort
-            fun tagged(tags: List<String>) = selectedTags.isEmpty() || tags.any { it in selectedTags }
-            val folders = if (favoritesOnly) emptyList() else state.folders.filter { it.name.contains(q, ignoreCase = true) && tagged(it.tags) }
-            val notebooks = state.notebooks.filter {
-                (!favoritesOnly || it.favorite) && (it.title.contains(q, ignoreCase = true) || it.id in contentHits) && tagged(it.tags)
-            }
-            sortFolders(folders, s, state).map { Entry.FolderEntry(it) } + sortNotebooks(notebooks, s).map { Entry.NotebookEntry(it) }
-        } else {
-            sortFolders(state.foldersIn(currentId), sort, state).map { Entry.FolderEntry(it) } +
-                sortNotebooks(state.notebooksIn(currentId), sort).map { Entry.NotebookEntry(it) }
-        }
-    }
-    // Picks of items that were deleted (here or by sync) drop out.
+    // What the page shows. Search on Home looks through everything; elsewhere it filters the page.
+    val searching = folder == null && page == LibraryPage.HOME && q.isNotEmpty()
+    val tagged = folder == null && selectedTags.isNotEmpty() && !searching
+    fun nbMatches(n: NotebookMeta) = q.isEmpty() || n.title.contains(q, true) || n.id in contentHits
+    fun folderMatches(f: Folder) = q.isEmpty() || f.name.contains(q, true)
+
+    // Picks of items deleted meanwhile drop out.
     val pickedFolders = state.folders.filter { "f:" + it.id in picked }
     val pickedNotebooks = state.notebooks.filter { "n:" + it.id in picked }
     val pickedCount = pickedFolders.size + pickedNotebooks.size
 
-    // Back: leave select mode, then clear search/favourites, then go up one folder.
-    BackHandler(enabled = currentId != null) { onOpenFolder(folder?.parentId) }
-    BackHandler(enabled = results && !selecting) { query = ""; favoritesOnly = false; tagFilter = emptyList() }
     BackHandler(enabled = selecting) { endSelecting() }
+    BackHandler(enabled = !selecting && (q.isNotEmpty() || selectedTags.isNotEmpty())) { clearSearch(); tagFilter = emptyList() }
+    BackHandler(enabled = !selecting && q.isEmpty() && selectedTags.isEmpty() && currentId != null) { openFolder(folder?.parentId) }
+    BackHandler(enabled = !selecting && q.isEmpty() && selectedTags.isEmpty() && currentId == null && page != LibraryPage.HOME) { pageName = LibraryPage.HOME.name }
 
-    fun openFolder(id: String?) {
-        query = ""
-        favoritesOnly = false
-        tagFilter = emptyList()
-        onOpenFolder(id)
-    }
-
-    // Android's file picker, PDFs only, one or several (long-press to pick more); they become new
-    // notebooks in this folder (with several, the import asks: one each, or merged into one).
     val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onImportPdfs(uris.distinct(), currentId)
     }
 
-    // ---- Dragging (press and hold a card): reorder, or drop onto a folder to move into it ----------
-    val gridState = remember(currentId, results, view) { LazyGridState() }
-    var dragKey by remember { mutableStateOf<String?>(null) }
-    var dragOrder by remember { mutableStateOf<List<Entry>?>(null) }
-    var dropFolderId by remember { mutableStateOf<String?>(null) }
-    var pointer by remember { mutableStateOf(Offset.Zero) }
-    var grab by remember { mutableStateOf(Offset.Zero) }
-    val canDrag = !results && !selecting
-    val shown = dragOrder ?: entries
-    val haptics = LocalHapticFeedback.current
+    fun openNotebook(n: NotebookMeta) {
+        contentHits[n.id]?.firstOrNull()?.takeIf { q.isNotEmpty() }?.let { SearchJump.pending = SearchJump.Target(q, it) }
+        onOpenNotebook(n.id)
+    }
+    fun tap(e: Entry) {
+        if (selecting) { picked = if (e.key in picked) picked - e.key else picked + e.key; return }
+        when (e) {
+            is Entry.FolderEntry -> openFolder(e.folder.id)
+            is Entry.NotebookEntry -> openNotebook(e.notebook)
+        }
+    }
+    fun pathLabel(parentId: String?): String = state.pathTo(parentId).joinToString(" › ") { it.name }.ifEmpty { "Not in a folder" }
+    val onAction: (DialogState) -> Unit = { dialog = it }
 
-    /** While dragging: follows the finger, reordering the cards or picking a folder to drop into. */
-    fun followPointer() {
-        val order = dragOrder ?: return
-        val dragged = order.firstOrNull { it.key == dragKey } ?: return
-        val visible = gridState.layoutInfo.visibleItemsInfo
-        val target = visible.firstOrNull { info ->
-            info.key != dragKey &&
-                pointer.x >= info.offset.x && pointer.x < info.offset.x + info.size.width &&
-                pointer.y >= info.offset.y && pointer.y < info.offset.y + info.size.height
-        }
-        val targetEntry = target?.let { t -> order.firstOrNull { it.key == t.key } }
-        dropFolderId = null
-        val newOrder: List<Entry> = when {
-            target == null || targetEntry == null -> {
-                // Past the last card: a notebook goes to the end.
-                if (dragged !is Entry.NotebookEntry) return
-                val last = visible.lastOrNull()?.takeIf { it.index == order.lastIndex } ?: return
-                val pastLast = pointer.y >= last.offset.y + last.size.height ||
-                    (pointer.y >= last.offset.y && pointer.x >= last.offset.x + last.size.width)
-                if (!pastLast) return
-                order.filter { it.key != dragged.key } + dragged
-            }
-            // A notebook over a folder: drop it in.
-            dragged is Entry.NotebookEntry && targetEntry is Entry.FolderEntry -> {
-                dropFolderId = targetEntry.folder.id
-                return
-            }
-            // Folders and notebooks keep their own sections.
-            dragged is Entry.FolderEntry && targetEntry is Entry.NotebookEntry -> return
-            dragged is Entry.FolderEntry -> {
-                // A folder over a folder: the middle of the card = drop into it, its edges = place before/after.
-                val frac = if (view == LibraryView.LIST) (pointer.y - target.offset.y) / target.size.height
-                else (pointer.x - target.offset.x) / target.size.width
-                if (frac in 0.25f..0.75f) {
-                    dropFolderId = (targetEntry as Entry.FolderEntry).folder.id
-                    return
-                }
-                val without = order.filter { it.key != dragged.key }
-                val at = without.indexOf(targetEntry) + if (frac > 0.5f) 1 else 0
-                without.toMutableList().apply { add(at, dragged) }
-            }
-            else -> {
-                // A notebook over a notebook: it takes that notebook's place.
-                val from = order.indexOf(dragged)
-                val to = order.indexOf(targetEntry)
-                order.toMutableList().apply { add(to, removeAt(from)) }
-            }
-        }
-        if (newOrder == order) return
-        // The grid keeps its first visible item in place; when that item moves, hold the scroll still.
-        val first = gridState.firstVisibleItemIndex
-        val firstOffset = gridState.firstVisibleItemScrollOffset
-        val from = order.indexOf(dragged)
-        val to = newOrder.indexOf(dragged)
-        dragOrder = newOrder
-        if (from == first || to == first) gridState.requestScrollToItem(first, firstOffset)
+    // ---- New menu -----------------------------------------------------------------------
+    var newMenu by remember { mutableStateOf(false) }
+    val newMenuContent: @Composable () -> Unit = {
+        NewMenuItems(
+            onNotebook = { newMenu = false; dialog = DialogState.NewNotebook(currentId, NotebookKind.PAGES) },
+            onCanvas = { newMenu = false; dialog = DialogState.NewNotebook(currentId, NotebookKind.CANVAS) },
+            onPdf = { newMenu = false; pickPdfs.launch(arrayOf("application/pdf")) },
+            onFolder = { newMenu = false; dialog = DialogState.NewFolder(currentId) },
+        )
     }
 
-    fun endDrag(commit: Boolean) {
-        val order = dragOrder
-        val key = dragKey
-        val drop = dropFolderId
-        val dragged = order?.firstOrNull { it.key == key }
-        if (commit && order != null && dragged != null) {
-            if (drop != null) {
-                when (dragged) {
-                    is Entry.FolderEntry -> library.moveFolder(dragged.folder.id, drop)
-                    is Entry.NotebookEntry -> library.moveNotebook(dragged.notebook.id, drop)
-                }
-                Toast.makeText(context, "Moved to ${state.folder(drop)?.name ?: "folder"}", Toast.LENGTH_SHORT).show()
-            } else if (order.map { it.key } != entries.map { it.key }) {
-                // The order as shown becomes the hand-made order, and the sort switches to Custom.
-                library.setOrder(
-                    order.filterIsInstance<Entry.FolderEntry>().map { it.folder.id },
-                    order.filterIsInstance<Entry.NotebookEntry>().map { it.notebook.id },
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+        val wide = maxWidth >= 1000.dp
+        val sidebar = wide && !settings.sidebarCollapsed
+        val navPage = if (folder != null) LibraryPage.FOLDERS else page
+        Row(Modifier.fillMaxSize()) {
+            if (sidebar) {
+                LibrarySidebar(
+                    page = if (tagged) null else navPage,
+                    folderCount = state.folders.size,
+                    notebookCount = state.notebooks.size,
+                    favouriteCount = state.notebooks.count { it.favorite },
+                    tags = state.sortedTags,
+                    tagCounts = state.tags.associate { it.id to state.tagUseCount(it.id) },
+                    selectedTags = selectedTags,
+                    onPage = ::goPage,
+                    onTag = { id ->
+                        if (folderId != null) onOpenFolder(null)
+                        clearSearch()
+                        tagFilter = if (id in selectedTags) selectedTags.toList() - id else selectedTags.toList() + id
+                    },
+                    onManageTags = { dialog = DialogState.ManageTags },
+                    onCollapse = { app.settings.setSidebarCollapsed(true) },
+                    onSettings = onOpenSettings,
+                    newButton = {
+                        Box {
+                            Row(
+                                Modifier.fillMaxWidth().height(48.dp).shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = c.primary, spotColor = c.primary)
+                                    .clip(RoundedCornerShape(14.dp)).background(c.primary).clickable { newMenu = true }.padding(start = 16.dp, end = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SymIcon(Sym.Add, size = 24.dp, tint = c.onPrimary)
+                                Text("New", style = OiType.LabelStrong, color = c.onPrimary, modifier = Modifier.weight(1f))
+                                SymIcon(Sym.ExpandMore, size = 20.dp, tint = c.onPrimary)
+                            }
+                            OiMenu(newMenu, { newMenu = false }, width = 300.dp) { newMenuContent() }
+                        }
+                    },
                 )
-                chooseSort(LibrarySort.CUSTOM)
+            } else {
+                LibraryRail(
+                    page = if (tagged) null else navPage,
+                    showExpand = wide,
+                    onExpand = { app.settings.setSidebarCollapsed(false) },
+                    onPage = ::goPage,
+                    onTags = { dialog = DialogState.ManageTags },
+                    onSettings = onOpenSettings,
+                    newButton = {
+                        Box {
+                            Box(
+                                Modifier.size(56.dp).shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = c.primary, spotColor = c.primary)
+                                    .clip(RoundedCornerShape(18.dp)).background(c.primary).clickable { newMenu = true },
+                                contentAlignment = Alignment.Center,
+                            ) { SymIcon(Sym.Add, size = 28.dp, tint = c.onPrimary, contentDescription = "New") }
+                            OiMenu(newMenu, { newMenu = false }, offset = DpOffset(66.dp, (-56).dp), width = 300.dp) { newMenuContent() }
+                        }
+                    },
+                )
             }
-        }
-        dragOrder = null
-        dragKey = null
-        dropFolderId = null
-    }
 
-    // Scrolls the grid while a dragged card is held near its top or bottom edge.
-    val density = LocalDensity.current
-    LaunchedEffect(dragKey) {
-        if (dragKey == null) return@LaunchedEffect
-        val edge = with(density) { 90.dp.toPx() }
-        val maxSpeed = with(density) { 22.dp.toPx() }
-        while (true) {
-            withFrameNanos { }
-            val height = gridState.layoutInfo.viewportSize.height
-            val speed = when {
-                pointer.y < edge -> -maxSpeed * ((edge - pointer.y) / edge).coerceAtMost(1f)
-                pointer.y > height - edge -> maxSpeed * ((pointer.y - (height - edge)) / edge).coerceAtMost(1f)
-                else -> 0f
-            }
-            if (speed != 0f) {
-                try {
-                    gridState.scrollBy(speed)
-                } catch (e: CancellationException) {
-                    if (!isActive) throw e // only interrupted by another scroll: keep going
+            // ---- Main area ---------------------------------------------------------------
+            BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
+                val pad = if (wide) 32.dp else 24.dp
+                val gap = if (wide) 17.dp else 16.dp
+                val contentW = maxWidth - pad * 2
+                val cols = ((contentW + gap) / (190.dp + gap)).toInt().coerceAtLeast(2)
+                // Home previews fill whole rows: one row of cards on wide screens, two on narrow ones.
+                val preview = if (cols >= 5) cols - 1 else cols * 2 - 1
+                val searchFocus = remember { FocusRequester() }
+
+                // Entries in the order shown, for select all and drag.
+                val entries: List<Entry> = remember(state, currentId, page, q, contentHits, selectedTags, sort, searching, tagged, settings.notebooksByFolder) {
+                    when {
+                        folder != null -> sortFolders(state.foldersIn(currentId).filter(::folderMatches), sort, state).map { Entry.FolderEntry(it) } +
+                            sortNotebooks(state.notebooksIn(currentId).filter(::nbMatches), sort).map { Entry.NotebookEntry(it) }
+                        searching -> {
+                            state.folders.filter(::folderMatches).map { Entry.FolderEntry(it) } +
+                                state.notebooks.filter(::nbMatches).map { Entry.NotebookEntry(it) }
+                        }
+                        tagged -> {
+                            fun t(tags: List<String>) = tags.any { it in selectedTags }
+                            sortFolders(state.folders.filter { t(it.tags) }, sort, state).map { Entry.FolderEntry(it) } +
+                                sortNotebooks(state.notebooks.filter { t(it.tags) }, sort).map { Entry.NotebookEntry(it) }
+                        }
+                        page == LibraryPage.FOLDERS -> sortFolders(state.folders.filter(::folderMatches), sort, state).map { Entry.FolderEntry(it) }
+                        page == LibraryPage.NOTEBOOKS -> {
+                            val nbs = state.notebooks.filter(::nbMatches)
+                            if (settings.notebooksByFolder) {
+                                val order = listOf<String?>(null) + folderTree(state).map { it.first.id }
+                                order.flatMap { fid -> sortNotebooks(nbs.filter { it.folderId == fid }, sort) }.map { Entry.NotebookEntry(it) }
+                            } else sortNotebooks(nbs, sort).map { Entry.NotebookEntry(it) }
+                        }
+                        page == LibraryPage.RECENT -> settings.recentNotebooks.mapNotNull { state.notebook(it) }.filter(::nbMatches).map { Entry.NotebookEntry(it) }
+                        page == LibraryPage.FAVOURITES -> sortNotebooks(state.notebooks.filter { it.favorite && nbMatches(it) }, sort).map { Entry.NotebookEntry(it) }
+                        else -> emptyList()
+                    }
                 }
-                followPointer()
-            }
-        }
-    }
 
-    fun onTap(entry: Entry) {
-        if (selecting) {
-            picked = if (entry.key in picked) picked - entry.key else picked + entry.key
-            return
-        }
-        when (entry) {
-            is Entry.FolderEntry -> openFolder(entry.folder.id)
-            is Entry.NotebookEntry -> {
-                // A match inside the notebook opens it at that spot, with the search carried along.
-                contentHits[entry.notebook.id]?.firstOrNull()?.takeIf { query.isNotBlank() }?.let { SearchJump.pending = SearchJump.Target(query.trim(), it) }
-                onOpenNotebook(entry.notebook.id)
-            }
-        }
-    }
+                // ---- Dragging (folder pages): reorder, or drop onto a folder to move into it ----
+                val gridState = remember(currentId, page, list, tagged, searching) { LazyGridState() }
+                var dragKey by remember { mutableStateOf<String?>(null) }
+                var dragOrder by remember { mutableStateOf<List<Entry>?>(null) }
+                var dropFolderId by remember { mutableStateOf<String?>(null) }
+                var pointer by remember { mutableStateOf(Offset.Zero) }
+                var grab by remember { mutableStateOf(Offset.Zero) }
+                // Inside a folder, and on All folders (reorders folders, or drops one into another).
+                val canDrag = !selecting && q.isEmpty() && !searching && !tagged && (folder != null || page == LibraryPage.FOLDERS)
+                val shown = dragOrder ?: entries
+                val haptics = LocalHapticFeedback.current
 
-    /** "in ML › Week 3" for search and favourites results. */
-    fun pathLabel(parentId: String?): String =
-        state.pathTo(parentId).joinToString(" › ") { it.name }.ifEmpty { "Library" }
+                fun followPointer() {
+                    val order = dragOrder ?: return
+                    val dragged = order.firstOrNull { it.key == dragKey } ?: return
+                    val visible = gridState.layoutInfo.visibleItemsInfo
+                    val target = visible.firstOrNull { info ->
+                        info.key != dragKey && order.any { it.key == info.key } &&
+                            pointer.x >= info.offset.x && pointer.x < info.offset.x + info.size.width &&
+                            pointer.y >= info.offset.y && pointer.y < info.offset.y + info.size.height
+                    }
+                    val targetEntry = target?.let { t -> order.firstOrNull { it.key == t.key } }
+                    dropFolderId = null
+                    val newOrder: List<Entry> = when {
+                        target == null || targetEntry == null -> return
+                        dragged is Entry.NotebookEntry && targetEntry is Entry.FolderEntry -> { dropFolderId = targetEntry.folder.id; return }
+                        dragged is Entry.FolderEntry && targetEntry is Entry.NotebookEntry -> return
+                        dragged is Entry.FolderEntry -> {
+                            val frac = if (list) (pointer.y - target.offset.y) / target.size.height else (pointer.x - target.offset.x) / target.size.width
+                            if (frac in 0.3f..0.7f) { dropFolderId = (targetEntry as Entry.FolderEntry).folder.id; return }
+                            val without = order.filter { it.key != dragged.key }
+                            val at = without.indexOf(targetEntry) + if (frac > 0.5f) 1 else 0
+                            without.toMutableList().apply { add(at, dragged) }
+                        }
+                        else -> {
+                            val from = order.indexOf(dragged)
+                            val to = order.indexOf(targetEntry)
+                            order.toMutableList().apply { add(to, removeAt(from)) }
+                        }
+                    }
+                    if (newOrder == order) return
+                    val first = gridState.firstVisibleItemIndex
+                    val firstOffset = gridState.firstVisibleItemScrollOffset
+                    dragOrder = newOrder
+                    gridState.requestScrollToItem(first, firstOffset)
+                }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Header(
-            path = state.pathTo(currentId),
-            onOpenFolder = ::openFolder,
-            onNewFolder = { dialog = DialogState.NewFolder },
-            onNewNotebook = { dialog = DialogState.NewNotebook },
-            onImportPdf = { pickPdfs.launch(arrayOf("application/pdf")) },
-            onOpenSettings = onOpenSettings,
-        )
-
-        if (selecting) {
-            val allPicked = shown.isNotEmpty() && shown.all { it.key in picked }
-            SelectionBar(
-                count = pickedCount,
-                allPicked = allPicked,
-                canExport = pickedNotebooks.isNotEmpty(),
-                onSelectAll = { picked = if (allPicked) picked - shown.map { it.key }.toSet() else picked + shown.map { it.key } },
-                onMove = { dialog = DialogState.MoveMany },
-                onExport = {
-                    val order = shown.filterIsInstance<Entry.NotebookEntry>().map { it.notebook.id }
-                    dialog = DialogState.ExportMany(pickedNotebooks.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } })
-                },
-                onDelete = { dialog = DialogState.DeleteMany },
-                onTags = { dialog = DialogState.TagsMany },
-                onClose = ::endSelecting,
-            )
-        } else {
-            ToolsRow(
-                query = query,
-                onQuery = { query = it },
-                favoritesOnly = favoritesOnly,
-                onFavoritesOnly = { favoritesOnly = it },
-                sort = sort,
-                onSort = ::chooseSort,
-                view = view,
-                onView = app.settings::setLibraryView,
-                onSelect = { selecting = true },
-            )
-        }
-        TagFilterRow(
-            tags = state.sortedTags,
-            selected = selectedTags,
-            onToggle = { id -> tagFilter = if (id in selectedTags) selectedTags.toList() - id else selectedTags.toList() + id },
-            onManage = { dialog = DialogState.ManageTags },
-        )
-
-        if (results) {
-            val count = shown.size
-            val what = when {
-                selectedTags.isNotEmpty() -> "Tagged " + state.sortedTags.filter { it.id in selectedTags }.joinToString(" or ") { it.name } +
-                    (if (favoritesOnly) ", favourites" else "") + (if (query.isNotBlank()) ", matching \"${query.trim()}\"" else "")
-                favoritesOnly -> "Favourites"
-                else -> "Results"
-            }
-            Text(
-                "$what in all folders: " + if (count == 1) "1 item" else "$count items",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, top = 12.dp),
-            )
-        } else if (canDrag && shown.size > 1) {
-            Text(
-                "Press and hold a card, then drag to move it (drop it on a folder to put it inside)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, top = 8.dp),
-            )
-        }
-
-        if (shown.isEmpty()) {
-            EmptyState(
-                title = when {
-                    selectedTags.isNotEmpty() -> "Nothing with these tags here"
-                    favoritesOnly && query.isBlank() -> "No favourites yet"
-                    results -> "Nothing matches \"${query.trim()}\""
-                    currentId == null -> "No notebooks yet"
-                    else -> "This folder is empty"
-                },
-                hint = when {
-                    selectedTags.isNotEmpty() -> "Add tags with ⋯ → Tags… on a folder or notebook."
-                    favoritesOnly && query.isBlank() -> "Use ⋯ → Add to favourites on a notebook."
-                    results -> "Try another word, or clear the search."
-                    else -> "Create a notebook or a folder with the buttons at the top."
-                },
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            val list = view == LibraryView.LIST
-            LazyVerticalGrid(
-                columns = if (list) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 240.dp),
-                state = gridState,
-                contentPadding = PaddingValues(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (list) 8.dp else 20.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(shown, key = { it.key }) { entry ->
-                    val dragging = entry.key == dragKey
-                    val dropHover = entry is Entry.FolderEntry && entry.folder.id == dropFolderId
-                    val selection = if (selecting) entry.key in picked else null
-                    val shape = RoundedCornerShape(if (list) 14.dp else 20.dp)
-                    Box(
-                        Modifier
-                            .then(if (dragging) Modifier else Modifier.animateItem())
-                            .zIndex(if (dragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (dropHover) {
-                                    scaleX = 1.05f
-                                    scaleY = 1.05f
-                                }
-                                if (!dragging) return@graphicsLayer
-                                val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entry.key } ?: return@graphicsLayer
-                                translationX = pointer.x - grab.x - info.offset.x
-                                translationY = pointer.y - grab.y - info.offset.y
-                                // Over a folder it shrinks a little: "goes into" the folder.
-                                val s = if (dropFolderId != null) 0.85f else 1.06f
-                                scaleX = s
-                                scaleY = s
-                                alpha = if (dropFolderId != null) 0.85f else 1f
-                                shadowElevation = 16f
+                fun endDrag(commit: Boolean) {
+                    val order = dragOrder
+                    val dragged = order?.firstOrNull { it.key == dragKey }
+                    val drop = dropFolderId
+                    if (commit && order != null && dragged != null) {
+                        if (drop != null) {
+                            when (dragged) {
+                                is Entry.FolderEntry -> library.moveFolder(dragged.folder.id, drop)
+                                is Entry.NotebookEntry -> library.moveNotebook(dragged.notebook.id, drop)
                             }
-                            .pointerInput(entry.key, canDrag) {
-                                if (!canDrag) return@pointerInput
-                                val gesture = currentCoroutineContext()[Job]
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entry.key }
-                                        if (info != null) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            grab = offset
-                                            pointer = Offset(info.offset.x + offset.x, info.offset.y + offset.y)
-                                            dragOrder = entries
-                                            dragKey = entry.key
-                                        }
-                                    },
-                                    onDrag = { change, amount ->
-                                        if (dragKey == entry.key) {
-                                            change.consume()
-                                            pointer += amount
-                                            followPointer()
-                                        }
-                                    },
-                                    onDragEnd = { if (dragKey == entry.key) endDrag(commit = true) },
-                                    // Compose also calls this when a card is disposed (scrolled out of view),
-                                    // even one that isn't being dragged. Only the dragged card ends the drag.
-                                    onDragCancel = { if (dragKey == entry.key) endDrag(commit = gesture?.isActive == false) },
-                                )
-                            }
-                            .clip(shape)
-                            .then(
-                                when {
-                                    selection == true -> Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
-                                    dropHover -> Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, shape)
-                                    else -> Modifier
-                                },
+                            Toast.makeText(context, "Moved to ${state.folder(drop)?.name ?: "folder"}", Toast.LENGTH_SHORT).show()
+                        } else if (order.map { it.key } != entries.map { it.key }) {
+                            library.setOrder(
+                                order.filterIsInstance<Entry.FolderEntry>().map { it.folder.id },
+                                order.filterIsInstance<Entry.NotebookEntry>().map { it.notebook.id },
                             )
-                            .clickable(enabled = dragKey == null) { onTap(entry) },
-                    ) {
-                        val onAction: (DialogState) -> Unit = { dialog = it }
-                        when (entry) {
-                            is Entry.FolderEntry -> {
-                                val f = entry.folder
-                                val count = state.itemCount(f.id)
-                                val path = if (results) pathLabel(f.parentId) else null
-                                if (list) FolderRow(state, f, count, path, selection, onAction)
-                                else FolderTile(state, f, count, path, selection, onAction)
+                            chooseSort(LibrarySort.CUSTOM)
+                        }
+                    }
+                    dragOrder = null; dragKey = null; dropFolderId = null
+                }
+
+                val density = LocalDensity.current
+                LaunchedEffect(dragKey) {
+                    if (dragKey == null) return@LaunchedEffect
+                    val edge = with(density) { 90.dp.toPx() }
+                    val maxSpeed = with(density) { 22.dp.toPx() }
+                    while (true) {
+                        withFrameNanos { }
+                        val height = gridState.layoutInfo.viewportSize.height
+                        val speed = when {
+                            pointer.y < edge -> -maxSpeed * ((edge - pointer.y) / edge).coerceAtMost(1f)
+                            pointer.y > height - edge -> maxSpeed * ((pointer.y - (height - edge)) / edge).coerceAtMost(1f)
+                            else -> 0f
+                        }
+                        if (speed != 0f) {
+                            try { gridState.scrollBy(speed) } catch (e: CancellationException) { if (!isActive) throw e }
+                            followPointer()
+                        }
+                    }
+                }
+
+                /** Press-and-hold drag, tap, selection highlight and drop hover for one card or row. */
+                @Composable
+                fun Modifier.entryGestures(e: Entry, shape: RoundedCornerShape): Modifier {
+                    val dragging = e.key == dragKey
+                    val dropHover = e is Entry.FolderEntry && e.folder.id == dropFolderId
+                    return this
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer {
+                            if (dropHover) { scaleX = 1.05f; scaleY = 1.05f }
+                            if (!dragging) return@graphicsLayer
+                            val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == e.key } ?: return@graphicsLayer
+                            translationX = pointer.x - grab.x - info.offset.x
+                            translationY = pointer.y - grab.y - info.offset.y
+                            val s = if (dropFolderId != null) 0.85f else 1.06f
+                            scaleX = s; scaleY = s
+                            alpha = if (dropFolderId != null) 0.85f else 1f
+                            shadowElevation = 16f
+                        }
+                        .pointerInput(e.key, canDrag) {
+                            if (!canDrag) return@pointerInput
+                            val gesture = currentCoroutineContext()[Job]
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset ->
+                                    val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == e.key }
+                                    if (info != null) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        grab = offset
+                                        pointer = Offset(info.offset.x + offset.x, info.offset.y + offset.y)
+                                        dragOrder = entries
+                                        dragKey = e.key
+                                    }
+                                },
+                                onDrag = { change, amount -> if (dragKey == e.key) { change.consume(); pointer += amount; followPointer() } },
+                                onDragEnd = { if (dragKey == e.key) endDrag(commit = true) },
+                                onDragCancel = { if (dragKey == e.key) endDrag(commit = gesture?.isActive == false) },
+                            )
+                        }
+                        .clip(shape)
+                        .then(if (dropHover) Modifier.border(3.dp, c.primary, shape) else Modifier)
+                        .clickable(enabled = dragKey == null) { tap(e) }
+                }
+
+                @Composable
+                fun Card(e: Entry, meta: String? = null) {
+                    val selection = if (selecting) e.key in picked else null
+                    when (e) {
+                        is Entry.FolderEntry -> FolderCard(
+                            state.folderColor(e.folder), e.folder.name,
+                            meta ?: itemsLabel(state.itemCount(e.folder.id)),
+                            hasItems = state.itemCount(e.folder.id) > 0, selection = selection,
+                            modifier = Modifier.entryGestures(e, RoundedCornerShape(18.dp)),
+                        ) { ItemMenuButton(state, library, Target.FolderItem(e.folder), onAction) }
+                        is Entry.NotebookEntry -> NotebookCard(
+                            e.notebook, meta ?: notebookMetaLabel(e.notebook),
+                            state.notebookColorArgb(e.notebook)?.let { Color(it) }, selection,
+                            modifier = Modifier.entryGestures(e, RoundedCornerShape(16.dp)),
+                        ) { ItemMenuButton(state, library, Target.NotebookItem(e.notebook), onAction) }
+                    }
+                }
+
+                @Composable
+                fun ListItem(e: Entry, first: Boolean, last: Boolean, second: String? = null) {
+                    val selection = if (selecting) e.key in picked else null
+                    val shape = RoundedCornerShape(
+                        topStart = if (first) 18.dp else 0.dp, topEnd = if (first) 18.dp else 0.dp,
+                        bottomStart = if (last) 18.dp else 0.dp, bottomEnd = if (last) 18.dp else 0.dp,
+                    )
+                    Box(Modifier.background(c.card, shape).entryGestures(e, shape).padding(horizontal = 4.dp, vertical = if (first || last) 2.dp else 0.dp)) {
+                        when (e) {
+                            is Entry.FolderEntry -> FolderListRow(
+                                state.folderColor(e.folder), e.folder.name,
+                                second ?: itemsLabel(state.itemCount(e.folder.id)),
+                                relativeTime(state.folderModifiedAt(e.folder.id)), selection, divider = !last,
+                            ) { ItemMenuButton(state, library, Target.FolderItem(e.folder), onAction) }
+                            is Entry.NotebookEntry -> NotebookListRow(
+                                e.notebook, second ?: pathLabel(e.notebook.folderId),
+                                state.tagsOf(e.notebook.tags), showTags = wide,
+                                relativeTime(e.notebook.modifiedAt), selection, divider = !last,
+                            ) { ItemMenuButton(state, library, Target.NotebookItem(e.notebook), onAction) }
+                        }
+                    }
+                }
+
+                fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
+                    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+                /** A group of entries, as cards or list rows. */
+                fun LazyGridScope.entriesBlock(items: List<Entry>, asList: Boolean, second: (Entry) -> String? = { null }) {
+                    if (asList) {
+                        items.forEachIndexed { i, e ->
+                            item(key = e.key, span = { GridItemSpan(maxLineSpan) }) {
+                                Box(Modifier.animateItem()) { ListItem(e, i == 0, i == items.lastIndex, second(e)) }
                             }
-                            is Entry.NotebookEntry -> {
-                                val n = entry.notebook
-                                val path = if (results) pathLabel(n.folderId) else null
-                                val match = if (query.isBlank()) null else contentHits[n.id]?.let { matchSummary(it, query) }
-                                if (list) NotebookRow(state, n, path, match, selection, onAction)
-                                else NotebookTile(state, n, path, match, selection, onAction)
+                        }
+                    } else {
+                        items.forEach { e -> item(key = e.key) { Box(Modifier.then(if (e.key == dragKey) Modifier else Modifier.animateItem())) { Card(e) } } }
+                    }
+                }
+
+                fun LazyGridScope.spacer(key: String, h: androidx.compose.ui.unit.Dp) = full(key) { Spacer(Modifier.height(h)) }
+
+                Column(Modifier.fillMaxSize()) {
+                    // ---- Top bar --------------------------------------------------------
+                    TopBar(
+                        wide = wide, pad = pad,
+                        title = when {
+                            folder != null -> folder.name
+                            tagged -> state.sortedTags.filter { it.id in selectedTags }.joinToString(", ") { it.name }
+                            page == LibraryPage.HOME -> if (searching) "Search" else greeting()
+                            else -> page.label
+                        },
+                        count = when {
+                            folder != null || page == LibraryPage.HOME || tagged -> null
+                            page == LibraryPage.FOLDERS -> state.folders.size
+                            page == LibraryPage.NOTEBOOKS -> state.notebooks.size
+                            else -> null
+                        },
+                        subtitle = when {
+                            tagged -> "Tagged folders and notebooks, from the whole library"
+                            folder == null && page == LibraryPage.RECENT -> "Notebooks you opened, newest first"
+                            folder == null && page == LibraryPage.FAVOURITES -> "Starred notebooks, wherever they are"
+                            else -> null
+                        },
+                        folder = folder,
+                        folderColor = folder?.let { state.folderColor(it) },
+                        breadcrumb = folder?.let { f -> listOf<Pair<String, () -> Unit>>("All folders" to { goPage(LibraryPage.FOLDERS) }) + state.pathTo(f.parentId).map { p -> p.name to { openFolder(p.id) } } },
+                        onBack = { openFolder(folder?.parentId) },
+                        folderMenu = { folder?.let { ItemMenuButton(state, library, Target.FolderItem(it), onAction) } },
+                        query = query, onQuery = { query = it }, searchFocus = searchFocus,
+                        placeholder = when {
+                            folder != null -> "Search in ${folder.name}"
+                            page == LibraryPage.HOME -> "Search titles, handwriting, PDFs"
+                            page == LibraryPage.FOLDERS -> "Filter folders"
+                            page == LibraryPage.RECENT -> "Filter recent"
+                            else -> "Filter notebooks"
+                        },
+                        showSearch = !tagged,
+                        onCancelSearch = if (searching) ({ clearSearch() }) else null,
+                        sortMenu = if (page == LibraryPage.RECENT && folder == null || searching) null else ({ open, close ->
+                            SortMenuContent(sort, byFolder = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged) settings.notebooksByFolder else null,
+                                onSort = { close(); chooseSort(it); if (folder == null && page == LibraryPage.NOTEBOOKS) app.settings.setNotebooksByFolder(false) },
+                                onByFolder = { close(); app.settings.setNotebooksByFolder(true) })
+                        }),
+                        sortLabel = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged && settings.notebooksByFolder) (Sym.FolderOpen to "By folder") else (SortLabels.getValue(sort).first to SortLabels.getValue(sort).second.removePrefix("Last ").replaceFirstChar { it.uppercase() }),
+                        showViewToggle = !(folder == null && page == LibraryPage.HOME && !searching),
+                        list = list, onList = { app.settings.setLibraryView(if (it) LibraryView.LIST else LibraryView.GRID) },
+                        selecting = selecting,
+                        canSelect = !(folder == null && page == LibraryPage.HOME && !searching) || true,
+                        onSelect = { if (selecting) endSelecting() else selecting = true },
+                        tags = if (!wide && folder == null && (page == LibraryPage.HOME || tagged) && !searching) state.sortedTags else emptyList(),
+                        selectedTags = selectedTags,
+                        onTag = { id -> tagFilter = if (id in selectedTags) selectedTags.toList() - id else selectedTags.toList() + id },
+                        onAllTags = { tagFilter = emptyList() },
+                        onEditTags = { dialog = DialogState.ManageTags },
+                    )
+
+                    val onHome = folder == null && page == LibraryPage.HOME && !searching && !tagged
+                    val libraryEmpty = state.folders.isEmpty() && state.notebooks.isEmpty()
+                    if (onHome && libraryEmpty) {
+                        WelcomeEmpty(
+                            Modifier.weight(1f),
+                            onNotebook = { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) },
+                            onPdf = { pickPdfs.launch(arrayOf("application/pdf")) },
+                            onFolder = { dialog = DialogState.NewFolder(null) },
+                        )
+                        return@Column
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(cols),
+                        state = gridState,
+                        contentPadding = PaddingValues(start = pad, end = pad, top = 4.dp, bottom = if (selecting) 120.dp else 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(if (list && !onHome) 0.dp else 16.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) {
+                        // Column titles above list rows (not on Home, search results or Recent's own order).
+                        if (list && !searching && (folder != null || (!onHome && page != LibraryPage.RECENT))) {
+                            full("colhdr") {
+                                ListColumnHeader(showTags = wide, sort = sort, onSort = {
+                                    chooseSort(it)
+                                    if (folder == null && page == LibraryPage.NOTEBOOKS) app.settings.setNotebooksByFolder(false)
+                                })
+                            }
+                        }
+                        when {
+                            onHome -> {
+                                val recents = settings.recentNotebooks.mapNotNull { state.notebook(it) }.take(3)
+                                    .ifEmpty { state.notebooks.sortedByDescending { it.modifiedAt }.take(3) }
+                                if (recents.isNotEmpty()) {
+                                    full("h:jump") { OiSectionHeader("Jump back in", linkLabel = "See all", onLink = { goPage(LibraryPage.RECENT) }, modifier = Modifier.padding(top = 6.dp)) }
+                                    full("jump") {
+                                        val cardW = if (contentW >= 960.dp) (contentW - 32.dp) / 3 else 342.dp
+                                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            recents.forEach { n -> RecentCard(n, pathLabel(n.folderId), Modifier.width(cardW)) { openNotebook(n) } }
+                                        }
+                                    }
+                                    spacer("s1", 10.dp)
+                                }
+                                val folders = sortFolders(state.folders, sort, state)
+                                full("h:folders") {
+                                    OiSectionHeader("Folders", state.folders.size.takeIf { it > 0 }, linkLabel = if (state.folders.size > preview) "All ${state.folders.size} folders" else null, onLink = { goPage(LibraryPage.FOLDERS) })
+                                }
+                                folders.take(preview).forEach { f -> item(key = "f:" + f.id) { Card(Entry.FolderEntry(f)) } }
+                                item(key = "new:folder") { NewItemCard(Sym.CreateNewFolder, "New folder", Modifier.fillMaxWidth().height(132.dp)) { dialog = DialogState.NewFolder(null) } }
+                                spacer("s2", 10.dp)
+                                val nbs = sortNotebooks(state.notebooks, sort)
+                                full("h:notebooks") {
+                                    OiSectionHeader("Notebooks", state.notebooks.size.takeIf { it > 0 }, linkLabel = if (state.notebooks.size > preview) "All ${state.notebooks.size} notebooks" else null, onLink = { goPage(LibraryPage.NOTEBOOKS) })
+                                }
+                                nbs.take(preview).forEach { n -> item(key = "n:" + n.id) { Card(Entry.NotebookEntry(n)) } }
+                                item(key = "new:notebook") { NewItemCard(Sym.NoteAdd, "New notebook", Modifier.fillMaxWidth().aspectRatio(198f / 236f)) { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) } }
+                            }
+                            searching -> {
+                                val titleFolders = entries.filterIsInstance<Entry.FolderEntry>()
+                                val titleNbs = entries.filterIsInstance<Entry.NotebookEntry>().filter { it.notebook.title.contains(q, true) }
+                                val inside = entries.filterIsInstance<Entry.NotebookEntry>().filter { !it.notebook.title.contains(q, true) && it.notebook.id in contentHits }
+                                val total = titleFolders.size + titleNbs.size + inside.size
+                                full("count") { Text(if (total == 0) "" else "$total ${if (total == 1) "match" else "matches"} for “$q”", style = OiType.Body, color = c.textMuted) }
+                                if (total == 0) full("none") { NoResults(q, recognitionOff = !settings.handwritingOn) }
+                                if (titleFolders.isNotEmpty() || titleNbs.isNotEmpty()) {
+                                    full("h:titles") { OiSectionHeader("In titles", titleFolders.size + titleNbs.size, leading = { SymIcon(Sym.Title) }, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)) }
+                                    entriesBlock(titleFolders + titleNbs, asList = true) { e -> (e as? Entry.FolderEntry)?.let { "in " + pathLabel(it.folder.parentId) } }
+                                }
+                                if (inside.isNotEmpty()) {
+                                    full("h:inside") { OiSectionHeader("Inside notebooks", inside.size, leading = { SymIcon(Sym.Draw) }, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp)) }
+                                    entriesBlock(inside, asList = true) { e -> contentHits[(e as Entry.NotebookEntry).notebook.id]?.let { matchSummary(it, q) } }
+                                }
+                            }
+                            tagged -> {
+                                val fs = entries.filterIsInstance<Entry.FolderEntry>()
+                                val ns = entries.filterIsInstance<Entry.NotebookEntry>()
+                                if (entries.isEmpty()) full("none") { EmptyBlock(Sym.Sell, c.field, c.textMuted, "Nothing with these tags yet", "Add tags with ⋯ → Tags… on a folder or notebook.") }
+                                if (fs.isNotEmpty()) { full("h:tf") { OiSectionHeader("Folders", fs.size, modifier = Modifier.padding(top = 6.dp, bottom = if (list) 10.dp else 0.dp)) }; entriesBlock(fs, list) }
+                                if (ns.isNotEmpty()) { full("h:tn") { OiSectionHeader("Notebooks", ns.size, modifier = Modifier.padding(top = 16.dp, bottom = if (list) 10.dp else 0.dp)) }; entriesBlock(ns, list) }
+                            }
+                            folder != null -> {
+                                val fs = shown.filterIsInstance<Entry.FolderEntry>()
+                                val ns = shown.filterIsInstance<Entry.NotebookEntry>()
+                                if (entries.isEmpty() && q.isNotEmpty()) full("none") { NoResults(q, recognitionOff = !settings.handwritingOn) }
+                                else if (entries.isEmpty()) full("empty") {
+                                    EmptyBlock(
+                                        Sym.FolderOpen, state.folderColor(folder).copy(alpha = 0.18f), folderIconColor(state.folderColor(folder)),
+                                        "This folder is empty", "Add a notebook, or drag notebooks here from another folder.",
+                                        Modifier.fillMaxWidth().padding(top = 40.dp),
+                                    ) {
+                                        OiButton("New notebook", { dialog = DialogState.NewNotebook(currentId, NotebookKind.PAGES) }, sym = Sym.NoteAdd)
+                                        OiButton("Folder", { dialog = DialogState.NewFolder(currentId) }, kind = OiButtonKind.Secondary, sym = Sym.CreateNewFolder)
+                                    }
+                                } else {
+                                    if (fs.isNotEmpty() || !list) full("h:ff") { OiSectionHeader("Folders", fs.size.takeIf { it > 0 }, modifier = Modifier.padding(top = 6.dp, bottom = if (list) 10.dp else 0.dp)) }
+                                    if (fs.isNotEmpty() || !list) entriesBlock(fs, list)
+                                    if (!list && !selecting && q.isEmpty()) item(key = "new:folder") { NewItemCard(Sym.CreateNewFolder, "New folder", Modifier.fillMaxWidth().height(132.dp)) { dialog = DialogState.NewFolder(currentId) } }
+                                    spacer("s3", 10.dp)
+                                    full("h:fn") { OiSectionHeader("Notebooks", ns.size.takeIf { it > 0 }, modifier = Modifier.padding(top = if (list) 14.dp else 0.dp, bottom = if (list) 10.dp else 0.dp)) }
+                                    // Inside a folder the path is known, so the second line says what kind it is.
+                                    entriesBlock(ns, list) { e -> val n = (e as Entry.NotebookEntry).notebook; if (n.kind == NotebookKind.CANVAS) "Infinite canvas" else "Edited " + relativeTime(n.modifiedAt).replaceFirstChar { it.lowercase() } }
+                                    if (!list && !selecting && q.isEmpty()) item(key = "new:notebook") { NewItemCard(Sym.NoteAdd, "New notebook", Modifier.fillMaxWidth().aspectRatio(198f / 236f)) { dialog = DialogState.NewNotebook(currentId, NotebookKind.PAGES) } }
+                                }
+                            }
+                            page == LibraryPage.FOLDERS -> {
+                                if (entries.isEmpty()) full("none") { if (q.isNotEmpty()) NoResults(q, false) else EmptyBlock(Sym.Folder, c.field, c.textMuted, "No folders yet", "Folders keep your notebooks together.") { OiButton("New folder", { dialog = DialogState.NewFolder(null) }, sym = Sym.CreateNewFolder) } }
+                                if ((sort == LibrarySort.NAME_ASC || sort == LibrarySort.NAME_DESC) && dragOrder == null) {
+                                    entries.groupBy { (it as Entry.FolderEntry).folder.name.firstOrNull()?.uppercaseChar()?.takeIf { ch -> ch.isLetter() } ?: '#' }.forEach { (letter, group) ->
+                                        full("h:$letter") { Text("$letter", style = OiType.Section, color = c.primary, modifier = Modifier.padding(top = 8.dp, bottom = if (list) 10.dp else 0.dp)) }
+                                        entriesBlock(group, list) { e -> if (list) "in " + pathLabel((e as Entry.FolderEntry).folder.parentId) else null }
+                                    }
+                                } else entriesBlock(shown, list) { e -> if (list) "in " + pathLabel((e as Entry.FolderEntry).folder.parentId) else null }
+                            }
+                            page == LibraryPage.NOTEBOOKS && settings.notebooksByFolder -> {
+                                if (entries.isEmpty()) full("none") { if (q.isNotEmpty()) NoResults(q, !settings.handwritingOn) else EmptyBlock(Sym.MenuBook, c.field, c.textMuted, "No notebooks yet", "Start one with the New button.") }
+                                entries.groupBy { (it as Entry.NotebookEntry).notebook.folderId }.forEach { (fid, group) ->
+                                    val f = state.folder(fid)
+                                    full("h:g:$fid") {
+                                        if (f == null) OiSectionHeader("Not in a folder", group.size, leading = { SymIcon(Sym.Inbox) }, modifier = Modifier.padding(top = 8.dp, bottom = if (list) 10.dp else 0.dp))
+                                        else OiSectionHeader(
+                                            f.name, group.size,
+                                            leading = { SymIcon(Sym.Folder, tint = folderIconColor(state.folderColor(f)), filled = true) },
+                                            prefix = state.pathTo(f.parentId).joinToString(" › ") { it.name }.takeIf { it.isNotEmpty() }?.plus(" ›"),
+                                            linkLabel = "Open folder", onLink = { openFolder(f.id) },
+                                            modifier = Modifier.padding(top = 8.dp, bottom = if (list) 10.dp else 0.dp),
+                                        )
+                                    }
+                                    entriesBlock(group, list) { e -> val n = (e as Entry.NotebookEntry).notebook; if (n.kind == NotebookKind.CANVAS) "Infinite canvas" else "Edited " + relativeTime(n.modifiedAt).replaceFirstChar { it.lowercase() } }
+                                }
+                            }
+                            else -> {
+                                if (entries.isEmpty()) full("none") {
+                                    when {
+                                        q.isNotEmpty() -> NoResults(q, !settings.handwritingOn)
+                                        page == LibraryPage.FAVOURITES -> EmptyBlock(Sym.Star, c.field, OiAccent.Star, "No favourites yet", "Star a notebook from its ⋮ menu to keep it here.")
+                                        page == LibraryPage.RECENT -> EmptyBlock(Sym.Schedule, c.field, c.textMuted, "Nothing opened yet", "Notebooks you open show up here.")
+                                        else -> EmptyBlock(Sym.MenuBook, c.field, c.textMuted, "No notebooks yet", "Start one with the New button.")
+                                    }
+                                }
+                                entriesBlock(entries, list)
+                                if (page == LibraryPage.FAVOURITES && entries.isNotEmpty()) full("hint") {
+                                    Row(Modifier.padding(top = 12.dp)) {
+                                        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(c.field).padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            SymIcon(Sym.Star, size = 20.dp, tint = OiAccent.Star)
+                                            Text("Star a notebook from its ⋮ menu to keep it here", style = OiType.Body.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.textMuted)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                // A-Z jump strip on All folders sorted by name.
+                if (folder == null && page == LibraryPage.FOLDERS && (sort == LibrarySort.NAME_ASC || sort == LibrarySort.NAME_DESC) && entries.size > 12) {
+                    val scope = rememberCoroutineScope()
+                    fun letterOf(e: Entry) = (e as Entry.FolderEntry).folder.name.firstOrNull()?.uppercaseChar()?.takeIf { ch -> ch.isLetter() } ?: '#'
+                    // The grid's items in order: a header per letter, then its folders.
+                    val firstIndex = buildMap {
+                        var i = 0
+                        entries.groupBy(::letterOf).forEach { (l, g) -> put(l, i); i += 1 + g.size }
+                    }
+                    Column(
+                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).clip(RoundedCornerShape(12.dp)).background(c.field).padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        firstIndex.forEach { (l, index) ->
+                            Text(
+                                "$l", style = OiType.Caps.copy(letterSpacing = OiType.Meta.letterSpacing), color = c.textMuted,
+                                modifier = Modifier.clickable { scope.launch { gridState.animateScrollToItem(index) } }.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Select mode's floating bar.
+                if (selecting) {
+                    SelectionBar(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                        count = pickedCount,
+                        allPicked = shown.isNotEmpty() && shown.all { it.key in picked },
+                        canExport = pickedNotebooks.isNotEmpty(),
+                        onClose = ::endSelecting,
+                        onAll = { val all = shown.isNotEmpty() && shown.all { it.key in picked }; picked = if (all) picked - shown.map { it.key }.toSet() else picked + shown.map { it.key } },
+                        onTags = { dialog = DialogState.TagsMany },
+                        onMove = { dialog = DialogState.MoveMany },
+                        onExport = {
+                            val order = shown.filterIsInstance<Entry.NotebookEntry>().map { it.notebook.id }
+                            dialog = DialogState.ExportMany(pickedNotebooks.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } })
+                        },
+                        onDelete = { dialog = DialogState.DeleteMany },
+                    )
+                }
             }
         }
     }
 
+    LibraryDialogs(dialog, { dialog = it }, state, library, app, currentId, pickedFolders, pickedNotebooks, pickedCount, ::endSelecting, onOpenNotebook, inFolder = folder != null && q.isEmpty())
+}
+
+/** Top bar: title (or a folder's breadcrumb), search, sort, grid/list, Select; on narrow screens a second row. */
+@Composable
+private fun TopBar(
+    wide: Boolean,
+    pad: androidx.compose.ui.unit.Dp,
+    title: String,
+    count: Int?,
+    subtitle: String?,
+    folder: Folder?,
+    folderColor: Color?,
+    breadcrumb: List<Pair<String, () -> Unit>>?,
+    onBack: () -> Unit,
+    folderMenu: @Composable () -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    searchFocus: FocusRequester,
+    placeholder: String,
+    showSearch: Boolean,
+    onCancelSearch: (() -> Unit)?,
+    sortMenu: (@Composable (Boolean, () -> Unit) -> Unit)?,
+    sortLabel: Pair<String, String>,
+    showViewToggle: Boolean,
+    list: Boolean,
+    onList: (Boolean) -> Unit,
+    selecting: Boolean,
+    canSelect: Boolean,
+    onSelect: () -> Unit,
+    tags: List<io.github.parthkinkar.openink.model.Tag>,
+    selectedTags: Set<String>,
+    onTag: (String) -> Unit,
+    onAllTags: () -> Unit,
+    onEditTags: () -> Unit,
+) {
+    val c = Oi.colors
+    @Composable
+    fun Search(modifier: Modifier) = OiSearchField(query, onQuery, placeholder, modifier, height = if (wide) 46.dp else 48.dp, focusRequester = searchFocus)
+
+    @Composable
+    fun Sort() {
+        if (sortMenu == null) return
+        var open by remember { mutableStateOf(false) }
+        Box {
+            OiPill({ open = true }, height = if (wide) 46.dp else 48.dp, padding = PaddingValues(start = 14.dp, end = 12.dp)) {
+                SymIcon(sortLabel.first, size = 20.dp)
+                Text(sortLabel.second, style = OiType.Label.copy(fontSize = OiType.Count.fontSize * 1.08f), color = c.text)
+                SymIcon(Sym.ExpandMore, size = 18.dp)
+            }
+            OiMenu(open, { open = false }, width = 240.dp) { sortMenu(open) { open = false } }
+        }
+    }
+
+    @Composable
+    fun Controls() {
+        if (showViewToggle) OiSegmented(listOf(Sym.GridView to "Grid view", Sym.ViewAgenda to "List view"), if (list) 1 else 0, { onList(it == 1) })
+        if (canSelect) {
+            if (selecting) OiButton("Done", onSelect, sym = Sym.Check)
+            else OiIconButton(Sym.Checklist, "Select", onSelect)
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = pad, end = pad, top = 26.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(if (wide) 0.dp else 20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (folder != null) {
+                OiIconButton(Sym.ArrowBack, "Back", onBack, tint = c.text)
+                Spacer(Modifier.width(4.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                if (breadcrumb != null) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        breadcrumb.forEach { (name, go) ->
+                            Text(name, style = OiType.Label.copy(fontSize = OiType.Count.fontSize), color = c.primary, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = go).padding(horizontal = 2.dp))
+                            SymIcon(Sym.ChevronRight, size = 16.dp, tint = c.textFaint)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (folderColor != null) SymIcon(Sym.Folder, size = 28.dp, tint = folderIconColor(folderColor), filled = true)
+                    Text(title, style = if (folder != null) OiType.ScreenTitle.copy(fontSize = OiType.ScreenTitle.fontSize * 0.94f) else OiType.ScreenTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (count != null) Text("$count", style = OiType.Section.copy(fontSize = OiType.Section.fontSize * 1.1f), color = c.textFaint)
+                    if (folder != null) folderMenu()
+                }
+                if (subtitle != null) Text(subtitle, style = OiType.Body.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.textMuted)
+            }
+            if (wide) {
+                if (showSearch) Search(Modifier.width(if (onCancelSearch != null) 420.dp else 320.dp))
+                if (onCancelSearch != null) OiButton("Cancel", onCancelSearch, kind = OiButtonKind.Text)
+                else { Sort(); Controls() }
+            } else if (onCancelSearch == null) Controls()
+        }
+        if (!wide && showSearch) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Search(Modifier.weight(1f))
+                if (onCancelSearch != null) OiButton("Cancel", onCancelSearch, kind = OiButtonKind.Text) else Sort()
+            }
+        }
+        if (tags.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OiChip("All", selectedTags.isEmpty(), onAllTags)
+                tags.forEach { t -> OiChip(t.name, t.id in selectedTags, { onTag(t.id) }, dot = t.colorArgb?.let { Color(it) } ?: c.textFaint) }
+                Row(Modifier.clip(RoundedCornerShape(17.dp)).clickable(onClick = onEditTags).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SymIcon(Sym.Edit, size = 16.dp, tint = c.primary)
+                    Text("Edit tags", style = OiType.Button.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.primary)
+                }
+            }
+        }
+    }
+}
+
+/** The sort menu. [byFolder] is non-null on All notebooks (the "By folder" grouping is offered there). */
+@Composable
+private fun SortMenuContent(sort: LibrarySort, byFolder: Boolean?, onSort: (LibrarySort) -> Unit, onByFolder: () -> Unit) {
+    OiMenuLabel("Sort")
+    LibrarySort.entries.forEach { s ->
+        val (sym, label) = SortLabels.getValue(s)
+        OiMenuItem(label, sym, { onSort(s) }, selected = byFolder != true && s == sort)
+    }
+    if (byFolder != null) {
+        OiMenuDivider()
+        OiMenuItem("By folder", Sym.FolderOpen, onByFolder, selected = byFolder, description = if (byFolder) "Each folder in the order above" else null)
+    }
+}
+
+/** Select mode's bar: ✕, "N selected", All, Tags, Move, Export, Delete. */
+@Composable
+private fun SelectionBar(
+    modifier: Modifier,
+    count: Int,
+    allPicked: Boolean,
+    canExport: Boolean,
+    onClose: () -> Unit,
+    onAll: () -> Unit,
+    onTags: () -> Unit,
+    onMove: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = Oi.colors
+    Row(
+        modifier.height(60.dp).shadow(28.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp)).background(c.card).border(1.dp, c.outline, RoundedCornerShape(30.dp)).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OiIconButton(Sym.Close, "Stop selecting", onClose, size = 44.dp, background = Color.Transparent)
+        Text(if (count == 0) "Tap to select" else "$count selected", style = OiType.LabelStrong, color = c.text, modifier = Modifier.padding(end = 14.dp))
+        @Composable
+        fun Btn(sym: String, label: String, enabled: Boolean, danger: Boolean = false, on: Boolean = false, onClick: () -> Unit) {
+            OiPill(onClick, height = 44.dp, background = if (on) c.field else Color.Transparent, padding = PaddingValues(start = 12.dp, end = 14.dp), enabled = enabled) {
+                val tint = when { !enabled -> c.textFaint; danger -> c.danger; else -> c.text }
+                SymIcon(sym, size = 20.dp, tint = tint)
+                Text(label, style = OiType.Label.copy(fontSize = OiType.Count.fontSize * 1.08f), color = tint)
+            }
+        }
+        Btn(Sym.SelectAll, if (allPicked) "None" else "All", true, on = allPicked, onClick = onAll)
+        Btn(Sym.Sell, "Tags", count > 0, onClick = onTags)
+        Btn(Sym.DriveFileMove, "Move", count > 0, onClick = onMove)
+        Btn(Sym.IosShare, "Export", canExport, onClick = onExport)
+        Btn(Sym.Delete, "Delete", count > 0, danger = true, onClick = onDelete)
+    }
+}
+
+@Composable
+private fun NoResults(q: String, recognitionOff: Boolean) {
+    val c = Oi.colors
+    Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+        EmptyBlock(Sym.SearchOff, c.field, c.textMuted, "Nothing matches “$q”", "Titles, folder names, typed text and PDF text were searched.") {
+            if (recognitionOff) {
+                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(c.primarySoft).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SymIcon(Sym.Draw, size = 18.dp, tint = c.onPrimarySoft)
+                    Text("Turn on handwriting search in Settings to find written words", style = OiType.Label.copy(fontSize = OiType.Count.fontSize * 1.04f), color = c.onPrimarySoft)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeEmpty(modifier: Modifier, onNotebook: () -> Unit, onPdf: () -> Unit, onFolder: () -> Unit) {
+    val c = Oi.colors
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(bottom = 60.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            WelcomeArt()
+            Text("Welcome to Openink", style = OiType.DialogTitle.copy(fontSize = OiType.DialogTitle.fontSize * 1.1f), color = c.text)
+            Text("Start a notebook to write by hand, or bring in a PDF to write on.", style = OiType.Body.copy(fontSize = OiType.Label.fontSize), color = c.textMuted)
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OiButton("New notebook", onNotebook, sym = Sym.NoteAdd)
+                OiButton("Import PDF", onPdf, kind = OiButtonKind.Secondary, sym = Sym.PictureAsPdf)
+                OiButton("New folder", onFolder, kind = OiButtonKind.Text, sym = Sym.CreateNewFolder)
+            }
+            Text("Tip: share a PDF from any app to Openink to import it", style = OiType.Meta.copy(fontSize = OiType.Count.fontSize), color = c.textFaint)
+        }
+    }
+}
+
+/** Every dialog the library opens. */
+@Composable
+private fun LibraryDialogs(
+    dialog: DialogState?,
+    setDialog: (DialogState?) -> Unit,
+    state: LibraryRepository.State,
+    library: LibraryRepository,
+    app: OpeninkApp,
+    currentId: String?,
+    pickedFolders: List<Folder>,
+    pickedNotebooks: List<NotebookMeta>,
+    pickedCount: Int,
+    endSelecting: () -> Unit,
+    onOpenNotebook: (String) -> Unit,
+    inFolder: Boolean,
+) {
+    val context = LocalContext.current
+    var customColour by remember { mutableStateOf<((Int?) -> Unit)?>(null) }
+    val close = { setDialog(null) }
+    fun items(n: Int) = if (n == 1) "1 item" else "$n items"
     when (val d = dialog) {
         null -> Unit
-        DialogState.NewFolder -> NameDialog(
-            title = "New folder",
-            initial = "New folder",
-            confirmLabel = "Create",
-            onConfirm = { library.createFolder(it, currentId); dialog = null },
-            onDismiss = { dialog = null },
+        is DialogState.NewFolder -> NewFolderDialog2(
+            state, d.parentId,
+            onCreate = { name, colour, parent ->
+                val f = library.createFolder(name, parent)
+                if (colour != null) library.setFolderColor(f.id, colour)
+                close()
+            },
+            onPickCustomColour = { customColour = it },
+            onDismiss = close,
         )
-        DialogState.NewNotebook -> NewNotebookDialog(
-            initialStyle = app.settings::newNotebookStyle,
-            onCreate = { title, style, kind ->
-                // The next new notebook of this kind starts with the same layout.
+        is DialogState.NewNotebook -> NewNotebookDialog2(
+            state, d.folderId, d.kind, app.settings::newNotebookStyle,
+            onCreate = { title, style, kind, fid ->
                 app.settings.saveNewNotebookStyle(kind, style)
-                val nb = library.createNotebook(title, currentId, style, kind)
-                dialog = null
+                val nb = library.createNotebook(title, fid, style, kind)
+                close()
                 onOpenNotebook(nb.id)
             },
-            onDismiss = { dialog = null },
+            onDismiss = close,
         )
-        is DialogState.Rename -> NameDialog(
-            title = "Rename",
-            initial = d.target.name,
-            confirmLabel = "Rename",
-            onConfirm = { name ->
+        is DialogState.Rename -> RenameDialog2(
+            if (d.target is Target.FolderItem) "Rename folder" else "Rename notebook", d.target.name,
+            onRename = { name ->
                 when (val t = d.target) {
                     is Target.FolderItem -> library.renameFolder(t.id, name)
                     is Target.NotebookItem -> library.renameNotebook(t.id, name)
                 }
-                dialog = null
+                close()
             },
-            onDismiss = { dialog = null },
+            onDismiss = close,
         )
         is DialogState.Move -> {
-            val from = when (val t = d.target) {
-                is Target.FolderItem -> t.folder.parentId
-                is Target.NotebookItem -> t.notebook.folderId
-            }
-            MoveDialog(
-                itemName = d.target.name,
-                library = state,
-                currentFolderId = from,
+            val from = when (val t = d.target) { is Target.FolderItem -> t.folder.parentId; is Target.NotebookItem -> t.notebook.folderId }
+            MoveDialog2(
+                "Move “${d.target.name}”", state, library, from,
                 excluded = (d.target as? Target.FolderItem)?.let { state.subtreeIds(it.id) }.orEmpty(),
+                topLevelEnabled = from != null,
                 onMove = { dest ->
                     when (val t = d.target) {
                         is Target.FolderItem -> library.moveFolder(t.id, dest)
                         is Target.NotebookItem -> library.moveNotebook(t.id, dest)
                     }
-                    dialog = null
+                    close()
                 },
-                onDismiss = { dialog = null },
+                onDismiss = close,
             )
         }
-        is DialogState.Export -> ExportDialog(
-            notebookId = d.notebook.id,
-            title = d.notebook.title,
-            kind = d.notebook.kind,
-            onDismiss = { dialog = null },
-        )
+        is DialogState.Export -> ExportDialog(notebookId = d.notebook.id, title = d.notebook.title, kind = d.notebook.kind, onDismiss = close)
         is DialogState.FolderColor -> ColorPickerDialog(
-            initial = state.folderColor(d.folder),
-            title = "Folder colour",
+            initial = state.folderColor(d.folder), title = "Folder colour",
             onPick = { library.setFolderColor(d.folder.id, it.toArgb()) },
-            onDismiss = { dialog = null },
+            onDismiss = close,
         )
         is DialogState.Delete -> {
             val t = d.target
             val message = when (t) {
                 is Target.FolderItem -> {
                     val inside = state.subtreeIds(t.id)
-                    val nbCount = state.notebooks.count { it.folderId in inside }
-                    val subCount = inside.size - 1
-                    "\"${t.name}\" and everything in it ($subCount subfolder(s), $nbCount notebook(s)) will be deleted. This can't be undone."
+                    val nb = state.notebooks.count { it.folderId in inside }
+                    val sub = inside.size - 1
+                    "Its ${if (sub == 1) "1 subfolder" else "$sub subfolders"} and ${if (nb == 1) "1 notebook" else "$nb notebooks"} are removed from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days."
                 }
-                is Target.NotebookItem -> "\"${t.name}\" and all its pages will be deleted. This can't be undone."
+                is Target.NotebookItem -> "All its pages are removed from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days."
             }
-            ConfirmDialog(
-                title = "Delete?",
-                message = message,
-                confirmLabel = "Delete",
-                onConfirm = {
-                    when (t) {
-                        is Target.FolderItem -> library.deleteFolder(t.id)
-                        is Target.NotebookItem -> library.deleteNotebook(t.id)
-                    }
-                    dialog = null
-                },
-                onDismiss = { dialog = null },
-            )
+            DeleteDialog2("Delete “${t.name}”?", message, onDelete = {
+                when (t) {
+                    is Target.FolderItem -> library.deleteFolder(t.id)
+                    is Target.NotebookItem -> library.deleteNotebook(t.id)
+                }
+                close()
+            }, onDismiss = close)
         }
         DialogState.MoveMany -> {
-            // Everything picked already sits in this folder (not so for search results).
-            val sameParent = !results
-            MoveDialog(
-                itemName = "",
-                title = "Move ${itemsLabel(pickedCount)} to…",
-                library = state,
-                currentFolderId = if (sameParent) currentId else null,
-                topLevelEnabled = !sameParent || currentId != null,
-                excluded = pickedFolders.flatMap { state.subtreeIds(it.id) }.toSet(),
-                onMove = { dest ->
-                    library.moveItems(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }, dest)
-                    Toast.makeText(context, "Moved to ${state.folder(dest)?.name ?: "Library"}", Toast.LENGTH_SHORT).show()
-                    dialog = null
-                    endSelecting()
-                },
-                onDismiss = { dialog = null },
-            )
+          // Where the picked items are now: one place, or several (then nothing is "Here now").
+          val from = (pickedFolders.map { it.parentId } + pickedNotebooks.map { it.folderId }).distinct()
+          val oneHome = from.size == 1
+          MoveDialog2(
+            "Move ${items(pickedCount)}", state, library,
+            currentFolderId = if (oneHome) from[0] else null,
+            excluded = pickedFolders.flatMap { state.subtreeIds(it.id) }.toSet(),
+            topLevelEnabled = !(oneHome && from[0] == null),
+            knownHere = oneHome,
+            onMove = { dest ->
+                library.moveItems(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }, dest)
+                Toast.makeText(context, "Moved to ${state.folder(dest)?.name ?: "Library"}", Toast.LENGTH_SHORT).show()
+                close(); endSelecting()
+            },
+            onDismiss = close,
+        )
         }
         DialogState.DeleteMany -> {
             val inside = pickedFolders.flatMap { state.subtreeIds(it.id) }.toSet()
-            val nbTotal = state.notebooks.count { it.folderId in inside || "n:" + it.id in picked }
-            val foldersTotal = inside.size
-            ConfirmDialog(
-                title = "Delete ${itemsLabel(pickedCount)}?",
-                message = buildString {
-                    append("This deletes ")
-                    if (foldersTotal > 0) append(if (foldersTotal == 1) "1 folder and " else "$foldersTotal folders and ")
+            val nbTotal = state.notebooks.count { it.folderId in inside || it in pickedNotebooks }
+            DeleteDialog2(
+                "Delete ${items(pickedCount)}?",
+                buildString {
+                    append("This removes ")
+                    if (inside.isNotEmpty()) append(if (inside.size == 1) "1 folder and " else "${inside.size} folders and ")
                     append(if (nbTotal == 1) "1 notebook" else "$nbTotal notebooks")
-                    if (foldersTotal > pickedFolders.size || nbTotal > pickedNotebooks.size) append(", including everything inside the folders")
-                    append(". This can't be undone.")
+                    append(" from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days.")
                 },
-                confirmLabel = "Delete",
-                onConfirm = {
-                    library.deleteItems(pickedFolders.map { it.id }, pickedNotebooks.map { it.id })
-                    dialog = null
-                    endSelecting()
-                },
-                onDismiss = { dialog = null },
+                onDelete = { library.deleteItems(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }); close(); endSelecting() },
+                onDismiss = close,
             )
         }
-        is DialogState.ExportMany -> ExportManyDialog(
-            notebooks = d.notebooks,
-            onDismiss = { dialog = null },
-        )
-        DialogState.ManageTags -> TagsManagerDialog(state, library, onDismiss = { dialog = null })
+        is DialogState.ExportMany -> ExportManyDialog(notebooks = d.notebooks, onDismiss = close)
+        DialogState.ManageTags -> TagsManagerDialog(state, library, onDismiss = close)
         is DialogState.Tags -> {
             val t = d.target
-            // Read the item's current tags (the target may be an older copy).
-            val current = when (t) {
-                is Target.FolderItem -> state.folder(t.id)?.tags
-                is Target.NotebookItem -> state.notebook(t.id)?.tags
-            }.orEmpty()
+            val current = when (t) { is Target.FolderItem -> state.folder(t.id)?.tags; is Target.NotebookItem -> state.notebook(t.id)?.tags }.orEmpty()
             TagPickerDialog(
-                title = "Tags for \"${t.name}\"",
-                state = state,
-                library = library,
-                itemTags = listOf(current),
-                onApplyOne = { ids ->
-                    library.setTags((t as? Target.FolderItem)?.id, (t as? Target.NotebookItem)?.id, ids)
-                    dialog = null
-                },
+                title = "Tags", subtitle = t.name, state = state, library = library, itemTags = listOf(current),
+                onApplyOne = { ids -> library.setTags((t as? Target.FolderItem)?.id, (t as? Target.NotebookItem)?.id, ids); close() },
                 onApplyMany = { _, _ -> },
-                onDismiss = { dialog = null },
+                onDismiss = close,
             )
         }
         DialogState.TagsMany -> TagPickerDialog(
-            title = "Tags for ${itemsLabel(pickedCount)}",
-            state = state,
-            library = library,
+            title = "Tags", subtitle = items(pickedCount), state = state, library = library,
             itemTags = pickedFolders.map { it.tags } + pickedNotebooks.map { it.tags },
-            onApplyOne = { ids ->
-                // Only one item picked: same as its own Tags… dialog.
-                library.setTags(pickedFolders.firstOrNull()?.id, pickedNotebooks.firstOrNull()?.id, ids)
-                dialog = null
-            },
-            onApplyMany = { add, remove ->
-                library.changeTags(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }, add, remove)
-                dialog = null
-            },
-            onDismiss = { dialog = null },
+            onApplyOne = { ids -> library.setTags(pickedFolders.firstOrNull()?.id, pickedNotebooks.firstOrNull()?.id, ids); close() },
+            onApplyMany = { add, remove -> library.changeTags(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }, add, remove); close() },
+            onDismiss = close,
         )
     }
-}
-
-private fun itemsLabel(count: Int) = if (count == 1) "1 item" else "$count items"
-
-@Composable
-private fun Header(
-    path: List<Folder>,
-    onOpenFolder: (String?) -> Unit,
-    onNewFolder: () -> Unit,
-    onNewNotebook: () -> Unit,
-    onImportPdf: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    Surface(shadowElevation = 1.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (path.isNotEmpty()) {
-                IconButton(onClick = { onOpenFolder(path.last().parentId) }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Up one folder")
-                }
-            } else {
-                Spacer(Modifier.width(12.dp))
-            }
-            // Breadcrumb: Library › Uni › Physics. Each part opens that folder.
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Crumb("Library", isLast = path.isEmpty()) { onOpenFolder(null) }
-                path.forEachIndexed { i, f ->
-                    Icon(
-                        Icons.Outlined.ChevronRight, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Crumb(f.name, isLast = i == path.lastIndex) { onOpenFolder(f.id) }
-                }
-            }
-            TextButton(onClick = onImportPdf) {
-                Icon(Icons.Outlined.PictureAsPdf, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Import PDF")
-            }
-            TextButton(onClick = onNewFolder) {
-                Icon(Icons.Outlined.CreateNewFolder, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("New folder")
-            }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = onNewNotebook) {
-                Icon(Icons.Outlined.NoteAdd, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("New notebook")
-            }
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onOpenSettings) {
-                SettingsGearIcon()
-            }
-        }
+    customColour?.let { done ->
+        ColorPickerDialog(initial = FolderColors[0], title = "Folder colour", onPick = { done(it.toArgb()); customColour = null }, onDismiss = { customColour = null })
     }
 }
-
-@Composable
-private fun Crumb(label: String, isLast: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = !isLast) {
-        Text(
-            label,
-            style = if (isLast) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-            fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
-    }
-}
-
-/** Search field, Favourites filter, sort, grid/list switch and the Select button. */
-@Composable
-private fun ToolsRow(
-    query: String,
-    onQuery: (String) -> Unit,
-    favoritesOnly: Boolean,
-    onFavoritesOnly: (Boolean) -> Unit,
-    sort: LibrarySort,
-    onSort: (LibrarySort) -> Unit,
-    view: LibraryView,
-    onView: (LibraryView) -> Unit,
-    onSelect: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchField(query, onQuery, Modifier.width(340.dp))
-        Spacer(Modifier.width(12.dp))
-        FilterChip(
-            selected = favoritesOnly,
-            onClick = { onFavoritesOnly(!favoritesOnly) },
-            label = { Text("Favourites") },
-            leadingIcon = {
-                Icon(
-                    if (favoritesOnly) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = null,
-                    tint = if (favoritesOnly) FavoriteColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-        )
-        Spacer(Modifier.weight(1f))
-        var sortMenu by remember { mutableStateOf(false) }
-        Box {
-            TextButton(onClick = { sortMenu = true }) {
-                Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Sort: ${sort.label}")
-            }
-            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                LibrarySort.entries.forEach { s ->
-                    DropdownMenuItem(
-                        text = { Text(s.label) },
-                        leadingIcon = {
-                            if (s == sort) Icon(Icons.Outlined.Check, null) else Spacer(Modifier.size(24.dp))
-                        },
-                        onClick = { sortMenu = false; onSort(s) },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(4.dp))
-        // Grid | list
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-        ) {
-            ViewButton(Icons.Outlined.GridView, "Grid view", view == LibraryView.GRID) { onView(LibraryView.GRID) }
-            ViewButton(Icons.AutoMirrored.Outlined.ViewList, "List view", view == LibraryView.LIST) { onView(LibraryView.LIST) }
-        }
-        Spacer(Modifier.width(8.dp))
-        TextButton(onClick = onSelect) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Select")
-        }
-    }
-}
-
-@Composable
-private fun ViewButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(width = 48.dp, height = 40.dp)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, contentDescription = label,
-            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** Compact rounded search box: magnifier, text, clear button. */
-@Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier) {
-    val focus = LocalFocusManager.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(40.dp),
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
-                    Text("Search all notebooks and folders", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
-                BarButton(onClick = { onQuery(""); focus.clearFocus() }) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-    }
-}
-
-/** Select mode's bar: "N selected", Select all/none, Move to…, Export, Delete, close. */
-@Composable
-private fun SelectionBar(
-    count: Int,
-    allPicked: Boolean,
-    canExport: Boolean,
-    onSelectAll: () -> Unit,
-    onMove: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
-    onTags: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Stop selecting") }
-            Text(
-                if (count == 0) "Tap cards to select them" else "$count selected",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onSelectAll) { Text(if (allPicked) "Select none" else "Select all") }
-            TextButton(onClick = onTags, enabled = count > 0) {
-                Icon(Icons.AutoMirrored.Outlined.Label, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Tags…")
-            }
-            TextButton(onClick = onMove, enabled = count > 0) {
-                Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Move to…")
-            }
-            TextButton(onClick = onExport, enabled = canExport) {
-                Icon(Icons.Outlined.SaveAlt, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Export")
-            }
-            TextButton(onClick = onDelete, enabled = count > 0) {
-                Icon(Icons.Outlined.Delete, null, tint = if (count > 0) MaterialTheme.colorScheme.error else Color.Unspecified)
-                Spacer(Modifier.width(6.dp))
-                Text("Delete", color = if (count > 0) MaterialTheme.colorScheme.error else Color.Unspecified)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(title: String, hint: String, modifier: Modifier) {
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.size(4.dp))
-            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-private val FavoriteColor = Color(0xFFF5B400)
-
-/** A folder drawn like a real one: back panel, a dark sheet peeking out, front panel with a tab. */
-@Composable
-private fun FolderShape(color: Color, modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        drawRect(lerp(color, Color.Black, 0.09f))
-        // The sheet inside the folder, peeking out above the front panel.
-        drawRoundRect(
-            Color(0xFF242428),
-            topLeft = Offset(w * 0.5f, h * 0.19f),
-            size = Size(w * 0.45f, h * 0.3f),
-            cornerRadius = CornerRadius(h * 0.06f),
-        )
-        val r = h * 0.07f
-        val tabTop = h * 0.2f
-        val top = h * 0.265f
-        val front = Path().apply {
-            moveTo(0f, tabTop + r)
-            quadraticTo(0f, tabTop, r, tabTop)
-            lineTo(w * 0.40f, tabTop)
-            cubicTo(w * 0.46f, tabTop, w * 0.47f, top, w * 0.54f, top)
-            lineTo(w - r, top)
-            quadraticTo(w, top, w, top + r)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(front, color)
-    }
-}
-
-/** Tick shown on every card in select mode (filled when picked). */
-@Composable
-private fun SelectionMark(picked: Boolean?, modifier: Modifier) {
-    if (picked == null) return
-    Box(modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-        Icon(
-            if (picked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-            contentDescription = if (picked) "Selected" else "Not selected",
-            tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(26.dp),
-        )
-    }
-}
-
-@Composable
-private fun FolderTile(state: LibraryRepository.State, folder: Folder, itemCount: Int, path: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
-    val color = state.folderColor(folder)
-    val onColor = onFolderColor(color)
-    Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-        FolderShape(color, Modifier.matchParentSize())
-        Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(itemsLabel(itemCount), style = MaterialTheme.typography.bodyMedium, color = onColor.copy(alpha = 0.9f), modifier = Modifier.weight(1f))
-            ItemMenu(state, Target.FolderItem(folder), onAction, tint = onColor)
-        }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 48.dp, bottom = 18.dp)) {
-            path?.let {
-                Text("in $it", style = MaterialTheme.typography.bodySmall, color = onColor.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                folder.name,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = onColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TagPills(state.tagsOf(folder.tags), onColor = onColor, max = 2, modifier = Modifier.padding(top = 6.dp))
-        }
-        SelectionMark(selection, Modifier.align(Alignment.BottomEnd).padding(14.dp))
-    }
-}
-
-@Composable
-private fun FolderRow(state: LibraryRepository.State, folder: Folder, itemCount: Int, path: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
-    ListRow(
-        leading = {
-            Icon(Icons.Filled.Folder, contentDescription = null, tint = state.folderColor(folder), modifier = Modifier.size(44.dp))
-        },
-        title = folder.name,
-        tags = state.tagsOf(folder.tags),
-        subtitle = itemsLabel(itemCount) + (path?.let { " · in $it" } ?: ""),
-        favorite = false,
-        selection = selection,
-        menu = { ItemMenu(state, Target.FolderItem(folder), onAction) },
-    )
-}
-
-@Composable
-private fun notebookThumbnail(notebook: NotebookMeta): ImageBitmap? {
-    val app = LocalContext.current.applicationContext as OpeninkApp
-    // Reload the thumbnail whenever the notebook is saved.
-    val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt) {
-        value = withContext(DiskDispatcher) {
-            val file = app.notebookStore.thumbnailFile(notebook.id)
-            if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
-        }
-    }
-    return thumbnail
-}
-
-/** "p. 3: …the words around the first match… (+2 more)". */
-private fun matchSummary(hits: List<SearchHit>, query: String): String {
-    val first = hits.first()
-    val line = first.line.trim()
-    val at = line.indexOf(query.trim(), ignoreCase = true)
-    val from = (at - 24).coerceAtLeast(0)
-    val to = (from + 70).coerceAtMost(line.length)
-    val snippet = (if (from > 0) "…" else "") + line.substring(from, to) + (if (to < line.length) "…" else "")
-    val where = first.page?.let { "p. ${it + 1}: " }.orEmpty()
-    val more = if (hits.size > 1) " (+${hits.size - 1} more)" else ""
-    return "$where“$snippet”$more"
-}
-
-private fun formatDate(millis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
-
-@Composable
-private fun NotebookTile(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, match: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
-    val thumbnail = notebookThumbnail(notebook)
-    val tags = state.tagsOf(notebook.tags)
-    val stripe = state.notebookColorArgb(notebook)
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-    ) {
-        Box {
-            Column(Modifier.fillMaxSize()) {
-                // The colour of the notebook's first coloured tag, as a band along the top.
-                if (stripe != null) Box(Modifier.fillMaxWidth().height(5.dp).background(Color(stripe)))
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = if (stripe != null) 5.dp else 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            (path?.let { "$it · " } ?: "") + formatDate(notebook.modifiedAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            notebook.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TagPills(tags, max = 2, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    if (notebook.favorite) {
-                        Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = FavoriteColor, modifier = Modifier.size(20.dp))
-                    }
-                    ItemMenu(state, Target.NotebookItem(notebook), onAction)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.surface)) {
-                    thumbnail?.let {
-                        Image(it, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-                    }
-                    if (notebook.kind == NotebookKind.CANVAS && match == null) CanvasBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
-                    match?.let {
-                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                            // Room on the right for the selection tick.
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, end = if (selection != null) 48.dp else 14.dp, top = 8.dp, bottom = 8.dp))
-                        }
-                    }
-                }
-            }
-            SelectionMark(selection, Modifier.align(Alignment.BottomEnd).padding(14.dp))
-        }
-    }
-}
-
-@Composable
-private fun CanvasBadge(modifier: Modifier) {
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AllInclusive, contentDescription = null, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Canvas", style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-@Composable
-private fun NotebookRow(state: LibraryRepository.State, notebook: NotebookMeta, path: String?, match: String?, selection: Boolean?, onAction: (DialogState) -> Unit) {
-    val thumbnail = notebookThumbnail(notebook)
-    ListRow(
-        leading = {
-            Box(
-                Modifier
-                    .size(width = 40.dp, height = 52.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
-            ) {
-                thumbnail?.let {
-                    Image(it, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-                }
-            }
-        },
-        title = notebook.title,
-        tags = state.tagsOf(notebook.tags),
-        subtitle = match ?: formatDate(notebook.modifiedAt) +
-            (if (notebook.kind == NotebookKind.CANVAS) " · Canvas" else "") +
-            (path?.let { " · in $it" } ?: ""),
-        favorite = notebook.favorite,
-        selection = selection,
-        menu = { ItemMenu(state, Target.NotebookItem(notebook), onAction) },
-    )
-}
-
-@Composable
-private fun ListRow(
-    leading: @Composable () -> Unit,
-    title: String,
-    tags: List<io.github.parthkinkar.openink.model.Tag>,
-    subtitle: String,
-    favorite: Boolean,
-    selection: Boolean?,
-    menu: @Composable () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.height(72.dp).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    TagPills(tags, max = 4, modifier = Modifier.padding(start = 10.dp))
-                }
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (favorite) {
-                Icon(Icons.Filled.Star, contentDescription = "Favourite", tint = FavoriteColor, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(4.dp))
-            }
-            if (selection != null) {
-                SelectionMark(selection, Modifier.padding(horizontal = 6.dp))
-            }
-            menu()
-        }
-    }
-}
-
-/** The ⋯ menu on a card. Folders: colour first; notebooks: favourite first. */
-@Composable
-private fun ItemMenu(state: LibraryRepository.State, target: Target, onAction: (DialogState) -> Unit, tint: Color = Color.Unspecified) {
-    val app = LocalContext.current.applicationContext as OpeninkApp
-    var open by remember { mutableStateOf(false) }
-    Box {
-        BarButton(onClick = { open = true }) {
-            Icon(
-                Icons.Outlined.MoreHoriz,
-                contentDescription = "More options for ${target.name}",
-                tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else tint,
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            when (target) {
-                is Target.FolderItem -> {
-                    val current = state.folderColor(target.folder)
-                    val colourTag = state.tagsOf(target.folder.tags).firstOrNull { it.colorArgb != null }
-                    if (colourTag != null) {
-                        // A coloured tag decides the colour; the quick colours wouldn't show.
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TagDot(colourTag, 14.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Colour from tag \"${colourTag.name}\"",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                    Text(
-                        "Colour",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                    )
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FolderColors.forEachIndexed { i, c ->
-                            val selected = c.toArgb() == current.toArgb()
-                            Box(
-                                Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .clickable {
-                                        open = false
-                                        // The first colour is the default: stored as "no colour".
-                                        app.library.setFolderColor(target.id, if (i == 0) null else c.toArgb())
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (selected) Icon(Icons.Outlined.Check, contentDescription = "Current colour", tint = onFolderColor(c), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Custom colour…") },
-                        leadingIcon = { Icon(Icons.Outlined.Palette, null) },
-                        onClick = { open = false; onAction(DialogState.FolderColor(target.folder)) },
-                    )
-                    }
-                    HorizontalDivider()
-                }
-                is Target.NotebookItem -> {
-                    val fav = target.notebook.favorite
-                    DropdownMenuItem(
-                        text = { Text(if (fav) "Remove from favourites" else "Add to favourites") },
-                        leadingIcon = { Icon(if (fav) Icons.Filled.Star else Icons.Outlined.StarBorder, null, tint = if (fav) FavoriteColor else LocalIconTint()) },
-                        onClick = { open = false; app.library.setFavorite(target.id, !fav) },
-                    )
-                }
-            }
-            DropdownMenuItem(
-                text = { Text("Tags…") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, null) },
-                onClick = { open = false; onAction(DialogState.Tags(target)) },
-            )
-            DropdownMenuItem(
-                text = { Text("Rename") },
-                leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
-                onClick = { open = false; onAction(DialogState.Rename(target)) },
-            )
-            DropdownMenuItem(
-                text = { Text("Move to…") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) },
-                onClick = { open = false; onAction(DialogState.Move(target)) },
-            )
-            if (target is Target.NotebookItem) {
-                DropdownMenuItem(
-                    text = { Text("Export…") },
-                    leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) },
-                    onClick = { open = false; onAction(DialogState.Export(target.notebook)) },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                onClick = { open = false; onAction(DialogState.Delete(target)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun LocalIconTint(): Color = androidx.compose.material3.LocalContentColor.current

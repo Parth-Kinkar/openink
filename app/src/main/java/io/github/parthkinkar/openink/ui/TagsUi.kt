@@ -133,54 +133,51 @@ internal fun TagEditDialog(
     onConfirm: (name: String, colorArgb: Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(initialName) }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initialName, androidx.compose.ui.text.TextRange(0, initialName.length))) }
+    val name = field.text
     var color by remember { mutableStateOf(initialColor) }
     var wheel by remember { mutableStateOf(false) }
     val trimmed = name.trim()
     val taken = trimmed.lowercase() in takenNames
     val ok = trimmed.isNotEmpty() && !taken
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    isError = taken,
-                    supportingText = if (taken) ({ Text("There's already a tag with this name") }) else null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (ok) onConfirm(trimmed, color) }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Colour", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // No colour
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape)
-                            .border(if (color == null) 3.dp else 1.dp, if (color == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable { color = null },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Outlined.Block, "No colour", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    FolderColors.forEach { c ->
-                        val argb = c.toArgb()
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(c).clickable { color = argb },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (color == argb) Icon(Icons.Outlined.Check, "Selected", Modifier.size(18.dp), tint = if (c.luminanceIsLight()) Color(0xFF1B1B1F) else Color.White)
-                        }
-                    }
-                    val custom = color != null && FolderColors.none { it.toArgb() == color }
-                    ColorWheelButton(current = color?.let { Color(it) } ?: Color.Gray, custom = custom, size = 34.dp) { wheel = true }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val oc = Oi.colors
+    OiDialog(onDismiss, width = 460.dp) {
+        OiDialogTitle(title)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OiTextField(
+                field, { field = it }, Modifier.fillMaxWidth(),
+                leading = { SymIcon(Sym.Sell, size = 20.dp, tint = color?.let { Color(it) } ?: oc.textMuted, filled = color != null) },
+                placeholder = "Tag name", focusRequester = focus,
+                onDone = { if (ok) onConfirm(trimmed, color) },
+            )
+            if (taken) Text("There's already a tag with this name", style = OiType.Meta, color = oc.danger, modifier = Modifier.padding(start = 4.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Colour", style = OiType.Label, color = oc.textMuted, modifier = Modifier.width(72.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // No colour: an outlined circle with a slash.
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape)
+                        .border(if (color == null) 2.dp else 1.dp, if (color == null) oc.text else oc.outline, CircleShape)
+                        .clickable { color = null },
+                    contentAlignment = Alignment.Center,
+                ) { SymIcon(Sym.Block, size = 16.dp, tint = oc.textMuted, contentDescription = "No colour") }
+                FolderColors.forEach { c ->
+                    val argb = c.toArgb()
+                    SwatchDot(c, selected = color == argb, size = 30.dp) { color = argb }
                 }
+                val custom = color != null && FolderColors.none { it.toArgb() == color }
+                if (custom) SwatchDot(Color(color!!), selected = true, size = 30.dp) { wheel = true }
+                WheelDot(30.dp) { wheel = true }
             }
-        },
-        confirmButton = { TextButton(onClick = { onConfirm(trimmed, color) }, enabled = ok) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+        OiDialogActions {
+            OiButton("Cancel", onDismiss, kind = OiButtonKind.Text)
+            OiButton(confirmLabel, { onConfirm(trimmed, color) }, enabled = ok)
+        }
+    }
     if (wheel) {
         ColorPickerDialog(
             initial = color?.let { Color(it) } ?: FolderColors[0],
@@ -307,6 +304,7 @@ internal fun TagsManagerDialog(state: LibraryRepository.State, library: LibraryR
 @Composable
 internal fun TagPickerDialog(
     title: String,
+    subtitle: String? = null,
     state: LibraryRepository.State,
     library: LibraryRepository,
     itemTags: List<List<String>>,
@@ -340,54 +338,55 @@ internal fun TagPickerDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                if (!single) {
-                    Text(
-                        "A dash = only some of them have it (left as it is). Added tags go after each item's own tags.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(tags, key = { it.id }) { tag ->
-                        val mark = if (single) ToggleableState(tag.id in chosen) else marks[tag.id] ?: ToggleableState.Off
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { toggle(tag.id) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TriStateCheckbox(state = mark, onClick = { toggle(tag.id) })
-                            TagDot(tag, 14.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(tag.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (single && tag.id in chosen && tag.colorArgb != null) {
-                                if (tag.id == colourTag) {
-                                    Text(
-                                        "Gives the colour",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(end = 12.dp),
-                                    )
-                                } else {
-                                    TextButton(onClick = { chosen = listOf(tag.id) + (chosen - tag.id) }) { Text("Use its colour") }
-                                }
+    val c = Oi.colors
+    OiDialog(onDismiss, width = 440.dp) {
+        OiDialogTitle(title, subtitle)
+        if (!single) {
+            Text(
+                "A dash = only some of them have it (left as it is). Added tags go after each item's own tags.",
+                style = OiType.Meta, color = c.textMuted,
+            )
+        }
+        Column {
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(tags, key = { it.id }) { tag ->
+                    val mark = if (single) ToggleableState(tag.id in chosen) else marks[tag.id] ?: ToggleableState.Off
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { toggle(tag.id) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OiCheckbox(mark == ToggleableState.On, partial = mark == ToggleableState.Indeterminate)
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(tag.colorArgb?.let { Color(it) } ?: c.textFaint))
+                        Text(tag.name, style = OiType.Label.copy(fontSize = OiType.Button.fontSize), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (single && tag.id in chosen && tag.colorArgb != null) {
+                            if (tag.id == colourTag) {
+                                Text(
+                                    "Gives the colour", style = OiType.Caps.copy(letterSpacing = OiType.Meta.letterSpacing), color = c.onPrimarySoft,
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.primarySoft).padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            } else {
+                                Text(
+                                    "Use its colour", style = OiType.Button.copy(fontSize = OiType.Meta.fontSize), color = c.primary,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { chosen = listOf(tag.id) + (chosen - tag.id) }.padding(4.dp),
+                                )
                             }
                         }
                     }
                 }
-                if (tags.isEmpty()) Text("No tags yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
-                TextButton(onClick = { creating = true }) {
-                    Icon(Icons.Outlined.Add, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("New tag…")
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+            if (tags.isEmpty()) Text("No tags yet.", style = OiType.Body, color = c.textMuted, modifier = Modifier.padding(8.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { creating = true }.padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SymIcon(Sym.Add, tint = c.primary)
+                Text("New tag…", style = OiType.Button, color = c.primary)
+            }
+        }
+        OiDialogActions {
+            OiButton("Cancel", onDismiss, kind = OiButtonKind.Text)
+            OiButton("Done", {
                 if (single) {
                     onApplyOne(chosen)
                 } else {
@@ -395,10 +394,9 @@ internal fun TagPickerDialog(
                     val remove = tags.filter { marks[it.id] == ToggleableState.Off }.map { it.id }.toSet()
                     onApplyMany(add, remove)
                 }
-            }) { Text("Apply") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            })
+        }
+    }
     if (creating) {
         TagEditDialog(
             title = "New tag", initialName = "", initialColor = FolderColors[1].toArgb(),

@@ -75,8 +75,11 @@ is about 44 MB; AI models are separate, optional downloads.
   border, rounded corners or transparency
 - **Page organizer**: thumbnails of every page; drag to reorder, insert, duplicate, delete,
   bookmark, and select several at once
-- **Library**: nested folders with colours, tags, favourites, search, sorting, drag and drop, and
-  actions on several notebooks at once
+- **Library**, redesigned for tablets in landscape and portrait: a sidebar (or a narrow rail) with
+  Home, All folders, All notebooks, Recent, Favourites and your tags; Home picks up where you left off
+  ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,
+  favourites, search, sorting (also grouped by folder or A–Z), grid or list view, page counts on
+  notebook cards, drag and drop, and actions on several items at once
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
@@ -141,6 +144,9 @@ key in your own Google Cloud project (Drive API + an Android OAuth client for
 `io.github.parthkinkar.openink`), or simply leave sync off. Built with Kotlin, Jetpack Compose,
 [Jetpack Ink](https://developer.android.com/jetpack/androidx/releases/ink) and
 [LiteRT-LM](https://ai.google.dev/edge/litert-lm) (on-device language models).
+Fonts: [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1) and
+[Material Symbols](https://fonts.google.com/icons) (Apache License 2.0), cut down to what the app
+uses by `tools/fonts/build_fonts.py`.
 
 ## Contributing
 
