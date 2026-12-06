@@ -72,6 +72,7 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.settings.LibrarySort
 import io.github.parthkinkar.openink.settings.LibraryView
 import io.github.parthkinkar.openink.storage.LibraryRepository
+import io.github.parthkinkar.openink.storage.NaturalOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,16 +108,16 @@ private sealed interface Entry {
 private fun sortFolders(list: List<Folder>, sort: LibrarySort, state: LibraryRepository.State): List<Folder> = when (sort) {
     LibrarySort.MODIFIED -> list.sortedByDescending { state.folderModifiedAt(it.id) }
     LibrarySort.CREATED -> list.sortedByDescending { it.createdAt }
-    LibrarySort.NAME_ASC -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    LibrarySort.NAME_DESC -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).reversed()
+    LibrarySort.NAME_ASC -> list.sortedWith(compareBy(NaturalOrder) { it.name })
+    LibrarySort.NAME_DESC -> list.sortedWith(compareBy(NaturalOrder) { it.name }).reversed()
     LibrarySort.CUSTOM -> list.sortedWith(compareBy({ it.position }, { it.createdAt }))
 }
 
 private fun sortNotebooks(list: List<NotebookMeta>, sort: LibrarySort): List<NotebookMeta> = when (sort) {
     LibrarySort.MODIFIED -> list.sortedByDescending { it.modifiedAt }
     LibrarySort.CREATED -> list.sortedByDescending { it.createdAt }
-    LibrarySort.NAME_ASC -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-    LibrarySort.NAME_DESC -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }).reversed()
+    LibrarySort.NAME_ASC -> list.sortedWith(compareBy(NaturalOrder) { it.title })
+    LibrarySort.NAME_DESC -> list.sortedWith(compareBy(NaturalOrder) { it.title }).reversed()
     LibrarySort.CUSTOM -> list.sortedWith(compareBy({ it.position }, { it.createdAt }))
 }
 

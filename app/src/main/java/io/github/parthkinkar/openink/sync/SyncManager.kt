@@ -8,13 +8,13 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.storage.writeAtomically
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -54,7 +55,6 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
     private val file = File(app.filesDir, "sync.json")
     private val lock = Any()
     private val runLock = Mutex()
-    private var debounce: Job? = null
 
     /** The one live copy of the saved state (null = sync is off). Runs and the UI share it. */
     @Volatile private var current: SyncState? = load()
@@ -100,7 +100,6 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             cancelUniqueWork(ONE_TIME)
             cancelUniqueWork(PERIODIC)
         }
-        debounce?.cancel()
         synchronized(lock) { file.delete() }
         _status.value = Status()
         if (st != null) runCatching {
@@ -113,15 +112,21 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
 
     // ---- Triggers --------------------------------------------------------------------------
 
-    /** Schedules a sync [delayMs] from now (later calls push it back). Does nothing while sync is off. */
+    /**
+     * Schedules a sync [delayMs] from now (later calls push it back). Does nothing while sync is off.
+     * The delay lives in WorkManager, not in this process, so it survives the app being closed.
+     */
     fun requestSync(delayMs: Long) {
         if (!_status.value.enabled) return
-        debounce?.cancel()
-        debounce = scope.launch {
-            if (delayMs > 0) delay(delayMs)
-            val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(networkOnly).build()
-            // Appended: a sync that's already running finishes, then this one picks up the rest.
-            WorkManager.getInstance(app).enqueueUniqueWork(ONE_TIME, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+        scope.launch(Dispatchers.IO) {
+            val wm = WorkManager.getInstance(app)
+            val states = runCatching { wm.getWorkInfosForUniqueWork(ONE_TIME).get().map { it.state } }.getOrDefault(emptyList())
+            // A run in progress finishes first and this one is queued behind it. A job that's only
+            // waiting (the earlier delay, or the back-off after an offline failure) is replaced:
+            // appending to it would make "Sync now" wait for it, maybe for hours.
+            val policy = if (WorkInfo.State.RUNNING in states) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+            val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(networkOnly).setInitialDelay(delayMs, TimeUnit.MILLISECONDS).build()
+            wm.enqueueUniqueWork(ONE_TIME, policy, work)
         }
     }
 
@@ -166,6 +171,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             _status.value = statusOf(st, needsReconnect = true)
             Outcome.DONE
         } catch (e: IOException) {
+            Log.w("OpeninkSync", "Sync run failed", e)
             // Offline or a temporary Drive problem: WorkManager tries again later.
             st.lastError = if (e is DriveException) "Drive problem (${e.status}). Will try again." else "No connection. Will try again."
             persist(st)
@@ -173,6 +179,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             Outcome.RETRY_LATER
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e("OpeninkSync", "Sync run failed", e)
             st.lastError = "Sync failed: ${e.message ?: e.javaClass.simpleName}"
             persist(st)
             _status.value = statusOf(st)

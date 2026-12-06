@@ -60,7 +60,7 @@ class LibraryRepository(
         /** Folders and notebooks carrying tag [id]. */
         fun tagUseCount(id: String) = folders.count { id in it.tags } + notebooks.count { id in it.tags }
 
-        fun foldersIn(parentId: String?) = folders.filter { it.parentId == parentId }.sortedBy { it.name.lowercase() }
+        fun foldersIn(parentId: String?) = folders.filter { it.parentId == parentId }.sortedWith(compareBy(NaturalOrder) { it.name })
         fun notebooksIn(folderId: String?) = notebooks.filter { it.folderId == folderId }.sortedByDescending { it.modifiedAt }
         fun folder(id: String?) = folders.firstOrNull { it.id == id }
         fun notebook(id: String) = notebooks.firstOrNull { it.id == id }
@@ -452,3 +452,27 @@ internal fun JSONObject.optStringOrNull(key: String): String? =
 /** Library thumbnail size, pixels (same as the editor's). */
 private const val THUMB_WIDTH_PX = 360
 private const val THUMB_HEIGHT_PX = 509
+
+
+/** Name order that reads runs of digits as numbers (case-insensitive): "2" before "10", "Week 2" before "Week 10". */
+val NaturalOrder: Comparator<String> = Comparator { a, b ->
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            var ie = i; while (ie < a.length && a[ie].isDigit()) ie++
+            var je = j; while (je < b.length && b[je].isDigit()) je++
+            val na = a.substring(i, ie).trimStart('0')
+            val nb = b.substring(j, je).trimStart('0')
+            // More digits (without leading zeros) means a bigger number; equal lengths compare digit by digit.
+            val c = if (na.length != nb.length) na.length.compareTo(nb.length) else na.compareTo(nb)
+            if (c != 0) return@Comparator c
+            i = ie; j = je
+        } else {
+            val c = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (c != 0) return@Comparator c
+            i++; j++
+        }
+    }
+    (a.length - i).compareTo(b.length - j).let { if (it != 0) it else String.CASE_INSENSITIVE_ORDER.compare(a, b) }
+}
