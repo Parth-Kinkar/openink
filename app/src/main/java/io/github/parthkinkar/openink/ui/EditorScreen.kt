@@ -1123,9 +1123,9 @@ fun EditorScreen(
                 surface, notebookId, searchStart.first, searchStart.second,
                 save = session::flush,
                 onClose = ::close,
-                // Under the top-right cluster; left of a toolbar on the right edge.
+                // Under the top-right cluster (below the settings bar when that is open); left of a toolbar on the right edge.
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp, end = if (position == ToolbarPosition.RIGHT) BarSpan * 2 + 12.dp else 6.dp),
+                    .padding(top = if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) 124.dp else 72.dp, end = if (position == ToolbarPosition.RIGHT && !viewOnly) 110.dp else 12.dp),
             ) }
         }
         // Actions for text selected with a long press.

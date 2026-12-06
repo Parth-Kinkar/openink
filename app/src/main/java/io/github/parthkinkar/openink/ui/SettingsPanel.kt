@@ -1,45 +1,28 @@
 package io.github.parthkinkar.openink.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DragIndicator
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,107 +31,387 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.ai.RecognitionModels
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.SettingsRepository
-import io.github.parthkinkar.openink.settings.ThemeMode
 import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 
 /**
  * Notebook settings, shown as a panel over the open notebook (so it stays open behind it): only
  * what matters while writing. App-wide settings are on the library's full-screen Settings page
- * ([LibrarySettingsScreen]). Every change is saved immediately.
+ * ([LibrarySettingsScreen]). Every change is saved immediately. 2.0 design: FigCraft page
+ * "Panels", frames "Panels · Settings" and "Panels · Settings (Full Scroll & States)".
  */
 @Composable
 fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
+    OverlayPanel("Settings", onClose, maxWidth = 640.dp) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            PanelSection("Screen")
+            PanelCard {
+                PanelSwitchRow(
+                    "Keep the screen awake",
+                    "While a notebook or canvas is open (view-only too), the tablet does not dim or lock by itself. Uses more battery.",
+                    settings.keepScreenOn, repo::setKeepScreenOn,
+                )
+                CardDivider()
+                PanelSwitchRow(
+                    "Darken pictures in night mode",
+                    "Off: inserted pictures keep their real colours. Pictures in imported PDFs are always darkened with the page.",
+                    settings.nightInvertPictures, repo::setNightInvertPictures,
+                )
+            }
+
+            PanelSection("Toolbar")
+            PanelCard {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowText("Position", "Where the editor toolbar sits on the screen.", gap = 2)
+                    PositionPill(settings.toolbarPosition, repo::setToolbarPosition)
+                }
+                CardDivider()
+                val shown = settings.toolOrder.count { it !in settings.hiddenTools }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Tools", style = OiType.Label, color = Oi.colors.text)
+                            Box(
+                                Modifier.height(22.dp).clip(RoundedCornerShape(11.dp)).background(Oi.colors.primarySoft).padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("$shown of ${settings.toolOrder.size} shown", style = OiType.Caps.copy(fontSize = 11.5.sp, letterSpacing = 0.sp), color = Oi.colors.onPrimarySoft)
+                            }
+                        }
+                        Text("Drag the handle to reorder. Switch off to hide from the toolbar.", style = OiType.Meta, color = Oi.colors.textMuted)
+                    }
+                    SmallPill(onClick = repo::resetToolbar, height = 34.dp, padding = PaddingValues(start = 10.dp, end = 12.dp), border = false) {
+                        SymIcon(Sym.RestartAlt, size = 17.dp, tint = Oi.colors.textMuted)
+                        Text("Reset", style = OiType.Button.copy(fontSize = 13.sp), color = Oi.colors.text)
+                    }
+                }
+                CardDivider()
+                ToolList(settings, repo)
+            }
+
+            PanelSection("Pen and eraser")
+            PanelCard {
+                PanelSwitchRow(
+                    "Back to the pen after erasing",
+                    "When you lift after using the eraser tool, the pen (or highlighter) is selected again. The pen side button and eraser end never change the tool.",
+                    settings.eraserBackToPen, repo::setEraserBackToPen,
+                )
+                CardDivider()
+                PanelSwitchRow(
+                    "Scribble to erase",
+                    "Scribble back and forth over writing with the pen to erase strokes, typed words and shapes under it.",
+                    settings.scribbleToErase, repo::setScribbleToErase,
+                )
+            }
+
+            PanelSection("Handwriting")
+            HandwritingCard(settings)
+
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Oi.colors.field).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SymIcon(Sym.Settings, size = 18.dp, tint = Oi.colors.textMuted)
+                Text("Theme, Google Drive, AI models and updates are in the library's Settings.", style = OiType.Meta, color = Oi.colors.textMuted)
+            }
+        }
+    }
+}
+
+/** Settings → Handwriting in the panel: the switch, the language, PDF text and the status line. */
+@Composable
+private fun HandwritingCard(settings: AppSettings) {
+    val app = LocalContext.current.applicationContext as OpeninkApp
+    val state by app.ai.state.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    PanelCard {
+        PanelSwitchRow(
+            "Handwriting recognition and search",
+            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Read on-device; enabling downloads a ~20 MB Google model and sends ML Kit diagnostics."
+            else "Find notes by what you wrote and turn writing into text. Read on-device; enabling downloads a ~20 MB Google model and sends ML Kit diagnostics. Typed text boxes can be searched without it.",
+            settings.handwritingOn, app.ai::setHandwriting,
+        )
+        if (settings.handwritingOn) {
+            CardDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RowText("Language", RecognitionModels.nameOf(settings.handwritingLanguage), gap = 2)
+                SmallPill(onClick = { picking = true }, height = 36.dp, padding = PaddingValues(horizontal = 14.dp)) {
+                    Text("Change…", style = OiType.Button.copy(fontSize = 13.5.sp), color = Oi.colors.text)
+                }
+            }
+            CardDivider()
+            PanelSwitchRow(
+                "Search text in imported PDFs",
+                "Reads the printed text on PDF pages (Latin alphabet). Google Play services downloads a second model.",
+                settings.pdfTextOn, app.ai::setPdfText,
+            )
+            CardDivider()
+            val status = aiStatus(state, settings)
+            if (status.failed) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SymIcon(Sym.Error, size = 18.dp, tint = Oi.colors.danger)
+                    Text(status.text, style = OiType.Meta.copy(fontWeight = FontWeight.Medium), color = Oi.colors.danger, modifier = Modifier.weight(1f))
+                    SmallPill(onClick = app.ai::retry, height = 30.dp, padding = PaddingValues(horizontal = 12.dp), border = false) {
+                        Text("Try again", style = OiType.Meta.copy(fontWeight = FontWeight.SemiBold), color = Oi.colors.primary)
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (status.ready) OiAccent.SyncGreen else Oi.colors.primary))
+                    Text(status.text, style = OiType.Meta.copy(fontWeight = FontWeight.Medium), color = Oi.colors.primary)
+                }
+            }
+        }
+    }
+    if (picking) LanguageDialog(settings.handwritingLanguage, onDismiss = { picking = false })
+}
+
+/** Caps section label in `primary` ("SCREEN"). */
+@Composable
+private fun PanelSection(title: String) {
+    Text(title.uppercase(), style = OiType.Caps, color = Oi.colors.primary)
+}
+
+/** A group of rows: `bg` surface, 16 dp corners, `outline` border. */
+@Composable
+private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Oi.colors.bg).border(1.dp, Oi.colors.outline, shape),
+        content = content,
+    )
+}
+
+/** Title (15 Medium) over a hint (12.5, `textMuted`), taking the free width of the row. */
+@Composable
+private fun RowScope.RowText(title: String, hint: String, gap: Int = 3) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        Text(title, style = OiType.Label, color = Oi.colors.text)
+        Text(hint, style = OiType.Meta.copy(lineHeight = 17.sp), color = Oi.colors.textMuted)
+    }
+}
+
+@Composable
+private fun PanelSwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        RowText(title, hint)
+        PanelSwitch(checked, onChange)
+    }
+}
+
+/**
+ * The panel switch (44 × 26; FigCraft "Panels", unlike the tool cards' [OiSwitch]): on = `primary` track with a 20 dp `onPrimary` thumb at the right;
+ * off = `field` track with a 1.5 dp `outline` ring and an 18 dp `textMuted` thumb at the left.
+ */
+@Composable
+private fun PanelSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(13.dp)
     Box(
         Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
-            // Tapping outside the panel closes it.
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        contentAlignment = Alignment.Center,
+            .size(width = 44.dp, height = 26.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clip(shape)
+            .background(if (checked) c.primary else c.field)
+            .then(if (checked) Modifier else Modifier.border(1.5.dp, c.outline, shape))
+            .clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) },
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 2.dp,
-            shadowElevation = 12.dp,
-            modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.9f)
-                // Swallow taps so they don't reach the scrim behind.
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-        ) {
-            Column {
-                Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close settings") }
+        if (checked) Box(Modifier.padding(end = 3.dp).size(20.dp).clip(CircleShape).background(c.onPrimary))
+        else Box(Modifier.padding(start = 4.dp).size(18.dp).clip(CircleShape).background(c.textMuted))
+    }
+}
+
+/** A small `field` pill (Reset, Change…, Try again), optionally with the `outline` border. */
+@Composable
+private fun SmallPill(
+    onClick: () -> Unit,
+    height: androidx.compose.ui.unit.Dp,
+    padding: PaddingValues,
+    border: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(height / 2)
+    Row(
+        Modifier
+            .height(height)
+            .clip(shape)
+            .background(Oi.colors.field)
+            .then(if (border) Modifier.border(1.dp, Oi.colors.outline, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(padding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+/** "Top ▾" pill that opens the Toolbar position menu. */
+@Composable
+private fun PositionPill(current: ToolbarPosition, onPick: (ToolbarPosition) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SmallPill(onClick = { open = true }, height = 38.dp, padding = PaddingValues(start = 14.dp, end = 12.dp)) {
+            Text(current.label, style = OiType.Button.copy(fontSize = 14.sp), color = Oi.colors.text)
+            SymIcon(Sym.ExpandMore, size = 18.dp, tint = Oi.colors.textMuted)
+        }
+        OiMenu(expanded = open, onDismiss = { open = false }) {
+            OiMenuLabel("Toolbar position")
+            ToolbarPosition.entries.forEach { p ->
+                val sym = when (p) {
+                    ToolbarPosition.TOP -> Sym.ArrowUpward
+                    ToolbarPosition.BOTTOM -> Sym.ArrowDownward
+                    ToolbarPosition.LEFT -> Sym.ArrowBack
+                    ToolbarPosition.RIGHT -> Sym.ArrowForward
                 }
+                OiMenuItem(p.label, sym, onClick = { onPick(p); open = false }, selected = p == current)
+            }
+        }
+    }
+}
+
+private fun ToolId.sym(): String = when (this) {
+    ToolId.PEN -> Sym.InkPen
+    ToolId.HIGHLIGHTER -> Sym.BorderColor
+    ToolId.ERASER -> Sym.InkEraser
+    ToolId.LASSO -> Sym.LassoSelect
+    ToolId.SHAPE -> Sym.Category
+    ToolId.TEXT -> Sym.TextFields
+    ToolId.IMAGE -> Sym.AddPhotoAlternate
+    ToolId.LASER -> Sym.Flare
+    ToolId.STICKY -> Sym.StickyNote2
+    ToolId.RULER -> Sym.Straighten
+    ToolId.CLIPBOARD -> Sym.ContentPaste
+    ToolId.TABLE -> Sym.TableChart
+}
+
+/** Reorderable list of tools: drag a row by its handle; the switch shows or hides the tool. */
+@Composable
+private fun ToolList(settings: AppSettings, repo: SettingsRepository) {
+    val c = Oi.colors
+    var order by remember(settings.toolOrder) { mutableStateOf(settings.toolOrder) }
+    var dragging by remember { mutableStateOf<ToolId?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    // 48 dp row + 1 dp divider.
+    val rowPx = with(LocalDensity.current) { 49.dp.toPx() }
+    val visibleCount = settings.toolOrder.count { it !in settings.hiddenTools }
+
+    Column {
+        order.forEachIndexed { index, tool ->
+            key(tool) {
+                val isDragged = dragging == tool
+                val hidden = tool in settings.hiddenTools
                 Column(
                     Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer { translationY = if (isDragged) dragOffset else 0f },
                 ) {
-                    Section("Screen")
-                    KeepAwakeSetting(settings, repo)
-                    NightPicturesSetting(settings, repo)
-
-                    Spacer(Modifier.height(12.dp))
-                    Section("Toolbar")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Position", style = MaterialTheme.typography.bodyLarge)
-                            Hint("Where the editor toolbar sits on the screen.")
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .then(if (isDragged) Modifier.shadow(10.dp, RoundedCornerShape(12.dp)).background(c.card, RoundedCornerShape(12.dp)) else Modifier)
+                            .padding(start = 10.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SymIcon(
+                            Sym.DragIndicator,
+                            size = 20.dp,
+                            tint = c.textFaint,
+                            contentDescription = "Drag to reorder ${tool.label}",
+                            modifier = Modifier.pointerInput(tool) {
+                                detectDragGestures(
+                                    onDragStart = { dragging = tool; dragOffset = 0f },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                        val i = order.indexOf(tool)
+                                        // Swap with the neighbour once dragged past half a row.
+                                        if (dragOffset > rowPx / 2 && i < order.lastIndex) {
+                                            order = order.toMutableList().apply { add(i + 1, removeAt(i)) }
+                                            dragOffset -= rowPx
+                                        } else if (dragOffset < -rowPx / 2 && i > 0) {
+                                            order = order.toMutableList().apply { add(i - 1, removeAt(i)) }
+                                            dragOffset += rowPx
+                                        }
+                                    },
+                                    onDragEnd = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
+                                    onDragCancel = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
+                                )
+                            },
+                        )
+                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(c.field), contentAlignment = Alignment.Center) {
+                            SymIcon(tool.sym(), size = 18.dp, tint = if (hidden) c.textFaint else c.text)
                         }
-                        PositionDropdown(settings.toolbarPosition, repo::setToolbarPosition)
+                        Text(
+                            tool.label,
+                            style = OiType.Label.copy(fontSize = 14.5.sp),
+                            color = if (hidden) c.textMuted else c.text,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PanelSwitch(
+                            checked = !hidden,
+                            onChange = { show -> repo.setToolHidden(tool, hidden = !show) },
+                            // At least one tool must stay visible.
+                            enabled = hidden || visibleCount > 1,
+                        )
                     }
-
-                    Spacer(Modifier.height(4.dp))
-                    Text("Tools", style = MaterialTheme.typography.bodyLarge)
-                    Hint("Drag the handle to reorder. Switch a tool off to hide it from the toolbar.")
-                    ToolList(settings, repo)
-                    TextButton(onClick = repo::resetToolbar) { Text("Reset toolbar to default") }
-
-                    Spacer(Modifier.height(12.dp))
-                    Section("Pen and eraser")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Back to the pen after erasing", style = MaterialTheme.typography.bodyLarge)
-                            Hint("When you lift the pen or finger after using the eraser tool, the pen (or the highlighter, if you came from it) is selected again. The pen's eraser end and side button never change the tool.")
-                        }
-                        Switch(checked = settings.eraserBackToPen, onCheckedChange = repo::setEraserBackToPen)
+                    if (index < order.lastIndex) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(if (isDragged) c.outline.copy(alpha = 0f) else c.outline))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Scribble to erase", style = MaterialTheme.typography.bodyLarge)
-                            Hint("Scribble back and forth over writing with the pen to erase it, without switching to the eraser. Whole strokes, typed words and shapes under the scribble go; pictures and PDF pages stay. Undo brings them back.")
-                        }
-                        Switch(checked = settings.scribbleToErase, onCheckedChange = repo::setScribbleToErase)
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Section("Handwriting")
-                    AiSettings(settings)
-
-                    Spacer(Modifier.height(12.dp))
-                    Hint("Theme, Google Drive, AI models and updates are in the library's Settings.")
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
     }
 }
+
+// The library's Settings page (section F, not redesigned yet) still uses these Material pieces.
 
 @Composable
 internal fun KeepAwakeSetting(settings: AppSettings, repo: SettingsRepository) {
@@ -157,18 +420,7 @@ internal fun KeepAwakeSetting(settings: AppSettings, repo: SettingsRepository) {
             Text("Keep the screen awake", style = MaterialTheme.typography.bodyLarge)
             Hint("While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.")
         }
-        Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
-    }
-}
-
-@Composable
-private fun NightPicturesSetting(settings: AppSettings, repo: SettingsRepository) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Darken pictures in night mode", style = MaterialTheme.typography.bodyLarge)
-            Hint("Night mode is the moon button at the top right. Off: inserted pictures keep their real colours. Pictures that are part of an imported PDF page are always darkened with the page.")
-        }
-        Switch(checked = settings.nightInvertPictures, onCheckedChange = repo::setNightInvertPictures)
+        androidx.compose.material3.Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
     }
 }
 
@@ -180,101 +432,4 @@ internal fun Section(title: String) {
 @Composable
 internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun PositionDropdown(current: ToolbarPosition, onPick: (ToolbarPosition) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { open = true }) {
-            Text(current.label)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Outlined.ExpandMore, null)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            ToolbarPosition.entries.forEach { p ->
-                DropdownMenuItem(
-                    text = { Text(p.label, color = if (p == current) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                    onClick = { onPick(p); open = false },
-                )
-            }
-        }
-    }
-}
-
-/** Reorderable list of tools: drag a row by its handle; the switch shows or hides the tool. */
-@Composable
-private fun ToolList(settings: AppSettings, repo: SettingsRepository) {
-    var order by remember(settings.toolOrder) { mutableStateOf(settings.toolOrder) }
-    var dragging by remember { mutableStateOf<ToolId?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val rowHeight = 56.dp
-    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
-    val visibleCount = settings.toolOrder.count { it !in settings.hiddenTools }
-
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column {
-            order.forEachIndexed { index, tool ->
-                key(tool) {
-                    val isDragged = dragging == tool
-                    val hidden = tool in settings.hiddenTools
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(rowHeight)
-                            .zIndex(if (isDragged) 1f else 0f)
-                            .graphicsLayer { translationY = if (isDragged) dragOffset else 0f }
-                            .background(if (isDragged) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.DragIndicator,
-                            contentDescription = "Drag to reorder ${tool.label}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .padding(8.dp)
-                                .pointerInput(tool) {
-                                    detectDragGestures(
-                                        onDragStart = { dragging = tool; dragOffset = 0f },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            dragOffset += amount.y
-                                            val i = order.indexOf(tool)
-                                            // Swap with the neighbour once dragged past half a row.
-                                            if (dragOffset > rowPx / 2 && i < order.lastIndex) {
-                                                order = order.toMutableList().apply { add(i + 1, removeAt(i)) }
-                                                dragOffset -= rowPx
-                                            } else if (dragOffset < -rowPx / 2 && i > 0) {
-                                                order = order.toMutableList().apply { add(i - 1, removeAt(i)) }
-                                                dragOffset += rowPx
-                                            }
-                                        },
-                                        onDragEnd = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
-                                        onDragCancel = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
-                                    )
-                                },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            tool.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = !hidden,
-                            onCheckedChange = { show -> repo.setToolHidden(tool, hidden = !show) },
-                            // At least one tool must stay visible.
-                            enabled = hidden || visibleCount > 1,
-                        )
-                    }
-                    if (index < order.lastIndex && !isDragged) {
-                        HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
-                }
-            }
-        }
-    }
 }

@@ -3206,12 +3206,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var searchBoxes: List<Pair<String, RectF>> = emptyList()
     private var searchCurrent = 0
 
-    private val searchFill = Paint().apply { color = 0x55FFC107 }
-    private val searchCurrentFill = Paint().apply { color = 0x66FF9800 }
+    private val searchFill = Paint().apply { color = 0x45FFC53D }
+    private val searchCurrentFill = Paint().apply { color = 0x66FF9F43 }
     private val searchOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xFFFF6D00.toInt()
-        strokeWidth = 2f * resources.displayMetrics.density
+        color = 0xFFFF9F43.toInt()
+        strokeWidth = 1.5f * resources.displayMetrics.density
     }
 
     /** Where a region used for searching starts, in document coordinates; null if it's gone. */

@@ -252,6 +252,7 @@ fun OiTextField(
     onDone: () -> Unit = {},
     /** Red outline (e.g. a name that's taken); the message goes under the field. */
     error: Boolean = false,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
 ) {
     val c = Oi.colors
     val interaction = remember { MutableInteractionSource() }
@@ -279,7 +280,7 @@ fun OiTextField(
                 textStyle = OiType.Label.copy(color = c.text, fontSize = OiType.Label.fontSize * 1.07f),
                 cursorBrush = SolidColor(c.primary),
                 interactionSource = interaction,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onDone() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )

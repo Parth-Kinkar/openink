@@ -84,6 +84,9 @@ is about 44 MB; AI models are separate, optional downloads.
   picker, corner clusters that fold into one button in portrait, compact bars for the lasso, tables,
   text selection and links, slider pills you drag to see the change live, a page/zoom chip with a
   page grid and zoom presets, and a pull-up card that shows when letting go adds a page
+- **Notebook panels in the same look**: the search bar, the Settings panel, the page manager (with a
+  New page tile, bookmarks and a "Move after page…" keypad) and the template editor with a live preview
+  of the paper size, orientation, colour and pattern
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and

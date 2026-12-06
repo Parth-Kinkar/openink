@@ -4,35 +4,12 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.FormatListNumbered
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.VerticalAlignBottom
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.zIndex
@@ -58,34 +35,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AllInclusive
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ImageBitmap
@@ -114,38 +79,56 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
-/** A centred panel over the editor with a title and a close button, like Settings. */
+/**
+ * A centred panel over the editor with a title and a close button (2.0 "Overlay / Panel Shell"):
+ * `card` surface, 26 dp corners, `outline` border, header divider, `scrim` behind. In landscape it is
+ * at most [maxWidth] wide and 40 dp from the top and bottom; in portrait it fills the width but
+ * 35 dp at each side and is 70 dp from the top and bottom.
+ */
 @Composable
 fun OverlayPanel(
     title: String,
     onClose: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
+    maxWidth: androidx.compose.ui.unit.Dp = 900.dp,
     content: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onClose)
-    Box(
+    val c = Oi.colors
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
+            .background(c.scrim)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         contentAlignment = Alignment.Center,
     ) {
+        val portrait = this.maxHeight > this.maxWidth
+        val width = if (portrait) this.maxWidth - 70.dp else minOf(maxWidth, this.maxWidth - 80.dp)
+        val vertical = if (portrait) 70.dp else 40.dp
+        val shape = RoundedCornerShape(26.dp)
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 2.dp,
-            shadowElevation = 12.dp,
+            shape = shape,
+            color = c.card,
+            contentColor = c.text,
+            shadowElevation = 20.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, c.outline),
             modifier = Modifier
-                .widthIn(max = 900.dp)
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.9f)
+                .padding(vertical = vertical)
+                .width(width)
+                .fillMaxHeight()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
             Column {
-                Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(title, style = OiType.DialogTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     actions()
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close") }
+                    OiIconButton(Sym.Close, "Close", onClose, size = 40.dp, iconSize = 20.dp)
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
                 content()
             }
         }
@@ -163,7 +146,8 @@ private val BookmarkRed = Color(0xFFE03131)
 /**
  * Page manager (page notebooks only): a thumbnail of every page, drawn as it scrolls into view.
  * Tap = go to that page. Each page has a bookmark ribbon (tap to set/clear) and a ⋮ menu: insert a
- * page before/after, duplicate, delete. Press and hold a page, then drag, to move it. The header's
+ * page before/after, duplicate, delete. A "New page" tile after the last page adds one at the end.
+ * Press and hold a page, then drag, to move it. The header's
  * "Bookmarked" chip shows only bookmarked pages. The tick button beside it starts select mode: tap
  * pages to pick them, then delete, export or move them together (to the start, the end or after a
  * given page). In view-only mode only bookmarks and export are available.
@@ -290,29 +274,24 @@ fun PageManagerPanel(
         gridState.requestScrollToItem(list.indexOfFirst { it.id in picked }.coerceAtLeast(0))
     }
 
+    val c = Oi.colors
     OverlayPanel(
         if (selecting) "${picked.size} selected" else "Pages (${pages.size})",
         onClose,
         actions = {
-            IconButton(onClick = { if (selecting) endSelecting() else selecting = true }) {
-                Icon(
-                    if (selecting) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                    contentDescription = if (selecting) "Stop selecting pages" else "Select pages",
-                    tint = if (selecting) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                )
-            }
-            FilterChip(
-                selected = bookmarkedOnly,
+            HeaderPill(
+                label = if (selecting) "Done" else "Select",
+                sym = Sym.CheckCircle,
+                active = selecting,
+                outlined = false,
+                onClick = { if (selecting) endSelecting() else selecting = true },
+            )
+            HeaderPill(
+                label = "Bookmarked ($bookmarkCount)",
+                sym = Sym.Bookmark,
+                active = bookmarkedOnly,
+                outlined = true,
                 onClick = { bookmarkedOnly = !bookmarkedOnly },
-                label = { Text("Bookmarked ($bookmarkCount)") },
-                leadingIcon = {
-                    Icon(
-                        if (bookmarkedOnly) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                modifier = Modifier.padding(end = 4.dp),
             )
         },
     ) {
@@ -322,26 +301,31 @@ fun PageManagerPanel(
         if (canDrag || selecting) {
             Text(
                 if (selecting) "Tap pages to select them" else "Press and hold a page, then drag to move it",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp),
+                style = OiType.Meta,
+                color = c.textMuted,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
             )
         }
         if (bookmarkedOnly && shown.isEmpty()) {
-            Text(
-                "No bookmarked pages yet. Tap the bookmark on a page to add one.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(24.dp),
-            )
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(c.field), contentAlignment = Alignment.Center) {
+                    SymIcon(Sym.Bookmark, size = 24.dp, tint = c.textMuted)
+                }
+                Text("No bookmarked pages yet", style = OiType.DialogTitle.copy(fontSize = 17.sp), color = c.text)
+                Text("Tap the bookmark on a page to add one.", style = OiType.Body.copy(fontSize = 13.5.sp), color = c.textMuted)
+            }
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
+            columns = GridCells.Adaptive(170.dp),
             state = gridState,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             items(shown, key = { it.id }) { page ->
                 val number = numbers[page.id] ?: 0
@@ -351,75 +335,87 @@ fun PageManagerPanel(
                     value = withContext(thumbnailThread) { job(thumbnailRenderer, 300).asImageBitmap() }
                 }
                 val isPicked = page.id in picked
+                val isCurrent = page.id == currentId
                 // Outline: the picked pages in select mode, otherwise the page in view.
-                val selected = if (selecting) isPicked else page.id == currentId
-                Column(
+                val selected = if (selecting) isPicked else isCurrent
+                Box(
                     Modifier
                         .then(if (dragging) Modifier else Modifier.animateItem())
-                        .zIndex(if (dragging) 1f else 0f)
-                        .graphicsLayer {
-                            if (!dragging) return@graphicsLayer
-                            val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.id } ?: return@graphicsLayer
-                            translationX = pointer.x - grab.x - info.offset.x
-                            translationY = pointer.y - grab.y - info.offset.y
-                            scaleX = 1.06f
-                            scaleY = 1.06f
-                            shadowElevation = 16f
-                        }
-                        .pointerInput(page.id, canDrag) {
-                            if (!canDrag) return@pointerInput
-                            val gesture = currentCoroutineContext()[Job]
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { offset ->
-                                    val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.id }
-                                    if (info != null) {
-                                        grab = offset
-                                        pointer = Offset(info.offset.x + offset.x, info.offset.y + offset.y)
-                                        dragFrom = pages.indexOfFirst { it.id == page.id }
-                                        dragOrder = pages
-                                        dragId = page.id
-                                    }
-                                },
-                                onDrag = { change, amount ->
-                                    if (dragId == page.id) {
-                                        change.consume()
-                                        pointer += amount
-                                        followPointer()
-                                    }
-                                },
-                                onDragEnd = { if (dragId == page.id) endDrag(commit = true) },
-                                // Compose also calls this when a card is disposed (scrolled out of view), even
-                                // one that isn't being dragged. Only the dragged card ends the drag, and if
-                                // it is the one disposed, the move made so far is kept.
-                                onDragCancel = { if (dragId == page.id) endDrag(commit = gesture?.isActive == false) },
-                            )
-                        }
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = dragId == null) {
-                            if (selecting) {
-                                picked = if (isPicked) picked - page.id else picked + page.id
-                            } else {
-                                canvas.goToPage(number - 1)
-                                onClose()
-                            }
-                        }
-                        .padding(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .zIndex(if (dragging) 1f else 0f),
                 ) {
-                    // Each page keeps its own shape (portrait, landscape, slides…) inside a common cell.
-                    Box(Modifier.fillMaxWidth().aspectRatio(0.75f), contentAlignment = Alignment.Center) {
+                    // Where the dragged page will land: a dashed slot left in its place in the grid.
+                    if (dragging) DashedTile(Modifier.fillMaxWidth().aspectRatio(CoverRatio), fill = c.primarySoft, stroke = c.primary, width = 2.dp)
+                    Column(
+                        Modifier
+                            .graphicsLayer {
+                                if (!dragging) return@graphicsLayer
+                                val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.id } ?: return@graphicsLayer
+                                translationX = pointer.x - grab.x - info.offset.x
+                                translationY = pointer.y - grab.y - info.offset.y
+                                scaleX = 1.04f
+                                scaleY = 1.04f
+                            }
+                            .pointerInput(page.id, canDrag) {
+                                if (!canDrag) return@pointerInput
+                                val gesture = currentCoroutineContext()[Job]
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.id }
+                                        if (info != null) {
+                                            grab = offset
+                                            pointer = Offset(info.offset.x + offset.x, info.offset.y + offset.y)
+                                            dragFrom = pages.indexOfFirst { it.id == page.id }
+                                            dragOrder = pages
+                                            dragId = page.id
+                                        }
+                                    },
+                                    onDrag = { change, amount ->
+                                        if (dragId == page.id) {
+                                            change.consume()
+                                            pointer += amount
+                                            followPointer()
+                                        }
+                                    },
+                                    onDragEnd = { if (dragId == page.id) endDrag(commit = true) },
+                                    // Compose also calls this when a card is disposed (scrolled out of view), even
+                                    // one that isn't being dragged. Only the dragged card ends the drag, and if
+                                    // it is the one disposed, the move made so far is kept.
+                                    onDragCancel = { if (dragId == page.id) endDrag(commit = gesture?.isActive == false) },
+                                )
+                            },
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val coverShape = RoundedCornerShape(16.dp)
+                        val ring = selected || dragging
                         Box(
                             Modifier
-                                .aspectRatio(page.style.width / page.style.height)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(page.style.paperArgb))
-                                .border(
-                                    if (selected) 3.dp else 1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(6.dp),
-                                ),
+                                .fillMaxWidth()
+                                .aspectRatio(CoverRatio)
+                                .then(if (dragging) Modifier.shadow(24.dp, coverShape) else Modifier)
+                                .clip(coverShape)
+                                .background(c.desk)
+                                .border(if (ring) 2.5.dp else 1.dp, if (ring) c.primary else c.outline, coverShape)
+                                .clickable(enabled = dragId == null) {
+                                    if (selecting) {
+                                        picked = if (isPicked) picked - page.id else picked + page.id
+                                    } else {
+                                        canvas.goToPage(number - 1)
+                                        onClose()
+                                    }
+                                },
                         ) {
-                            thumbnail?.let { Image(it, contentDescription = "Page $number", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                            // Each page keeps its own shape (portrait, landscape, slides…) inside the cover.
+                            Box(Modifier.fillMaxSize().padding(11.dp), contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier
+                                        .aspectRatio(page.style.width / page.style.height)
+                                        .shadow(3.dp, RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(page.style.paperArgb)),
+                                ) {
+                                    thumbnail?.let { Image(it, contentDescription = "Page $number", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                                }
+                            }
                             BookmarkButton(
                                 bookmarked = page.bookmarked,
                                 onClick = {
@@ -428,24 +424,74 @@ fun PageManagerPanel(
                                 },
                                 modifier = Modifier.align(Alignment.TopEnd),
                             )
-                            if (selecting) PickMark(isPicked, Modifier.align(Alignment.TopStart))
+                            when {
+                                dragging -> MovingChip(number, Modifier.align(Alignment.TopStart).padding(10.dp))
+                                selecting -> OiTick(isPicked, Modifier.align(Alignment.TopStart).padding(10.dp))
+                            }
+                        }
+                        // Footer: page number (and "Current"), centred; the ⋮ menu on the right.
+                        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(28.dp))
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "$number",
+                                    style = OiType.Button.copy(fontSize = 13.5.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold),
+                                    color = if (isCurrent) c.primary else c.text,
+                                )
+                                if (isCurrent) {
+                                    Box(
+                                        Modifier.height(20.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft).padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("Current", style = OiType.Button.copy(fontSize = 11.sp), color = c.onPrimarySoft)
+                                    }
+                                }
+                            }
+                            if (editable && !selecting && !dragging) {
+                                PageActionsMenu(
+                                    number = number,
+                                    canDelete = pages.size > 1,
+                                    onInsertBefore = { canvas.insertPage(number - 1); refresh() },
+                                    onInsertAfter = { canvas.insertPage(number); refresh() },
+                                    onDuplicate = { canvas.duplicatePage(number - 1); refresh() },
+                                    onDelete = { confirmDelete = page },
+                                )
+                            } else {
+                                Spacer(Modifier.width(28.dp))
+                            }
                         }
                     }
-                    Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            "$number",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (editable && !selecting) {
-                            PageActionsMenu(
-                                canDelete = pages.size > 1,
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                                onInsertBefore = { canvas.insertPage(number - 1); refresh() },
-                                onInsertAfter = { canvas.insertPage(number); refresh() },
-                                onDuplicate = { canvas.duplicatePage(number - 1); refresh() },
-                                onDelete = { confirmDelete = page },
-                            )
+                }
+            }
+            // "New page" after the last page (not while filtering, selecting or in view-only).
+            if (canDrag && dragId == null) {
+                item(key = "new-page") {
+                    Box(
+                        Modifier
+                            .animateItem()
+                            .fillMaxWidth()
+                            .aspectRatio(CoverRatio)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                canvas.insertPage(pages.size)
+                                refresh()
+                                gridState.requestScrollToItem(pages.size)
+                            },
+                    ) {
+                        DashedTile(Modifier.matchParentSize(), fill = c.bg, stroke = c.outline, width = 1.5.dp)
+                        Column(
+                            Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                                SymIcon(Sym.Add, size = 24.dp, tint = c.onPrimarySoft)
+                            }
+                            Text("New page", style = OiType.Button.copy(fontSize = 13.5.sp), color = c.textMuted)
                         }
                     }
                 }
@@ -470,11 +516,10 @@ fun PageManagerPanel(
 
     if (confirmBulkDelete) {
         val count = picked.size
-        ConfirmDialog(
+        PagesDeleteDialog(
             title = if (count == 1) "Delete 1 page?" else "Delete $count pages?",
             message = "The selected pages and everything on them will be deleted. You can undo this in the editor.",
-            confirmLabel = "Delete",
-            onConfirm = {
+            onDelete = {
                 canvas.deletePages(pickedIndices())
                 confirmBulkDelete = false
                 endSelecting()
@@ -498,11 +543,10 @@ fun PageManagerPanel(
 
     confirmDelete?.let { page ->
         val number = pages.indexOfFirst { it.id == page.id } + 1
-        ConfirmDialog(
+        PagesDeleteDialog(
             title = "Delete page $number?",
             message = "Page $number and everything on it will be deleted. You can undo this in the editor.",
-            confirmLabel = "Delete",
-            onConfirm = {
+            onDelete = {
                 canvas.deletePage(number - 1)
                 confirmDelete = null
                 refresh()
@@ -512,16 +556,89 @@ fun PageManagerPanel(
     }
 }
 
-/** Select mode's tick in a thumbnail's top-left corner: an empty ring, or a filled tick when picked. */
+/** Width : height of a page card's cover (198 × 236 in the design). */
+private const val CoverRatio = 198f / 236f
+
+/** Header pill of the page manager ("Select" / "Done", "Bookmarked (3)"): tinted with a ring when on. */
 @Composable
-private fun PickMark(picked: Boolean, modifier: Modifier = Modifier) {
-    Box(
-        modifier.padding(6.dp).size(28.dp).clip(CircleShape)
-            .background(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
-            .border(2.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
-        contentAlignment = Alignment.Center,
+private fun HeaderPill(label: String, sym: String, active: Boolean, outlined: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(if (active) c.primarySoft else if (outlined) Color.Transparent else c.field)
+            .then(if (active) Modifier.border(1.dp, c.primary, shape) else if (outlined) Modifier.border(1.dp, c.outline, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (picked) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+        SymIcon(sym, size = if (outlined) 17.dp else 18.dp, tint = if (active) c.onPrimarySoft else c.textMuted, filled = active)
+        Text(
+            label,
+            style = if (outlined && !active) OiType.Label.copy(fontSize = 13.sp) else OiType.Button.copy(fontSize = if (outlined) 13.sp else 13.5.sp),
+            color = if (active) c.onPrimarySoft else c.text,
+            maxLines = 1,
+        )
+    }
+}
+
+/** A rounded tile with a dashed border: the drop slot while dragging, and the "New page" card. */
+@Composable
+private fun DashedTile(modifier: Modifier, fill: Color, stroke: Color, width: androidx.compose.ui.unit.Dp) {
+    Box(
+        modifier.drawBehind {
+            val r = 16.dp.toPx()
+            val w = width.toPx()
+            drawRoundRect(fill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+            drawRoundRect(
+                stroke,
+                topLeft = Offset(w / 2, w / 2),
+                size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r - w / 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = w,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
+                ),
+            )
+        },
+    )
+}
+
+/** "Moving p. 6" on the lifted card while a page is dragged. */
+@Composable
+private fun MovingChip(number: Int, modifier: Modifier) {
+    val c = Oi.colors
+    Row(
+        modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(c.primary).padding(start = 7.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SymIcon(Sym.OpenWith, size = 14.dp, tint = c.onPrimary)
+        Text("Moving p. $number", style = OiType.Button.copy(fontSize = 11.sp), color = c.onPrimary, maxLines = 1)
+    }
+}
+
+/** A pill button of the select-mode bar (44 dp). */
+@Composable
+private fun BarPill(
+    label: String,
+    sym: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    background: Color = Oi.colors.field,
+    tint: Color = Oi.colors.text,
+    iconTint: Color = Oi.colors.textMuted,
+    trailing: String? = null,
+    padding: PaddingValues = PaddingValues(start = 16.dp, end = 18.dp),
+) {
+    val alpha = if (enabled) 1f else 0.4f
+    OiPill(onClick, background = background, height = 44.dp, padding = padding, enabled = enabled) {
+        SymIcon(sym, size = 20.dp, tint = iconTint.copy(alpha = alpha))
+        Text(label, style = OiType.Button.copy(fontSize = 14.sp), color = tint.copy(alpha = alpha), maxLines = 1)
+        if (trailing != null) SymIcon(trailing, size = 18.dp, tint = iconTint.copy(alpha = alpha), modifier = Modifier.padding(start = 0.dp))
     }
 }
 
@@ -539,66 +656,53 @@ private fun SelectionActionBar(
     onMoveToEnd: () -> Unit,
     onMoveAfter: () -> Unit,
 ) {
-    HorizontalDivider()
+    val c = Oi.colors
+    Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        TextButton(onClick = { onPickAll(!allPicked) }) { Text(if (allPicked) "Select none" else "Select all") }
+        BarPill(if (allPicked) "Select none" else "Select all", Sym.SelectAll, { onPickAll(!allPicked) })
         if (!editable) {
             // Move and Delete are hidden in view-only; say why, so they don't look missing.
-            Icon(Icons.Outlined.Visibility, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            SymIcon(Sym.Visibility, size = 18.dp, tint = c.textMuted)
             Text(
                 "View only: turn it off (eye button) to move or delete pages",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = OiType.Meta,
+                color = c.textMuted,
                 modifier = Modifier.weight(1f),
             )
         } else {
             Spacer(Modifier.weight(1f))
-        }
-        if (editable) {
             var moveOpen by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { moveOpen = true }, enabled = count > 0) {
-                    Icon(Icons.Outlined.DriveFileMove, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Move")
-                    Icon(Icons.Outlined.ArrowDropDown, null)
-                }
-                DropdownMenu(expanded = moveOpen, onDismissRequest = { moveOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Move to start") },
-                        leadingIcon = { Icon(Icons.Outlined.VerticalAlignTop, null) },
-                        onClick = { moveOpen = false; onMoveToStart() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move to end") },
-                        leadingIcon = { Icon(Icons.Outlined.VerticalAlignBottom, null) },
-                        onClick = { moveOpen = false; onMoveToEnd() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move after page…") },
-                        leadingIcon = { Icon(Icons.Outlined.FormatListNumbered, null) },
-                        onClick = { moveOpen = false; onMoveAfter() },
-                    )
+                BarPill("Move", Sym.DriveFileMove, { moveOpen = true }, enabled = count > 0, trailing = Sym.ExpandMore,
+                    padding = PaddingValues(start = 16.dp, end = 14.dp))
+                OiMenu(expanded = moveOpen, onDismiss = { moveOpen = false }, width = 216.dp) {
+                    OiMenuLabel(if (count == 1) "Move 1 page" else "Move $count pages")
+                    OiMenuItem("Move to start", Sym.VerticalAlignTop, { moveOpen = false; onMoveToStart() })
+                    OiMenuItem("Move to end", Sym.VerticalAlignBottom, { moveOpen = false; onMoveToEnd() })
+                    OiMenuItem("Move after page…", Sym.FormatListNumbered, { moveOpen = false; onMoveAfter() })
                 }
             }
-            OutlinedButton(
-                onClick = onDelete,
-                enabled = canDelete,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Delete")
-            }
+            BarPill("Delete", Sym.Delete, onDelete, enabled = canDelete, tint = c.danger, iconTint = c.danger)
         }
-        FilledTonalButton(onClick = onExport, enabled = count > 0) {
-            Icon(Icons.Outlined.SaveAlt, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Export")
+        BarPill("Export", Sym.IosShare, onExport, enabled = count > 0, background = c.primary, tint = c.onPrimary, iconTint = c.onPrimary,
+            padding = PaddingValues(start = 18.dp, end = 22.dp))
+    }
+}
+
+/** Confirms deleting pages: title, message, Cancel and a red Delete. */
+@Composable
+private fun PagesDeleteDialog(title: String, message: String, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    val c = Oi.colors
+    OiDialog(onDismiss, width = 440.dp) {
+        Text(title, style = OiType.DialogTitle, color = c.text)
+        Text(message, style = OiType.Body.copy(lineHeight = OiType.Body.fontSize * 1.45f), color = c.textMuted)
+        OiDialogActions {
+            OiButton("Cancel", onDismiss, kind = OiButtonKind.Secondary)
+            OiButton("Delete", onDelete, kind = OiButtonKind.Danger)
         }
     }
 }
@@ -606,56 +710,48 @@ private fun SelectionActionBar(
 /** "Move after page…": asks for a page number (as numbered now); the picked pages go right after it. */
 @Composable
 private fun MoveAfterDialog(count: Int, pageCount: Int, onMove: (Int) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val number = text.toIntOrNull()
+    val c = Oi.colors
+    var value by remember { mutableStateOf(TextFieldValue("")) }
+    val number = value.text.toIntOrNull()
     val valid = number != null && number in 1..pageCount
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (count == 1) "Move 1 page" else "Move $count pages") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Put them right after page:")
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { v -> text = v.filter(Char::isDigit).take(5) },
-                    singleLine = true,
-                    isError = text.isNotEmpty() && !valid,
-                    supportingText = { Text("1 to $pageCount, as the pages are numbered now") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (valid) onMove(number!!) }),
-                    modifier = Modifier.focusRequester(focus),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onMove(number!!) }, enabled = valid) { Text("Move") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    OiDialog(onDismiss, width = 440.dp) {
+        OiDialogTitle(if (count == 1) "Move 1 page" else "Move $count pages", "Put them right after page:")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OiTextField(
+                value = value,
+                onValueChange = { v -> value = v.copy(text = v.text.filter(Char::isDigit).take(5)) },
+                focusRequester = focus,
+                onDone = { if (valid) onMove(number!!) },
+                error = value.text.isNotEmpty() && !valid,
+                keyboardType = KeyboardType.Number,
+            )
+            Text("1 to $pageCount, as the pages are numbered now", style = OiType.Meta, color = c.textFaint)
+        }
+        OiDialogActions {
+            OiButton("Cancel", onDismiss, kind = OiButtonKind.Secondary)
+            OiButton("Move", { onMove(number!!) }, enabled = valid)
+        }
+    }
 }
 
-/** Bookmark ribbon in a page thumbnail's corner: an outline when off, filled red when on. */
+/** Bookmark in a cover's top-right corner: a dark disc with an outline, or a light disc with a red ribbon. */
 @Composable
 private fun BookmarkButton(bookmarked: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .padding(2.dp)
-            .size(36.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bookmarked) {
-            Icon(Icons.Filled.Bookmark, contentDescription = "Remove bookmark", tint = BookmarkRed, modifier = Modifier.size(26.dp))
-        } else {
-            // A light disc behind the outline keeps it visible on dark paper and PDF pages.
-            Box(
-                Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Outlined.BookmarkBorder, contentDescription = "Bookmark page",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
+    // 44 dp touch target around the 30 dp disc, which sits 8 dp from the cover's corner.
+    Box(modifier.size(46.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(if (bookmarked) Color.White.copy(alpha = 0.9f) else Color(0x8014151A)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SymIcon(
+                Sym.Bookmark,
+                size = if (bookmarked) 19.dp else 18.dp,
+                tint = if (bookmarked) BookmarkRed else Color.White,
+                filled = bookmarked,
+                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark page",
+            )
         }
     }
 }
@@ -663,39 +759,23 @@ private fun BookmarkButton(bookmarked: Boolean, onClick: () -> Unit, modifier: M
 /** ⋮ button under a page thumbnail with the page's actions. */
 @Composable
 private fun PageActionsMenu(
+    number: Int,
     canDelete: Boolean,
-    modifier: Modifier,
     onInsertBefore: () -> Unit,
     onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        BarButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Page actions") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text("Insert page before") },
-                leadingIcon = { Icon(Icons.Outlined.VerticalAlignTop, null) },
-                onClick = { open = false; onInsertBefore() },
-            )
-            DropdownMenuItem(
-                text = { Text("Insert page after") },
-                leadingIcon = { Icon(Icons.Outlined.VerticalAlignBottom, null) },
-                onClick = { open = false; onInsertAfter() },
-            )
-            DropdownMenuItem(
-                text = { Text("Duplicate") },
-                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { open = false; onDuplicate() },
-            )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                enabled = canDelete,
-                onClick = { open = false; onDelete() },
-            )
+    Box {
+        OiIconButton(Sym.MoreVert, "Page actions", { open = true }, size = 28.dp, iconSize = 19.dp, background = Color.Transparent)
+        OiMenu(expanded = open, onDismiss = { open = false }, width = 216.dp) {
+            OiMenuLabel("Page $number")
+            OiMenuItem("Insert page before", Sym.VerticalAlignTop, { open = false; onInsertBefore() })
+            OiMenuItem("Insert page after", Sym.VerticalAlignBottom, { open = false; onInsertAfter() })
+            OiMenuItem("Duplicate", Sym.ContentCopy, { open = false; onDuplicate() })
+            OiMenuDivider()
+            OiMenuItem("Delete", Sym.Delete, { open = false; onDelete() }, danger = true, enabled = canDelete)
         }
     }
 }
