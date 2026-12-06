@@ -101,9 +101,7 @@ fun LibrarySettingsScreen(
         }
         SettingsPage.AI_MODELS -> {
             BackHandler { onPage(SettingsPage.MAIN) }
-            SettingsScaffold("AI models", onBack = { onPage(SettingsPage.MAIN) }) {
-                AiModelsPage(settings, repo)
-            }
+            AiModelsPage(settings, repo, onBack = { onPage(SettingsPage.MAIN) })
         }
     }
 }

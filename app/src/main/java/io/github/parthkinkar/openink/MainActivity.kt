@@ -192,9 +192,7 @@ class MainActivity : ComponentActivity() {
                         } else if (settingsPage == SettingsPage.AI_MODELS) {
                             // From the Summarize panel: the AI models page over the notebook.
                             androidx.activity.compose.BackHandler { showSettings = false; settingsPage = SettingsPage.MAIN }
-                            io.github.parthkinkar.openink.ui.SettingsScaffold("AI models", onBack = { showSettings = false; settingsPage = SettingsPage.MAIN }) {
-                                io.github.parthkinkar.openink.ui.AiModelsPage(settings, app.settings)
-                            }
+                            io.github.parthkinkar.openink.ui.AiModelsPage(settings, app.settings, onBack = { showSettings = false; settingsPage = SettingsPage.MAIN })
                         } else {
                             SettingsPanel(settings, app.settings, onClose = { showSettings = false })
                         }

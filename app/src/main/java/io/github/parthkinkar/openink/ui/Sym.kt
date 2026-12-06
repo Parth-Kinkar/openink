@@ -84,6 +84,7 @@ object Sym {
     const val Lock = "\uE88D"
     const val LockOpen = "\uE898"
     const val Mail = "\uE0BE"
+    const val Memory = "\uE322"
     const val MenuBook = "\uEA19"
     const val MoreHoriz = "\uE5D3"
     const val MoreVert = "\uE5D4"
