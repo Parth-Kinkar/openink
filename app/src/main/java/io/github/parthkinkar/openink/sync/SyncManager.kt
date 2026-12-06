@@ -1,22 +1,30 @@
 package io.github.parthkinkar.openink.sync
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.R
 import io.github.parthkinkar.openink.storage.writeAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -125,7 +133,14 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             // waiting (the earlier delay, or the back-off after an offline failure) is replaced:
             // appending to it would make "Sync now" wait for it, maybe for hours.
             val policy = if (WorkInfo.State.RUNNING in states) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-            val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(networkOnly).setInitialDelay(delayMs, TimeUnit.MILLISECONDS).build()
+            // "Now" runs are expedited: Android lets them start even while the tablet runs warm, when
+            // ordinary background jobs wait (and falls back to an ordinary job when the quota is used up).
+            val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(networkOnly)
+                .apply {
+                    if (delayMs > 0) setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    else setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                }
+                .build()
             wm.enqueueUniqueWork(ONE_TIME, policy, work)
         }
     }
@@ -146,7 +161,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
     suspend fun runNow(): Outcome = runLock.withLock {
         val st = current ?: return Outcome.DONE
         _status.value = statusOf(st, running = true)
-        try {
+        try { try {
             var token = GoogleAuth.silentToken(app, st.account) ?: throw NeedsReconnect()
             val drive = DriveApi { token }
             val engine = SyncEngine(app, st) { persist(st) }
@@ -184,6 +199,11 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             persist(st)
             _status.value = statusOf(st)
             Outcome.DONE
+        } } finally {
+            // Stopped part-way (Android stops background work when the tablet runs warm, or the
+            // run was replaced): don't keep showing "Syncing…" until the next run.
+            val s = _status.value
+            if (s.running) _status.value = s.copy(running = false)
         }
     }
 
@@ -198,10 +218,47 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
     }
 }
 
-/** Runs one sync in the background (started by WorkManager, even if the app was closed). */
+/**
+ * Runs one sync in the background (started by WorkManager, even if the app was closed). The run
+ * moves to a foreground service (a quiet "Syncing with Google Drive" notification, which Android
+ * only shows if it lasts over ~10 s): a plain background job is stopped part-way whenever the
+ * tablet runs warm (thermal restriction), which left sync starting over and over.
+ */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = when ((applicationContext as OpeninkApp).sync.runNow()) {
-        SyncManager.Outcome.DONE -> Result.success()
-        SyncManager.Outcome.RETRY_LATER -> Result.retry()
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val nm = applicationContext.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Google Drive sync", NotificationManager.IMPORTANCE_MIN))
+        }
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setContentTitle("Syncing with Google Drive")
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    override suspend fun doWork(): Result = coroutineScope {
+        // Not allowed from the background on some runs (e.g. an ordinary, non-expedited job while
+        // the app is closed): then it runs as a normal job, as before.
+        runCatching { setForeground(getForegroundInfo()) }
+            .onFailure { Log.i("OpeninkSync", "Sync runs as a background job: ${it.javaClass.simpleName}") }
+        try {
+            when ((applicationContext as OpeninkApp).sync.runNow()) {
+                SyncManager.Outcome.DONE -> Result.success()
+                SyncManager.Outcome.RETRY_LATER -> Result.retry()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            Log.i("OpeninkSync", "Sync run stopped by the system (reason $stopReason); it runs again later")
+            throw e
+        }
+    }
+
+    private companion object {
+        const val CHANNEL = "drive-sync"
+        const val NOTIFICATION_ID = 7301
     }
 }

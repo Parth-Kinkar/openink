@@ -506,8 +506,9 @@ internal fun syncLook(): SyncLook {
     return when {
         !s.enabled -> SyncLook(Sym.CloudOff, c.textMuted, "Google Drive", "Off · turn on in Settings")
         s.needsReconnect -> SyncLook(Sym.Error, c.danger, "Google Drive", "Connect again in Settings", SyncCardState.ERROR)
-        s.error != null -> SyncLook(Sym.Error, c.danger, "Google Drive", "Couldn't sync · see Settings", SyncCardState.ERROR)
+        // A run in progress wins over the last run's error (it may be the retry that fixes it).
         s.running -> SyncLook(Sym.CloudSync, c.primary, "Google Drive", "Syncing…", SyncCardState.ACTIVE)
+        s.error != null -> SyncLook(Sym.Error, c.danger, "Google Drive", "Couldn't sync · see Settings", SyncCardState.ERROR)
         s.lastSync > 0 -> SyncLook(Sym.CloudDone, OiAccent.SyncGreen, "Google Drive", "Synced " + relativeTime(s.lastSync).replaceFirstChar { it.lowercase() })
         else -> SyncLook(Sym.CloudSync, c.textMuted, "Google Drive", "Waiting to sync")
     }
