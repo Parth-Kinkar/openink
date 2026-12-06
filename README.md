@@ -68,7 +68,8 @@ is about 44 MB; AI models are separate, optional downloads.
 - **Export** any notebook, or chosen pages, as PDF or as PNG pictures (with or without the paper
   background; PNGs can be transparent), to share, save, copy or put in the Gallery
 - **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
-  an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere.
+  an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere (with the
+  page template, or plain ink on white).
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
 - **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a
@@ -79,7 +80,8 @@ is about 44 MB; AI models are separate, optional downloads.
   Home, All folders, All notebooks, Recent, Favourites and your tags; Home picks up where you left off
   ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,
   favourites, search, sorting (also grouped by folder or A–Z), grid or list view, page counts on
-  notebook cards, drag and drop, and actions on several items at once
+  notebook cards, drag and drop, and actions on several items at once. Closing a notebook brings you
+  back to the same page, search, tag filter and scroll position
 - **Notebook editor in the same look**: a toolbox with fold-away tool settings cards, a new colour
   picker, corner clusters that fold into one button in portrait, compact bars for the lasso, tables,
   text selection and links, slider pills you drag to see the change live, a page/zoom chip with a
@@ -89,6 +91,9 @@ is about 44 MB; AI models are separate, optional downloads.
   of the paper size, orientation, colour and pattern
 - **AI panel in the same look**: Summarize / Explain with choice chips, the selected text as a quote,
   live progress while the answer is written, and Add as page / Text box / Copy under the result
+- **Settings and dialogs in the same look**: a full-screen Settings page (two columns in landscape)
+  and the AI models page, plus the export, PDF import, convert-to-text, screenshot, link and confirm
+  dialogs
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
@@ -119,6 +124,7 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
+- A new app icon (version 2.0)
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
