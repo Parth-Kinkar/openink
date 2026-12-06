@@ -1,40 +1,34 @@
 package io.github.parthkinkar.openink.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.models.ModelTask
@@ -60,44 +54,7 @@ fun LibrarySettingsScreen(
     when (page) {
         SettingsPage.MAIN -> {
             BackHandler(onBack = onClose)
-            SettingsScaffold("Settings", onBack = onClose) {
-                Section("Appearance")
-                Text("Theme", style = MaterialTheme.typography.bodyLarge)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { i, mode ->
-                        SegmentedButton(
-                            selected = settings.theme == mode,
-                            onClick = { repo.setTheme(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                        ) { Text(mode.label) }
-                    }
-                }
-                Hint("System follows your tablet's dark-mode setting. Paper keeps its colour; to read and write on dark paper, use the moon button inside a notebook.")
-
-                Spacer(Modifier.height(12.dp))
-                Section("Screen")
-                KeepAwakeSetting(settings, repo)
-
-                Spacer(Modifier.height(12.dp))
-                Section("AI models")
-                AiModelsRow(onClick = { onPage(SettingsPage.AI_MODELS) })
-
-                Spacer(Modifier.height(12.dp))
-                Section("Handwriting")
-                AiSettings(settings)
-
-                Spacer(Modifier.height(12.dp))
-                Section("Google Drive")
-                DriveSyncSettings()
-
-                Spacer(Modifier.height(12.dp))
-                Section("About")
-                val context = LocalContext.current
-                val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                Hint("Openink $version. Free and open source (GPL-3.0). Your notes are stored on this tablet, and in your Google Drive only if you connect it.")
-                UpdateSettings(settings, repo)
-                Spacer(Modifier.height(16.dp))
-            }
+            SettingsMainPage(settings, repo, onBack = onClose, onAiModels = { onPage(SettingsPage.AI_MODELS) })
         }
         SettingsPage.AI_MODELS -> {
             BackHandler { onPage(SettingsPage.MAIN) }
@@ -106,50 +63,173 @@ fun LibrarySettingsScreen(
     }
 }
 
-/** "AI models" entry with what's downloaded, opening the AI models page. */
+/**
+ * 2.0 Settings (FigCraft "Settings · Main"): landscape has two columns (Appearance, Screen,
+ * AI models, Handwriting | Google Drive, About); portrait one column in that order.
+ */
 @Composable
-private fun AiModelsRow(onClick: () -> Unit) {
-    val models = (LocalContext.current.applicationContext as OpeninkApp).models
-    val state by models.state.collectAsState()
-    val ready = ModelTask.entries.flatMap { models.entries(it, state) }.filter { models.isReady(it, state) }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun SettingsMainPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> Unit, onAiModels: () -> Unit) {
+    val c = Oi.colors
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+        val wide = maxWidth >= 1000.dp
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(if (wide) PaddingValues(32.dp, 22.dp, 32.dp, 20.dp) else PaddingValues(26.dp, 24.dp, 26.dp, 24.dp)),
+            verticalArrangement = Arrangement.spacedBy(if (wide) 14.dp else 12.dp),
         ) {
-            Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text("AI models", style = MaterialTheme.typography.bodyLarge)
-                Hint(
-                    if (ready.isEmpty()) "Download a model for summaries and explanations (it runs on this tablet, offline), or add your own Claude or Gemini key."
-                    else "On this tablet: " + ready.joinToString(", ") { it.name },
-                )
+            SettingsTopBar("Settings", "Theme, handwriting search, Google Drive backup and app updates", onBack)
+            if (wide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LeftBlocks(settings, repo, onAiModels)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RightBlocks(settings, repo)
+                    }
+                }
+            } else {
+                LeftBlocks(settings, repo, onAiModels)
+                RightBlocks(settings, repo)
             }
-            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** Full-screen page: top bar with a back arrow and a title, scrolling content centred on wide screens. */
 @Composable
-internal fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxSize()) {
-            Surface(shadowElevation = 1.dp) {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp))
-                }
+private fun LeftBlocks(settings: AppSettings, repo: SettingsRepository, onAiModels: () -> Unit) {
+    val c = Oi.colors
+    SettingsBlock("Appearance") {
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Theme", style = aiText(14.5f, FontWeight.Medium), color = c.text)
+            SettingsSegmented(ThemeMode.entries.map { it.label }, ThemeMode.entries.indexOf(settings.theme), fontSize = 13.5f) {
+                repo.setTheme(ThemeMode.entries[it])
             }
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) { content() }
+            Text(
+                "System follows your tablet's dark-mode setting. Paper keeps its colour; to read and write on dark paper, use the moon button inside a notebook.",
+                style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+            )
+        }
+    }
+    SettingsBlock("Screen") {
+        AiSwitchCard(
+            "Keep the screen awake",
+            "While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.",
+            settings.keepScreenOn, repo::setKeepScreenOn,
+        )
+    }
+    SettingsBlock("AI models") { AiModelsRow(onAiModels) }
+    SettingsBlock("Handwriting") { HandwritingSettingsCard(settings) }
+}
+
+@Composable
+private fun RightBlocks(settings: AppSettings, repo: SettingsRepository) {
+    SettingsBlock("Google Drive") { DriveSyncCard() }
+    SettingsBlock("About") { AboutCard(settings, repo) }
+}
+
+/** A caps section label in `primary` with its card 6 dp under it. */
+@Composable
+private fun SettingsBlock(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title.uppercase(), style = OiType.Caps, color = Oi.colors.primary)
+        content()
+    }
+}
+
+/** "AI models" entry: what's on this tablet and which cloud keys are saved; opens the AI models page. */
+@Composable
+private fun AiModelsRow(onClick: () -> Unit) {
+    val app = LocalContext.current.applicationContext as OpeninkApp
+    val models = app.models
+    val state by models.state.collectAsState()
+    val cloud by app.cloud.state.collectAsState()
+    val ready = ModelTask.entries.flatMap { models.entries(it, state) }.filter { models.isReady(it, state) }
+    val parts = buildList {
+        if (ready.isNotEmpty()) add("On this tablet: " + ready.joinToString(", ") { it.name })
+        if (cloud.keys.isNotEmpty()) add("Cloud: " + cloud.keys.sortedBy { it.ordinal }.joinToString(", ") { it.title })
+    }
+    val c = Oi.colors
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+            SymIcon(Sym.AutoAwesome, size = 20.dp, tint = c.onPrimarySoft, filled = true)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("AI models", style = aiText(15f, FontWeight.SemiBold), color = c.text)
+            if (parts.isEmpty()) {
+                Text(
+                    "Download a model for summaries and explanations (it runs on this tablet, offline), or add your own Claude or Gemini key.",
+                    style = aiText(12.5f, lineHeight = 16f), color = c.textMuted,
+                )
+            } else {
+                Text(parts.joinToString(" · "), style = aiText(12.5f), color = c.textMuted)
+            }
+        }
+        SymIcon(Sym.ChevronRight, size = 20.dp, tint = c.textMuted)
+    }
+}
+
+/**
+ * The settings segmented pill: `field` track (42 dp, 4 dp inset), equal segments 34 dp tall; the
+ * selected one `primarySoft` with Semi Bold `onPrimarySoft` text, the rest Medium `textMuted`.
+ */
+@Composable
+internal fun SettingsSegmented(options: List<String>, selected: Int, fontSize: Float, onSelect: (Int) -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(21.dp)).background(c.field).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
+                    .background(if (on) c.primarySoft else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable(role = Role.RadioButton) { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = aiText(fontSize, if (on) FontWeight.SemiBold else FontWeight.Medium),
+                    color = if (on) c.onPrimarySoft else c.textMuted,
+                    maxLines = 1,
+                )
             }
         }
     }
+}
+
+/** A switch row inside a settings card (12 / 16 dp padding): title, explanation, the panel switch. */
+@Composable
+internal fun SettingsSwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text)
+            Text(hint, style = aiText(12f, lineHeight = 16f), color = c.textMuted)
+        }
+        PanelSwitch(checked, onChange)
+    }
+}
+
+/** The 1 dp `outline` rule between rows of a card. */
+@Composable
+internal fun SettingsRule() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Oi.colors.outline))
 }

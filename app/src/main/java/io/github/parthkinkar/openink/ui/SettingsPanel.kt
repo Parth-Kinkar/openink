@@ -411,24 +411,7 @@ private fun ToolList(settings: AppSettings, repo: SettingsRepository) {
     }
 }
 
-// The library's Settings page (section F, not redesigned yet) still uses these Material pieces.
-
-@Composable
-internal fun KeepAwakeSetting(settings: AppSettings, repo: SettingsRepository) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Keep the screen awake", style = MaterialTheme.typography.bodyLarge)
-            Hint("While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.")
-        }
-        androidx.compose.material3.Switch(checked = settings.keepScreenOn, onCheckedChange = repo::setKeepScreenOn)
-    }
-}
-
-@Composable
-internal fun Section(title: String) {
-    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-}
-
+/** A small `onSurfaceVariant` hint under a Material control (export dialogs). */
 @Composable
 internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

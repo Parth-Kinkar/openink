@@ -4,7 +4,12 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,9 +70,12 @@ fun SettingsGearIcon() {
     }
 }
 
-/** Settings → About: check for a new version, read what changed, download and install it. */
+/**
+ * Settings → About (2.0 card): version and licence, check for a new version, read what changed,
+ * download and install it, and the daily check switch.
+ */
 @Composable
-fun UpdateSettings(settings: AppSettings, repo: SettingsRepository) {
+fun AboutCard(settings: AppSettings, repo: SettingsRepository) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val updates = app.updates
@@ -101,64 +109,103 @@ fun UpdateSettings(settings: AppSettings, repo: SettingsRepository) {
         }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        FilledTonalButton(
-            onClick = { updates.check() },
-            enabled = status !is UpdateStatus.Checking && status !is UpdateStatus.Downloading,
-        ) { Text("Check for updates") }
-        when (val s = status) {
-            UpdateStatus.Checking -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            UpdateStatus.UpToDate -> Text("You have the latest version.", style = MaterialTheme.typography.bodyMedium)
-            is UpdateStatus.Failed -> Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-            else -> {}
+    val c = Oi.colors
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Openink $version", style = aiText(15f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))
+            Box(Modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(c.field).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                Text("GPL-3.0 · Open source", style = aiText(11.5f, FontWeight.Medium), color = c.textMuted)
+            }
         }
-    }
+        Text(
+            "Free and open source (GPL-3.0). Your notes are stored on this tablet, and in your Google Drive only if you connect it.",
+            style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+        )
+        val waiting = release != null && release.version != settings.skippedUpdate
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val busy = status is UpdateStatus.Checking || status is UpdateStatus.Downloading
+            AiPill("Check for updates", { updates.check() }, AiPillKind.Secondary, height = 36.dp, fontSize = 13.5f, enabled = !busy)
+            when {
+                status is UpdateStatus.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = c.primary, strokeWidth = 2.dp)
+                    Text("Checking GitHub…", style = aiText(12f), color = c.textMuted)
+                }
+                waiting -> Box(
+                    Modifier.height(26.dp).clip(RoundedCornerShape(13.dp)).background(c.primarySoft).padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Version ${release!!.version} available", style = aiText(12f, FontWeight.SemiBold), color = c.onPrimarySoft) }
+                status is UpdateStatus.UpToDate -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SymIcon(Sym.CheckCircle, size = 17.dp, tint = aiGreen(), filled = true)
+                    Text("You have the latest version.", style = aiText(12.5f, FontWeight.Medium), color = c.textMuted)
+                }
+            }
+        }
+        (status as? UpdateStatus.Failed)?.let {
+            Text(it.message, style = aiText(12f, FontWeight.Medium, 16f), color = c.danger)
+        }
 
-    if (release != null) {
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Version ${release.version} is available", style = MaterialTheme.typography.titleMedium)
-                if (release.notes.isNotEmpty()) Text(release.notes, style = MaterialTheme.typography.bodySmall)
-                when (val s = status) {
-                    is UpdateStatus.Downloading -> {
-                        Text("Downloading… ${(s.fraction * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth())
+        if (release != null) {
+            val box = RoundedCornerShape(14.dp)
+            Column(
+                Modifier.fillMaxWidth().clip(box).background(c.bg).border(1.dp, c.outline, box).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val s = status
+                Text(
+                    if (s is UpdateStatus.Ready) "Version ${release.version} ready to install" else "Version ${release.version} is available",
+                    style = aiText(14f, FontWeight.SemiBold), color = c.text,
+                )
+                if (release.notes.isNotEmpty() && s !is UpdateStatus.Downloading) {
+                    Text(release.notes, style = aiText(12f, lineHeight = 16f), color = c.textMuted)
+                }
+                if (s is UpdateStatus.Downloading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(2.5.dp)).background(c.field)) {
+                            Box(Modifier.fillMaxWidth(s.fraction.coerceIn(0f, 1f)).height(5.dp).clip(RoundedCornerShape(2.5.dp)).background(c.primary))
+                        }
+                        Text("Downloading… ${(s.fraction * 100).toInt()}%", style = aiText(12f), color = c.textMuted)
                     }
-                    else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (s is UpdateStatus.Ready) {
-                            Button(onClick = { install(s.apk) }) { Text("Install") }
+                            AiPill("Install", { install(s.apk) }, AiPillKind.Primary, height = 36.dp, fontSize = 13f)
                         } else {
                             val mb = if (release.size > 0) " (%.0f MB)".format(release.size / 1_048_576f) else ""
-                            Button(onClick = { update(release) }) { Text("Update$mb") }
+                            AiPill("Update$mb", { update(release) }, AiPillKind.Primary, height = 36.dp, fontSize = 13f)
                         }
                         if (release.version == settings.skippedUpdate) {
-                            TextButton(onClick = { repo.setSkippedUpdate(null) }) { Text("Remind me again") }
+                            AiPill("Remind me again", { repo.setSkippedUpdate(null) }, AiPillKind.Link, height = 36.dp, fontSize = 13f)
                         } else {
-                            TextButton(onClick = { repo.setSkippedUpdate(release.version) }) { Text("Skip this version") }
+                            AiPill("Skip this version", { repo.setSkippedUpdate(release.version) }, AiPillKind.Quiet, height = 36.dp, fontSize = 13f)
                         }
                     }
                 }
-                Text(
-                    "Installs over this version: your notes are kept. Android asks you to confirm.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Installs over this version: your notes are kept. Android asks you to confirm.", style = aiText(11.5f), color = c.textFaint)
             }
         }
-    }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Check automatically", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Once a day when you open Openink, it asks GitHub for the latest version. A dot on the Settings button tells you when there is one.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Switch) {
+                val on = !settings.autoUpdateCheck
+                repo.setAutoUpdateCheck(on); if (on) updates.check()
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Check automatically", style = aiText(14.5f, FontWeight.Medium), color = c.text)
+                Text(
+                    "Once a day when you open Openink, it asks GitHub for the latest version. A dot on the Settings button tells you when there is one.",
+                    style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+                )
+            }
+            PanelSwitch(settings.autoUpdateCheck, { repo.setAutoUpdateCheck(it); if (it) updates.check() })
         }
-        Switch(
-            checked = settings.autoUpdateCheck,
-            onCheckedChange = { repo.setAutoUpdateCheck(it); if (it) updates.check() },
-        )
     }
 }

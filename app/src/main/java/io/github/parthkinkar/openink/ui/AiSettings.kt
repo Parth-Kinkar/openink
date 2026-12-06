@@ -11,6 +11,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,39 +62,67 @@ internal const val AI_CONSENT = "Your writing is read on the tablet and never up
     "downloads a model from Google (about 20 MB per language), and Google's ML Kit sends Google usage and " +
     "diagnostic data about the feature."
 
-/** Settings → Handwriting: the switch, the language, PDF text, and what's going on. */
+/**
+ * Settings → Handwriting (2.0): one card with the switch, and while it's on the language, PDF
+ * text and the status line, split by `outline` rules.
+ */
 @Composable
-internal fun AiSettings(settings: AppSettings) {
+internal fun HandwritingSettingsCard(settings: AppSettings) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val state by app.ai.state.collectAsState()
     var picking by remember { mutableStateOf(false) }
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Handwriting recognition and search", style = MaterialTheme.typography.bodyLarge)
-            AiHint("Find notes by what you wrote and turn writing into text. $AI_CONSENT Typed text boxes can be searched without it.")
+    val c = Oi.colors
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)) {
+        SettingsSwitchRow(
+            "Handwriting recognition and search",
+            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Read on-device; enabling downloads a ~20 MB Google model and sends ML Kit diagnostics. Typed text boxes can be searched without it."
+            else "Find notes by what you wrote and turn writing into text. $AI_CONSENT Typed text boxes can be searched without it.",
+            settings.handwritingOn, app.ai::setHandwriting,
+        )
+        if (settings.handwritingOn) {
+            SettingsRule()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Language", style = aiText(14.5f, FontWeight.Medium), color = c.text)
+                    Text(RecognitionModels.nameOf(settings.handwritingLanguage), style = aiText(12f), color = c.textMuted)
+                }
+                AiPill("Change…", { picking = true }, AiPillKind.Secondary, height = 34.dp, fontSize = 13f)
+            }
+            SettingsRule()
+            SettingsSwitchRow(
+                "Search text in imported PDFs",
+                "Reads the printed text on PDF pages (Latin alphabet). Google Play services downloads a second model.",
+                settings.pdfTextOn, app.ai::setPdfText,
+            )
+            SettingsRule()
+            val status = aiStatus(state, settings)
+            if (status.failed) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SymIcon(Sym.Error, size = 17.dp, tint = c.danger)
+                    Text(status.text, style = aiText(12f, FontWeight.Medium), color = c.danger, modifier = Modifier.weight(1f))
+                    AiPill("Try again", app.ai::retry, AiPillKind.Link, height = 28.dp, fontSize = 12f, padH = 10.dp)
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (status.ready) aiGreen() else c.primary))
+                    Text(status.text, style = aiText(12f, FontWeight.Medium), color = c.primary, modifier = Modifier.weight(1f))
+                }
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = settings.handwritingOn, onCheckedChange = app.ai::setHandwriting)
     }
-    if (!settings.handwritingOn) return
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Language", style = MaterialTheme.typography.bodyLarge)
-            AiHint(RecognitionModels.nameOf(settings.handwritingLanguage))
-        }
-        OutlinedButton(onClick = { picking = true }) { Text("Change…") }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Search text in imported PDFs", style = MaterialTheme.typography.bodyLarge)
-            AiHint("Reads the printed text on PDF pages (Latin alphabet). Google Play services downloads a second model.")
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = settings.pdfTextOn, onCheckedChange = app.ai::setPdfText)
-    }
-    AiStatus(state, settings, onRetry = app.ai::retry)
     if (picking) LanguageDialog(settings.handwritingLanguage, onDismiss = { picking = false })
 }
 
@@ -112,29 +143,6 @@ internal fun aiStatus(state: AiState, settings: AppSettings): AiStatusInfo {
     val failed = state.handwriting == ModelState.FAILED || (settings.pdfTextOn && state.pdfText == ModelState.FAILED)
     val busy = state.handwriting == ModelState.DOWNLOADING || state.pdfText == ModelState.DOWNLOADING || state.total > 0
     return AiStatusInfo(text, failed, busy, ready = !failed && !busy && state.handwriting == ModelState.READY)
-}
-
-@Composable
-private fun AiStatus(state: AiState, settings: AppSettings, onRetry: () -> Unit) {
-    val (text, failed, busy) = aiStatus(state, settings)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        if (failed) TextButton(onClick = onRetry) { Text("Try again") }
-    }
-}
-
-@Composable
-private fun AiHint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /**

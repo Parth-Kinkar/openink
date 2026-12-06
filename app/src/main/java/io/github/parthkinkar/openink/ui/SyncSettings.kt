@@ -7,7 +7,16 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,11 +62,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → Google Drive. Off by default; connecting shows Google's own account picker and
+ * Settings → Google Drive (2.0 card). Off by default; connecting shows Google's own account picker and
  * permission sheet inside the app. Disconnecting keeps all notes, here and in Drive.
  */
 @Composable
-fun DriveSyncSettings() {
+fun DriveSyncCard() {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val status by app.sync.status.collectAsState()
@@ -127,84 +136,128 @@ fun DriveSyncSettings() {
         }
     }
 
+    val c = Oi.colors
+    val shape = RoundedCornerShape(18.dp)
+
     if (!status.enabled) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Off", style = MaterialTheme.typography.bodyLarge)
-                SettingsHint("Back up every notebook to your own Google Drive, with a PDF copy you can open anywhere. Optional: Openink works fully without it.")
+        // Off (and Connecting…, while Google's sheet is up): badge, explanation, Connect.
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            DriveBadge(Sym.CloudOff, c.field, c.textMuted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (connecting) "Off · Connecting…" else "Off", style = aiText(15f, FontWeight.SemiBold), color = c.text)
+                Text(
+                    if (connecting) "Waiting for Google account sheet…"
+                    else "Back up every notebook to your own Google Drive, with a PDF copy you can open anywhere. Optional: Openink works fully without it.",
+                    style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+                )
             }
-            Button(onClick = { retried = false; connect() }, enabled = !connecting) {
-                if (connecting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Connect")
+            val pill = RoundedCornerShape(19.dp)
+            Box(
+                Modifier.height(38.dp).clip(pill).background(c.primary)
+                    .clickable(enabled = !connecting) { retried = false; connect() }.padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (connecting) CircularProgressIndicator(Modifier.size(16.dp), color = c.onPrimary, strokeWidth = 2.dp)
+                else Text("Connect", style = aiText(13.5f, FontWeight.SemiBold), color = c.onPrimary)
             }
         }
         return
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            if (status.running) Icons.Outlined.CloudSync else Icons.Outlined.CloudDone, null,
-            tint = if (status.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        )
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(status.account.orEmpty(), style = MaterialTheme.typography.bodyLarge)
-            val line = when {
-                status.running -> "Syncing…"
-                status.error != null -> status.error!!
-                status.lastSync > 0 -> "Last synced " + DateUtils.getRelativeTimeSpanString(status.lastSync, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
-                else -> "Waiting to sync"
-            }
-            SettingsHint(line)
-            SettingsHint("Notebooks and PDF copies are in the \"Openink\" folder in your Drive.")
-        }
-    }
-    // PDF copies: with the page template or plain. Placeholder look until the Settings redesign.
     val settings by app.settings.state.collectAsState()
-    Text("PDF copies", style = MaterialTheme.typography.bodyLarge)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(true to "With page template", false to "Plain").forEachIndexed { i, (template, label) ->
-            SegmentedButton(
-                selected = settings.drivePdfTemplate == template,
-                onClick = {
-                    if (settings.drivePdfTemplate == template) return@SegmentedButton
-                    app.settings.setDrivePdfTemplate(template)
-                    // Redraw every PDF copy once the choice is saved (the sync run reads it when it starts).
-                    scope.launch {
-                        app.settings.state.first { it.drivePdfTemplate == template }
-                        app.sync.requestSync(0)
-                    }
-                },
-                shape = SegmentedButtonDefaults.itemShape(i, 2),
-            ) { Text(label) }
+    val failed = status.needsReconnect || status.error != null
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            when {
+                status.running -> DriveBadge(Sym.CloudSync, c.primarySoft, c.primary)
+                failed -> DriveBadge(Sym.CloudOff, Color(0xFFE5484D).copy(alpha = 0.14f), c.danger)
+                else -> DriveBadge(Sym.CloudDone, AiGreenBase.copy(alpha = 0.14f), aiGreen(), filled = true)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(status.account.orEmpty(), style = aiText(15f, FontWeight.SemiBold), color = c.text, maxLines = 1)
+                val folder = "Notebooks and PDF copies are in the \"Openink\" folder in your Drive."
+                when {
+                    status.running -> Text("Syncing…", style = aiText(12f, FontWeight.Medium), color = c.primary)
+                    status.needsReconnect -> Text(
+                        "Google Drive access expired. Tap Connect again to continue syncing.",
+                        style = aiText(12f, FontWeight.Medium, 16f), color = c.danger,
+                    )
+                    status.error != null -> Text(status.error!!, style = aiText(12f, FontWeight.Medium, 16f), color = c.danger)
+                    else -> Text(
+                        (if (status.lastSync > 0) "Last synced " + relativeTime(status.lastSync).replaceFirstChar { it.lowercase() } else "Waiting to sync") + " · " + folder,
+                        style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+                    )
+                }
+            }
         }
-    }
-    SettingsHint("With page template: paper colour and lines, grid or dots, as in the app. Plain: ink, text and pictures on white pages. Changing it redraws every PDF copy on the next sync.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (status.needsReconnect) {
-            Button(onClick = { retried = false; connect(status.account) }, enabled = !connecting) { Text("Connect again") }
-        } else {
-            FilledTonalButton(onClick = { app.sync.requestSync(0) }, enabled = !status.running) { Text("Sync now") }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+        Text("PDF copies", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+        SettingsSegmented(
+            options = listOf("With page template", "Plain"),
+            selected = if (settings.drivePdfTemplate) 0 else 1,
+            fontSize = 13f,
+        ) { i ->
+            val template = i == 0
+            if (settings.drivePdfTemplate == template) return@SettingsSegmented
+            app.settings.setDrivePdfTemplate(template)
+            // Redraw every PDF copy once the choice is saved (the sync run reads it when it starts).
+            scope.launch {
+                app.settings.state.first { it.drivePdfTemplate == template }
+                app.sync.requestSync(0)
+            }
         }
-        OutlinedButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
+        Text(
+            "With page template: paper colour and lines, grid or dots, as in the app. Plain: ink, text and pictures on white pages. Changing it redraws every PDF copy on the next sync.",
+            style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (status.needsReconnect) {
+                AiPill("Connect again", { retried = false; connect(status.account) }, AiPillKind.Primary, height = 36.dp, fontSize = 13.5f, enabled = !connecting)
+            } else {
+                // "Sync now" with its icon (FigCraft: 36 dp, padding 14 / 16, gap 8).
+                val pill = RoundedCornerShape(18.dp)
+                val enabled = !status.running
+                Row(
+                    Modifier.height(36.dp).clip(pill).background(c.field)
+                        .then(if (enabled) Modifier.border(1.dp, c.outline, pill) else Modifier)
+                        .clickable(enabled = enabled) { app.sync.requestSync(0) }
+                        .padding(start = 14.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SymIcon(Sym.CloudSync, size = 18.dp, tint = if (enabled) c.primary else c.textFaint)
+                    Text("Sync now", style = aiText(13.5f, FontWeight.SemiBold), color = if (enabled) c.text else c.textFaint)
+                }
+            }
+            AiPill("Disconnect", { confirmDisconnect = true }, AiPillKind.DangerText, height = 36.dp, fontSize = 13.5f)
+        }
     }
 
     if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Stop syncing with Google Drive?") },
-            text = { Text("Your notebooks stay on this tablet, and everything already in Drive stays there. Openink's access to your Drive is withdrawn.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDisconnect = false
-                    scope.launch { app.sync.disconnect() }
-                }) { Text("Disconnect") }
+        AiConfirmDialog(
+            "Stop syncing with Google Drive?",
+            "Your notebooks stay on this tablet, and everything already in Drive stays there. Openink's access to your Drive is withdrawn.",
+            "Disconnect",
+            onConfirm = {
+                confirmDisconnect = false
+                scope.launch { app.sync.disconnect() }
             },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
+            onDismiss = { confirmDisconnect = false },
         )
     }
 }
 
+/** The 40 dp icon square at the start of the Drive card. */
 @Composable
-private fun SettingsHint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun DriveBadge(sym: String, bg: Color, tint: Color, filled: Boolean = false) {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
+        SymIcon(sym, size = 20.dp, tint = tint, filled = filled)
+    }
 }

@@ -132,15 +132,7 @@ fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> 
 @Composable
 private fun AiTopBar(onBack: () -> Unit) {
     val c = Oi.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(c.field).border(1.dp, c.outline, CircleShape).clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) { SymIcon(Sym.ArrowBack, size = 22.dp, tint = c.text, contentDescription = "Back") }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("AI models", style = OiType.ScreenTitle.copy(fontSize = 28.sp), color = c.text)
-            Text("Optional on-device summaries and bring-your-own-key cloud AI", style = aiText(13f), color = c.textMuted)
-        }
+    SettingsTopBar("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack) {
         Row(
             Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(16.dp))
                 .padding(start = 10.dp, end = 12.dp),
@@ -150,6 +142,23 @@ private fun AiTopBar(onBack: () -> Unit) {
             SymIcon(Sym.Lock, size = 15.dp, tint = c.primary)
             Text("Private · Never synced to Drive", style = aiText(12f, FontWeight.Medium), color = c.textMuted)
         }
+    }
+}
+
+/** A settings page's top bar: 44 dp round back button, 28 sp title, 13 sp subtitle, optional item at the end. */
+@Composable
+internal fun SettingsTopBar(title: String, subtitle: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+    val c = Oi.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(c.field).border(1.dp, c.outline, CircleShape).clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) { SymIcon(Sym.ArrowBack, size = 22.dp, tint = c.text, contentDescription = "Back") }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = OiType.ScreenTitle.copy(fontSize = 28.sp), color = c.text)
+            Text(subtitle, style = aiText(13f), color = c.textMuted)
+        }
+        trailing?.invoke()
     }
 }
 
@@ -708,7 +717,7 @@ internal fun AiSwitchCard(title: String, hint: String, checked: Boolean, onChang
     }
 }
 
-internal enum class AiPillKind { Primary, Secondary, Quiet, Danger, DangerText }
+internal enum class AiPillKind { Primary, Secondary, Quiet, Danger, DangerText, Link }
 
 /**
  * The page's pill buttons: Primary (filled), Secondary (`field` with an `outline` ring), Quiet
@@ -722,7 +731,7 @@ internal fun AiPill(
     kind: AiPillKind,
     height: Dp = 32.dp,
     fontSize: Float = 12.5f,
-    padH: Dp = if (kind == AiPillKind.Quiet) 12.dp else if (height >= 36.dp) 16.dp else 14.dp,
+    padH: Dp = if (kind == AiPillKind.Quiet || kind == AiPillKind.Link) 12.dp else if (height >= 36.dp) 16.dp else 14.dp,
     enabled: Boolean = true,
     border: Boolean = true,
     render: Boolean = true,
@@ -730,11 +739,12 @@ internal fun AiPill(
     val pill: @Composable () -> Unit = {
         val c = Oi.colors
         val (bg, fg) = when {
-            !enabled -> (if (kind == AiPillKind.Quiet) Color.Transparent else c.field) to c.textFaint
+            !enabled -> (if (kind == AiPillKind.Quiet || kind == AiPillKind.Link) Color.Transparent else c.field) to c.textFaint
             kind == AiPillKind.Primary -> c.primary to c.onPrimary
             kind == AiPillKind.Secondary -> c.field to c.text
             kind == AiPillKind.Quiet -> Color.Transparent to c.textMuted
             kind == AiPillKind.Danger -> OiAccent.DeleteRed to Color.White
+            kind == AiPillKind.Link -> Color.Transparent to c.primary
             else -> c.field to c.danger
         }
         val shape = RoundedCornerShape(height / 2)
