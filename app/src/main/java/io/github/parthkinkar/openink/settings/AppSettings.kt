@@ -106,6 +106,8 @@ data class AppSettings(
     val cloudSendPicture: Boolean = false,
     /** Cloud providers the user agreed to send notes to (asked once each). */
     val cloudConsent: Set<String> = emptySet(),
+    /** Drive's PDF copies show the page template (paper colour, lines, grid, dots); off = plain white pages. */
+    val drivePdfTemplate: Boolean = true,
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
 
@@ -155,6 +157,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyGeminiModel = stringPreferencesKey("ai_gemini_model")
     private val keyCloudPicture = booleanPreferencesKey("ai_cloud_picture")
     private val keyCloudConsent = stringPreferencesKey("ai_cloud_consent")
+    private val keyDrivePdfTemplate = booleanPreferencesKey("drive_pdf_template")
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -187,6 +190,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             geminiModel = this[keyGeminiModel].orEmpty(),
             cloudSendPicture = this[keyCloudPicture] ?: false,
             cloudConsent = this[keyCloudConsent].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
+            drivePdfTemplate = this[keyDrivePdfTemplate] ?: true,
         )
     }
 
@@ -283,6 +287,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     fun setCloudSendPicture(on: Boolean) = save { it[keyCloudPicture] = on }
+    fun setDrivePdfTemplate(on: Boolean) = save { it[keyDrivePdfTemplate] = on }
 
     fun addCloudConsent(provider: String) = save {
         it[keyCloudConsent] = (it[keyCloudConsent].orEmpty().split(',').filter(String::isNotEmpty) + provider).distinct().joinToString(",")

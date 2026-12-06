@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -23,6 +24,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +48,7 @@ import io.github.parthkinkar.openink.sync.DriveApi
 import io.github.parthkinkar.openink.sync.DriveAuthException
 import io.github.parthkinkar.openink.sync.GoogleAuth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -153,6 +158,27 @@ fun DriveSyncSettings() {
             SettingsHint("Notebooks and PDF copies are in the \"Openink\" folder in your Drive.")
         }
     }
+    // PDF copies: with the page template or plain. Placeholder look until the Settings redesign.
+    val settings by app.settings.state.collectAsState()
+    Text("PDF copies", style = MaterialTheme.typography.bodyLarge)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(true to "With page template", false to "Plain").forEachIndexed { i, (template, label) ->
+            SegmentedButton(
+                selected = settings.drivePdfTemplate == template,
+                onClick = {
+                    if (settings.drivePdfTemplate == template) return@SegmentedButton
+                    app.settings.setDrivePdfTemplate(template)
+                    // Redraw every PDF copy once the choice is saved (the sync run reads it when it starts).
+                    scope.launch {
+                        app.settings.state.first { it.drivePdfTemplate == template }
+                        app.sync.requestSync(0)
+                    }
+                },
+                shape = SegmentedButtonDefaults.itemShape(i, 2),
+            ) { Text(label) }
+        }
+    }
+    SettingsHint("With page template: paper colour and lines, grid or dots, as in the app. Plain: ink, text and pictures on white pages. Changing it redraws every PDF copy on the next sync.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status.needsReconnect) {
             Button(onClick = { retried = false; connect(status.account) }, enabled = !connecting) { Text("Connect again") }

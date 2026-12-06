@@ -42,6 +42,9 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
     private fun pdfCopies(drive: DriveApi) = pdfCopies ?: drive.list("appProperties has { key='$KIND' and value='pdf' }")
         .mapNotNull { f -> f.props["notebookId"]?.let { it to f } }.toMap().toMutableMap().also { pdfCopies = it }
 
+    /** Drive's PDF copies are drawn plain (no paper colour or lines): Settings → Google Drive. */
+    private val plainPdf = !app.settings.state.value.drivePdfTemplate
+
     suspend fun run(drive: DriveApi) = withContext(Dispatchers.IO) {
         ensureFolders(drive)
         val dataFiles = drive.children(st.dataId!!)
@@ -115,6 +118,9 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             val known = st.notebooks[meta.id]
             if (known == null || known.zipId == null || meta.modifiedAt != known.localModifiedAt) {
                 upload(drive, meta, known)
+            } else if (known.pdfPlain != plainPdf) {
+                // The PDF setting changed since: draw this notebook's PDF copy again.
+                uploadPdf(drive, meta, known)
             } else {
                 placePdf(drive, meta, known)
             }
@@ -220,10 +226,17 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         known.zipId = uploaded.id
         known.remoteStamp = stamp
 
-        // The PDF copy, next to its folder-mates. A notebook that can't be exported still syncs.
+        uploadPdf(drive, meta, known)
+        known.localModifiedAt = meta.modifiedAt
+    }
+
+    /** The PDF copy, next to its folder-mates. A notebook that can't be exported still syncs. */
+    private suspend fun uploadPdf(drive: DriveApi, meta: NotebookMeta, known: SyncState.Synced) {
+        val id = meta.id
         val pdf = temp("$id.pdf")
+        val options = PdfExporter.Options(includeBackground = !plainPdf)
         val exported = withContext(DiskDispatcher) {
-            runCatching { pdf.outputStream().use { PdfExporter.export(store, id, PdfExporter.Options(), it) } }.isSuccess
+            runCatching { pdf.outputStream().use { PdfExporter.export(store, id, options, it) } }.isSuccess
         }
         if (exported) {
             val parent = pdfFolder(drive, meta.folderId)
@@ -233,9 +246,9 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             }
             known.pdfId = pdfFile.id
             if (parent !in pdfFile.parents) drive.update(pdfFile.id, addParent = parent, removeParent = pdfFile.parents.firstOrNull())
+            known.pdfPlain = plainPdf
         }
         pdf.delete()
-        known.localModifiedAt = meta.modifiedAt
     }
 
     /** Only the title or folder changed: rename/move the PDF copy. */

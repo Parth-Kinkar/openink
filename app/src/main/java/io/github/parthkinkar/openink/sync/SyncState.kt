@@ -39,6 +39,8 @@ class SyncState(
         var remoteStamp: String?,
         /** Asset files already in Drive. */
         val assets: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        /** How Drive's PDF copy was drawn: with the page template, or plain (older records: template). */
+        var pdfPlain: Boolean = false,
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -53,7 +55,7 @@ class SyncState(
             for ((id, n) in notebooks) put(id, JSONObject()
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
                 .put("localModifiedAt", n.localModifiedAt).put("remoteStamp", n.remoteStamp)
-                .put("assets", JSONArray(n.assets.toList())))
+                .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain))
         })
 
     companion object {
@@ -68,7 +70,7 @@ class SyncState(
                 all.keys().asSequence().associateWith { id ->
                     val n = all.getJSONObject(id)
                     Synced(n.str("zipId"), n.str("pdfId"), n.optLong("localModifiedAt"), n.str("remoteStamp"),
-                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) })
+                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) }, n.optBoolean("pdfPlain"))
                 }.let { ConcurrentHashMap(it) }
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }
