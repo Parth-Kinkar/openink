@@ -9,7 +9,7 @@ import io.github.parthkinkar.openink.ai.RegionSnapshot
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.util.TypedValue
+import android.graphics.Typeface
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
@@ -496,57 +496,156 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         })
     }
 
+    // FigCraft "Pull-to-Add Page": the pages slide up and a "Page N" card grows under the last
+    // one: peeking (dashed, progress ring with ↑), almost ready from 80 % (dashed primary, "+"),
+    // and at the threshold a solid card with a filled "+" and "Release to add Page N" (haptic tick).
+
+    /** The pages slide up 1.5× the pull, making room for the card. */
+    override val contentSlide: Float get() = if (pull > 0f) pull * 1.5f else 0f
+
+    private var pullWasReady = false
     private val pullFill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pullRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val pullStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val pullText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics)
-    }
-    private val pullOval = RectF()
+    private val inter = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, io.github.parthkinkar.openink.R.font.inter_variable) }.getOrNull()
+    private fun interWeight(w: Int): Typeface =
+        if (inter != null && android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(inter, w, false) else Typeface.DEFAULT
+    private val pullMedium by lazy { interWeight(500) }
+    private val pullSemi by lazy { interWeight(600) }
+    private val pullText = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pullRect = RectF()
+    private val pullPath = android.graphics.Path()
 
-    /**
-     * While pulling past the last page: a circle that grows and fills its ring as the pull builds
-     * up, and turns into a "+" once releasing will add a page.
-     */
+    /** The 2.0 theme colours the overlay needs (the view has no Compose theme). */
+    private class PullColors(
+        val card: Int, val outline: Int, val text: Int, val textMuted: Int, val textFaint: Int,
+        val primary: Int, val onPrimary: Int, val primarySoft: Int, val onPrimarySoft: Int,
+    )
+    private val pullDark = PullColors(
+        0xFF1C1D22.toInt(), 0xFF2D2F37.toInt(), 0xFFEDEEF3.toInt(), 0xFF9C9FAD.toInt(), 0xFF6C6F7C.toInt(),
+        0xFF8FA3FF.toInt(), 0xFF0D1850.toInt(), 0xFF262F5E.toInt(), 0xFFD9DFFF.toInt(),
+    )
+    private val pullLight = PullColors(
+        0xFFFFFFFF.toInt(), 0xFFDCDFE7.toInt(), 0xFF14151A.toInt(), 0xFF5C606E.toInt(), 0xFF8B8F9C.toInt(),
+        0xFF3B5BDB.toInt(), 0xFFFFFFFF.toInt(), 0xFFE1E6FF.toInt(), 0xFF1D2E85.toInt(),
+    )
+
     override fun drawOverlay(canvas: Canvas) {
-        if (pull <= 0f) return
-        val progress = (pull / pullToAdd).coerceAtMost(1f)
+        if (pull <= 0f || pages.isEmpty()) { pullWasReady = false; return }
+        val d = density
+        val c = if (darkDesk) pullDark else pullLight
+        val progress = (pull / pullToAdd).coerceIn(0f, 1f)
         val ready = progress >= 1f
-        val accent = 0xFF4C6EF5.toInt()
-        val panel = if (darkDesk) 0xF22A2C31.toInt() else 0xF2FFFFFF.toInt()
-        val ink = if (darkDesk) 0xFFE9ECEF.toInt() else 0xFF212529.toInt()
+        val almost = progress >= 0.8f
+        if (ready && !pullWasReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        pullWasReady = ready
+        val number = pages.size + 1
 
+        // The card, under the (slid up) last page and kept on screen.
         val cx = (width + padLeft - padRight) / 2f
-        val label = if (ready) "Release to add a page" else "Pull up to add a page"
-        val textW = pullText.measureText(label)
-        // Label pill near the bottom, the circle above it.
-        val pillH = 36 * density
-        val pillBottom = height - padBottom + 24 * density
-        pullOval.set(cx - textW / 2 - 16 * density, pillBottom - pillH, cx + textW / 2 + 16 * density, pillBottom)
-        pullFill.color = panel
-        canvas.drawRoundRect(pullOval, pillH / 2, pillH / 2, pullFill)
-        pullText.color = ink
-        canvas.drawText(label, cx, pullOval.centerY() - (pullText.ascent() + pullText.descent()) / 2, pullText)
+        val lastBottom = offsetY + (tops[pages.lastIndex] + pages.last().page.style.height) * scale - contentSlide
+        val cardW = (196f + 28f * progress) * d
+        val cardH = (56f + 56f * progress) * d
+        val cardTop = minOf(lastBottom + (50f + 16f * progress) * d, height - padBottom - cardH - 16 * d)
+        val left = cx - cardW / 2
+        val radius = 12 * d
+        pullRect.set(left, cardTop, left + cardW, cardTop + cardH)
+        pullFill.color = c.card
+        if (ready) pullFill.setShadowLayer(20 * d, 0f, 8 * d, 0x45000000) else pullFill.clearShadowLayer()
+        canvas.drawRoundRect(pullRect, radius, radius, pullFill)
+        pullFill.clearShadowLayer()
+        if (ready) {
+            // Header strip in primarySoft, clipped to the card's top corners.
+            canvas.save()
+            pullPath.reset()
+            pullPath.addRoundRect(pullRect, radius, radius, android.graphics.Path.Direction.CW)
+            canvas.clipPath(pullPath)
+            pullFill.color = c.primarySoft
+            canvas.drawRect(left, cardTop, left + cardW, cardTop + 28 * d, pullFill)
+            canvas.restore()
+            pullStroke.pathEffect = null
+            pullStroke.strokeWidth = 1 * d
+            pullStroke.color = c.outline
+            var y = cardTop + 48 * d
+            while (y < cardTop + cardH - 12 * d) { canvas.drawLine(left + 14 * d, y, left + cardW - 14 * d, y, pullStroke); y += 20 * d }
+        } else {
+            pullStroke.strokeWidth = 1 * d
+            pullStroke.color = if (almost) c.primary else c.textFaint
+            pullStroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(4 * d, 4 * d), 0f)
+            var y = cardTop + 32 * d
+            while (y < cardTop + cardH - 8 * d) { canvas.drawLine(left + 12 * d, y, left + cardW - 12 * d, y, pullStroke); y += 12 * d }
+        }
+        // Border: dashed grey → dashed primary → solid primary.
+        pullStroke.strokeWidth = 1.5f * d
+        pullStroke.color = if (almost) c.primary else c.textFaint
+        pullStroke.pathEffect = if (ready) null else android.graphics.DashPathEffect(floatArrayOf(6 * d, 5 * d), 0f)
+        canvas.drawRoundRect(pullRect, radius, radius, pullStroke)
+        pullStroke.pathEffect = null
+        // "Page N" label.
+        pullText.textAlign = Paint.Align.LEFT
+        pullText.typeface = if (almost) pullSemi else pullMedium
+        pullText.textSize = (if (ready) 10.5f else 10f) * resources.displayMetrics.scaledDensity
+        pullText.color = when { ready -> c.onPrimarySoft; almost -> c.primary; else -> c.textFaint }
+        canvas.drawText("Page $number", left + (if (ready) 14 else 12) * d, cardTop + (if (ready) 18 else 18) * d, pullText)
 
-        val maxR = 28 * density
-        val r = maxR * (0.45f + 0.55f * progress)
-        val cy = pullOval.top - 12 * density - maxR
-        pullFill.color = if (ready) accent else panel
-        canvas.drawCircle(cx, cy, r, pullFill)
-        pullRing.color = accent
-        pullRing.strokeWidth = 3 * density
-        pullOval.set(cx - r, cy - r, cx + r, cy + r)
-        pullOval.inset(3 * density, 3 * density)
-        if (!ready) canvas.drawArc(pullOval, -90f, 360f * progress, false, pullRing)
-        // "+" (white on the filled circle, accent while still pulling)
-        pullRing.color = if (ready) 0xFFFFFFFF.toInt() else accent
-        pullRing.strokeWidth = 2.5f * density
-        val arm = r * 0.38f
-        canvas.drawLine(cx - arm, cy, cx + arm, cy, pullRing)
-        canvas.drawLine(cx, cy - arm, cx, cy + arm, pullRing)
+        // Ring on the card's top edge.
+        val ry = cardTop
+        if (ready) {
+            pullFill.color = c.primarySoft
+            canvas.drawCircle(cx, ry, 31 * d, pullFill)
+            pullFill.color = c.primary
+            pullFill.setShadowLayer(12 * d, 0f, 4 * d, 0x40000000)
+            canvas.drawCircle(cx, ry, 24 * d, pullFill)
+            pullFill.clearShadowLayer()
+            drawPlus(canvas, cx, ry, 7 * d, 2.5f * d, c.onPrimary)
+        } else {
+            pullFill.color = c.card
+            canvas.drawCircle(cx, ry, 22 * d, pullFill)
+            pullStroke.strokeWidth = 3 * d
+            pullStroke.color = c.outline
+            canvas.drawCircle(cx, ry, 19 * d, pullStroke)
+            pullStroke.color = c.primary
+            pullRect.set(cx - 19 * d, ry - 19 * d, cx + 19 * d, ry + 19 * d)
+            canvas.drawArc(pullRect, -90f, 360f * progress, false, pullStroke)
+            if (almost) {
+                drawPlus(canvas, cx, ry, 7 * d, 2f * d, c.primary)
+            } else {
+                // ↑
+                pullStroke.strokeWidth = 2f * d
+                canvas.drawLine(cx, ry + 7 * d, cx, ry - 7 * d, pullStroke)
+                canvas.drawLine(cx - 5.5f * d, ry - 1.5f * d, cx, ry - 7 * d, pullStroke)
+                canvas.drawLine(cx + 5.5f * d, ry - 1.5f * d, cx, ry - 7 * d, pullStroke)
+            }
+        }
+
+        // The capsule with what happens.
+        val label = when { ready -> "Release to add Page $number"; almost -> "Pull up to add Page $number"; else -> "Pull up to add a page" }
+        pullText.textAlign = Paint.Align.CENTER
+        pullText.typeface = if (ready) pullSemi else pullMedium
+        pullText.textSize = 12.5f * resources.displayMetrics.scaledDensity
+        val textW = pullText.measureText(label)
+        val pillH = 34 * d
+        val pillCy = minOf(cardTop + 52 * d, cardTop + cardH - 4 * d)
+        pullRect.set(cx - textW / 2 - 15 * d, pillCy - pillH / 2, cx + textW / 2 + 15 * d, pillCy + pillH / 2)
+        pullFill.color = if (ready) c.primarySoft else c.card
+        pullFill.setShadowLayer(12 * d, 0f, 4 * d, 0x33000000)
+        canvas.drawRoundRect(pullRect, pillH / 2, pillH / 2, pullFill)
+        pullFill.clearShadowLayer()
+        pullStroke.strokeWidth = 1 * d
+        pullStroke.color = if (almost) c.primary else c.outline
+        canvas.drawRoundRect(pullRect, pillH / 2, pillH / 2, pullStroke)
+        pullText.color = when { ready -> c.onPrimarySoft; almost -> c.text; else -> c.textMuted }
+        canvas.drawText(label, cx, pillCy - (pullText.ascent() + pullText.descent()) / 2, pullText)
+    }
+
+    private fun drawPlus(canvas: Canvas, cx: Float, cy: Float, arm: Float, stroke: Float, color: Int) {
+        pullStroke.pathEffect = null
+        pullStroke.strokeWidth = stroke
+        pullStroke.color = color
+        canvas.drawLine(cx - arm, cy, cx + arm, cy, pullStroke)
+        canvas.drawLine(cx, cy - arm, cx, cy + arm, pullStroke)
     }
 
     /**

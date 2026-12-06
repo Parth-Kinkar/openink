@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.LaserMode
+import io.github.parthkinkar.openink.canvas.LineStyle
 import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.canvas.RulerKind
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -131,6 +133,7 @@ private object ToolMemory {
     var stylusOnly = false
     var selectMode = SelectMode.FREEHAND
     var shapeKind = ShapeKind.LINE
+    var lineStyle = LineStyle.SOLID
     var textStyle = TextStyleChoice()
     var textColor: Color? = null
     var laser = LaserSettings()
@@ -161,6 +164,7 @@ private object ToolMemory {
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
+        lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
         o.optJSONObject("text")?.let { t ->
             textStyle = TextStyleChoice(
                 font = TextFont.of(t.optString("font")),
@@ -235,7 +239,7 @@ private object ToolMemory {
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
-        .put("shapeKind", shapeKind.name).put("optionsOpen", optionsOpen)
+        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
         .put("laser", JSONObject()
             .put("mode", laser.mode.name).put("size", laser.size).put("color", laser.colorArgb)
             .put("trail", laser.trailSeconds.toDouble()).put("delay", laser.fadeDelaySeconds.toDouble()))
@@ -311,6 +315,7 @@ fun EditorScreen(
     var stylusOnly by remember { mutableStateOf(ToolMemory.stylusOnly) }
     var selectMode by remember { mutableStateOf(ToolMemory.selectMode) }
     var shapeKind by remember { mutableStateOf(ToolMemory.shapeKind) }
+    var lineStyle by remember { mutableStateOf(ToolMemory.lineStyle) }
     var textStyle by remember { mutableStateOf(ToolMemory.textStyle) }
     var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
     var laser by remember { mutableStateOf(ToolMemory.laser) }
@@ -709,7 +714,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
         ToolMemory.color = color
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
@@ -717,6 +722,7 @@ fun EditorScreen(
         ToolMemory.stylusOnly = stylusOnly
         ToolMemory.selectMode = selectMode
         ToolMemory.shapeKind = shapeKind
+        ToolMemory.lineStyle = lineStyle
         ToolMemory.textStyle = textStyle
         ToolMemory.textColor = textColor
         ToolMemory.optionsOpen = optionsOpen
@@ -740,7 +746,7 @@ fun EditorScreen(
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
         val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
-        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current)
+        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current, lineStyle)
     }
 
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
@@ -899,9 +905,20 @@ fun EditorScreen(
         tool = tool, onTool = { tool = it },
         color = color, onColor = { color = it }, palette = palette,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
+        lineStyle = lineStyle, onLineStyle = { lineStyle = it },
         night = nightShown,
         eraserMode = eraserMode, onEraserMode = { eraserMode = it },
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
+        scribbleToErase = settings.scribbleToErase, onScribbleToErase = app.settings::setScribbleToErase,
+        eraserBackToPen = settings.eraserBackToPen, onEraserBackToPen = app.settings::setEraserBackToPen,
+        clearLabel = if (surface is InfiniteCanvasView) "Clear canvas" else "Clear current page",
+        onClear = {
+            commitTyping()
+            when (surface) {
+                is PagedCanvasView -> surface.clearCurrentPage()
+                is InfiniteCanvasView -> surface.clearAll()
+            }
+        },
         selectMode = selectMode, onSelectMode = { selectMode = it },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         textStyle = textStyle,
@@ -929,13 +946,25 @@ fun EditorScreen(
         canUndo = canUndo, canRedo = canRedo,
         onUndo = { commitTyping(); surface.undo() }, onRedo = { commitTyping(); surface.redo() },
         onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        canPasteImage = {
+            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+            val desc = runCatching { if (cm.hasPrimaryClip()) cm.primaryClipDescription else null }.getOrNull()
+            desc != null && (0 until desc.mimeTypeCount).any { desc.getMimeType(it).startsWith("image/") }
+        },
+        onPasteImage = {
+            val (cx, cy) = surface.visibleCenterAndSize().toList()
+            doPaste(floatArrayOf(0f, 0f, cx, cy), PasteSource.Picture)
+        },
     )
-    val layoutMenu: @Composable () -> Unit = {
+    val layoutMenu: @Composable ((@Composable (() -> Unit) -> Unit)?) -> Unit = { anchor ->
         when (surface) {
-            is PagedCanvasView -> PageMenu(surface, viewportTick, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
-            is InfiniteCanvasView -> CanvasMenu(surface, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true })
+            is PagedCanvasView -> PageMenu(surface, viewportTick, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true }, anchor = anchor)
+            is InfiniteCanvasView -> CanvasMenu(surface, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true }, anchor = anchor)
         }
     }
+    // Narrow screens (portrait): the clusters fold into a panel button each, so they and the
+    // toolbar fit in one row.
+    val compactClusters = LocalConfiguration.current.screenWidthDp < 1100
     val rightCluster: @Composable () -> Unit = {
         RightCluster(
             viewOnly = viewOnly,
@@ -949,6 +978,9 @@ fun EditorScreen(
                 app.library.setNightMode(notebookId, it)
             },
             layoutMenu = layoutMenu,
+            compact = compactClusters,
+            menuRow = if (surface is InfiniteCanvasView) Triple("Canvas options", "Zoom to fit, export, template…", Sym.AllInclusive)
+            else Triple("Page options", "Export, template, clear…", Sym.Description),
         )
     }
     val sideCluster: @Composable () -> Unit = {
@@ -969,6 +1001,8 @@ fun EditorScreen(
             },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitTyping(); onOpenNotebook(it) } },
+            compact = compactClusters,
+            pagesLabel = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "${p.currentPageIndex() + 1} / ${p.pageCount()} pages" } },
         )
     }
 
@@ -992,7 +1026,7 @@ fun EditorScreen(
                     side = sideCluster,
                     toolbar = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Toolbar(toolbarState, visibleTools, false, Icons.Outlined.KeyboardArrowDown, Icons.Outlined.KeyboardArrowUp)
+                            Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess)
                             if (optionsOpen) { Spacer(Modifier.height(6.dp)); ToolOptionsBar(toolbarState, vertical = false) }
                         }
                     },
@@ -1003,14 +1037,14 @@ fun EditorScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = false); Spacer(Modifier.height(6.dp)) }
-                    Toolbar(toolbarState, visibleTools, false, Icons.Outlined.KeyboardArrowUp, Icons.Outlined.KeyboardArrowDown)
+                    Toolbar(toolbarState, visibleTools, false, Sym.ExpandLess, Sym.ExpandMore)
                 }
                 ToolbarPosition.LEFT -> Box(
                     Modifier.fillMaxSize().padding(start = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Toolbar(toolbarState, visibleTools, true, Icons.AutoMirrored.Outlined.KeyboardArrowRight, Icons.AutoMirrored.Outlined.KeyboardArrowLeft)
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronRight, Sym.ChevronLeft)
                         if (optionsOpen) { Spacer(Modifier.width(6.dp)); ToolOptionsBar(toolbarState, vertical = true) }
                     }
                 }
@@ -1020,7 +1054,7 @@ fun EditorScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = true); Spacer(Modifier.width(6.dp)) }
-                        Toolbar(toolbarState, visibleTools, true, Icons.AutoMirrored.Outlined.KeyboardArrowLeft, Icons.AutoMirrored.Outlined.KeyboardArrowRight)
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronLeft, Sym.ChevronRight)
                     }
                 }
             }

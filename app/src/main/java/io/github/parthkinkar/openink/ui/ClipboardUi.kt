@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.parthkinkar.openink.canvas.InkClipboard
@@ -103,28 +105,28 @@ fun PasteBubble(screenX: Float, screenY: Float, source: PasteSource, thumb: File
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((screenX - 70.dp.toPx()).roundToInt().coerceAtLeast(8), (screenY - 96.dp.toPx()).roundToInt().coerceAtLeast(8)) }
     Popup(offset = offset, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Surface(
-            shape = RoundedCornerShape(24.dp), tonalElevation = 3.dp, shadowElevation = 8.dp,
-            modifier = Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onPaste),
-        ) {
-            Row(Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val bitmap = thumb?.let { rememberThumb(it) }
-                if (bitmap != null) {
-                    Image(
-                        bitmap.asImageBitmap(), null, contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.White),
+        val c = Oi.colors
+        // Room around the bubble so its shadow isn't clipped by the popup window.
+        Box(Modifier.padding(16.dp)) {
+            FloatingSurface(24.dp, Modifier.clickable(onClick = onPaste)) {
+                Row(Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val bitmap = thumb?.let { rememberThumb(it) }
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, c.outline, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.padding(4.dp).size(36.dp))
+                        else SymIcon(Sym.ContentPaste, size = 20.dp, tint = Color(0xFF6C6F7C))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        when (source) {
+                            is PasteSource.Ink -> source.entry?.let { "Paste ${it.label.lowercase()}" } ?: "Paste"
+                            else -> source.label
+                        },
+                        style = OiType.Label.copy(fontSize = 13.5.sp), color = c.text,
                     )
-                } else {
-                    Icon(Icons.Outlined.ContentPaste, null, modifier = Modifier.padding(6.dp))
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    when (source) {
-                        is PasteSource.Ink -> source.entry?.let { "Paste ${it.label.lowercase()}" } ?: "Paste"
-                        else -> source.label
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                )
             }
         }
     }
@@ -136,58 +138,29 @@ private fun rememberThumb(file: File): Bitmap? {
     return bitmap
 }
 
-/** The clipboard panel's list: newest first; tap to paste, ✕ to remove one, Clear all. */
+/** One copy in the clipboard card: its picture on white, name and age; ✕ removes it. */
 @Composable
-internal fun ClipboardPanelContent(
-    entries: List<ClipEntry>,
-    thumb: (ClipEntry) -> File,
-    onPaste: (ClipEntry) -> Unit,
-    onDelete: (ClipEntry) -> Unit,
-    onClear: () -> Unit,
-) {
-    if (entries.isEmpty()) {
-        Text(
-            "Nothing copied yet. Select something with the lasso and tap Copy: it shows up here, in every notebook.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp),
-        )
-        return
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Tap to paste", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        TextButton(onClick = onClear) { Text("Clear all") }
-    }
-    entries.chunked(2).forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { e -> ClipCard(e, thumb(e), Modifier.weight(1f), { onPaste(e) }, { onDelete(e) }) }
-            if (row.size == 1) Spacer(Modifier.weight(1f))
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun ClipCard(entry: ClipEntry, thumb: File, modifier: Modifier, onPaste: () -> Unit, onDelete: () -> Unit) {
+internal fun ClipTile(entry: ClipEntry, thumb: File, modifier: Modifier, onPaste: () -> Unit, onDelete: () -> Unit) {
+    val c = Oi.colors
     val shape = RoundedCornerShape(14.dp)
-    Column(modifier.clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clickable(onClick = onPaste)) {
-        Box(Modifier.fillMaxWidth().height(96.dp).background(Color.White), contentAlignment = Alignment.Center) {
+    Column(modifier.clip(shape).border(1.dp, c.outline, shape).background(c.field).clickable(onClick = onPaste)) {
+        Box(Modifier.fillMaxWidth().height(84.dp).background(Color.White), contentAlignment = Alignment.Center) {
             rememberThumb(thumb)?.let {
-                Image(it.asImageBitmap(), entry.label, contentScale = ContentScale.Fit, modifier = Modifier.padding(6.dp).fillMaxWidth().height(84.dp))
+                Image(it.asImageBitmap(), entry.label, contentScale = ContentScale.Fit, modifier = Modifier.padding(8.dp).fillMaxWidth().height(68.dp))
             }
             Box(
-                Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(RoundedCornerShape(13.dp))
+                Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).clip(CircleShape)
                     .background(Color(0x99000000)).clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Close, "Remove from clipboard", tint = Color.White, modifier = Modifier.size(16.dp)) }
+            ) { SymIcon(Sym.Close, size = 15.dp, tint = Color.White, contentDescription = "Remove from clipboard") }
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(entry.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(entry.label, style = OiType.CardTitle.copy(fontSize = 13.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val now = System.currentTimeMillis()
             Text(
                 if (now - entry.time < DateUtils.MINUTE_IN_MILLIS) "Just now"
                 else DateUtils.getRelativeTimeSpanString(entry.time, now, DateUtils.MINUTE_IN_MILLIS).toString(),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = OiType.Meta.copy(fontSize = 11.5.sp), color = c.textMuted,
             )
         }
     }

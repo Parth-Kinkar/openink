@@ -35,13 +35,14 @@ internal fun LinkButton(links: List<Link>, onOpened: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     Box {
-        BarButton(onClick = { if (links.size == 1) chosen = links.first().uri else menu = true }) {
-            Icon(Icons.Outlined.Link, contentDescription = if (links.size == 1) "Open link" else "Open a link")
+        // The dot says the selection holds a link.
+        ContextSymButton(Sym.Link, if (links.size == 1) "Open link" else "Open a link", selected = menu, badge = true) {
+            if (links.size == 1) chosen = links.first().uri else menu = true
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text("Links", style = MaterialTheme.typography.labelMedium, modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        OiMenu(expanded = menu, onDismiss = { menu = false }, width = 260.dp) {
+            OiMenuLabel("Links")
             links.forEach { l ->
-                DropdownMenuItem(text = { Text(l.label, maxLines = 2) }, onClick = { menu = false; chosen = l.uri })
+                OiMenuItem(l.label, if (l.uri.startsWith("mailto:")) Sym.Mail else Sym.Link, onClick = { menu = false; chosen = l.uri })
             }
         }
     }

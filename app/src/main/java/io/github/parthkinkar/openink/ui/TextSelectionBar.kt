@@ -32,33 +32,27 @@ fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (
     val context = LocalContext.current
     // Links in the selected text get an "Open link" button.
     val links = remember(revision) { surface.selectedText()?.let(Links::find).orEmpty() }
-    Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton(onClick = {
-                val text = surface.selectedText() ?: return@BarButton
-                context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("Text", text))
-                Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
-                surface.clearTextSelection()
-            }) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy text") }
-            if (links.isNotEmpty()) LinkButton(links, onOpened = { surface.clearTextSelection() })
-            BarButton(onClick = onExplain) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Explain with AI") }
-            BarButton(onClick = surface::selectAllText) { Icon(Icons.Outlined.SelectAll, contentDescription = "Select all") }
-            if (canHighlight) {
-                BarButton(onClick = { surface.highlightSelectedText(HIGHLIGHT_ARGB) }) {
-                    Icon(Icons.Outlined.BorderColor, contentDescription = "Highlight")
-                }
-            }
-            BarButton(onClick = {
-                val text = surface.selectedText() ?: return@BarButton
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                context.startActivity(Intent.createChooser(send, "Share text"))
-            }) { Icon(Icons.Outlined.Share, contentDescription = "Share text") }
-            BarButton(onClick = {
-                val text = surface.selectedText() ?: return@BarButton
-                surface.clearTextSelection()
-                // Search finds text within one line.
-                onSearch(text.substringBefore('\n').trim().trimEnd('.', ',', ':', ';').take(60))
-            }) { Icon(Icons.Outlined.Search, contentDescription = "Search notes for this") }
+    ContextBar {
+        ContextSymButton(Sym.ContentCopy, "Copy text") {
+            val text = surface.selectedText() ?: return@ContextSymButton
+            context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("Text", text))
+            Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
+            surface.clearTextSelection()
+        }
+        if (links.isNotEmpty()) LinkButton(links, onOpened = { surface.clearTextSelection() })
+        ContextSymButton(Sym.AutoAwesome, "Explain with AI", onClick = onExplain)
+        ContextSymButton(Sym.SelectAll, "Select all", onClick = surface::selectAllText)
+        if (canHighlight) ContextSymButton(Sym.BorderColor, "Highlight") { surface.highlightSelectedText(HIGHLIGHT_ARGB) }
+        ContextSymButton(Sym.Share, "Share text") {
+            val text = surface.selectedText() ?: return@ContextSymButton
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            context.startActivity(Intent.createChooser(send, "Share text"))
+        }
+        ContextSymButton(Sym.Search, "Search notes for this") {
+            val text = surface.selectedText() ?: return@ContextSymButton
+            surface.clearTextSelection()
+            // Search finds text within one line.
+            onSearch(text.substringBefore('\n').trim().trimEnd('.', ',', ':', ';').take(60))
         }
     }
 }

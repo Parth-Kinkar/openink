@@ -4,7 +4,9 @@ import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.TextMeasure
@@ -90,12 +93,12 @@ data class TextStyleChoice(
 
 /** 14 pt: a comfortable body-text size on A4 (between printed 11–12 pt and lined-paper writing). */
 const val DEFAULT_TEXT_SIZE = 14
-private const val MIN_TEXT_SIZE = 6
-private const val MAX_TEXT_SIZE = 96
+internal const val MIN_TEXT_SIZE = 6
+internal const val MAX_TEXT_SIZE = 96
 private val SizePresets = listOf(8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 72)
 
 /** Soft colours behind text (like a highlighter-coloured sticky note), plus white. */
-private val TextBackgrounds = listOf(
+internal val TextBackgrounds = listOf(
     Color(0xFFFFF3BF), Color(0xFFD0EBFF), Color(0xFFD3F9D8), Color(0xFFFFDEEB), Color(0xFFE9ECEF), Color(0xFFFFFFFF),
 )
 
@@ -168,7 +171,7 @@ fun TextEditOverlay(
     )
 }
 
-/** The text tool's settings: font, size, bold/italic/underline/strikethrough, alignment, colour, background. */
+/** The text tool's bar: font, size, bold/italic/underline/strikethrough, alignment, colours, background. */
 @Composable
 internal fun TextOptions(
     style: TextStyleChoice,
@@ -180,60 +183,54 @@ internal fun TextOptions(
     var sizeMenu by remember { mutableStateOf(false) }
     var backgroundMenu by remember { mutableStateOf(false) }
     var pickingBackground by remember { mutableStateOf(false) }
+    val c = Oi.colors
 
     // Font
     Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).clickable { fontMenu = true }.padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(if (vertical) style.font.label.take(4) else style.font.label, fontFamily = style.font.composeFamily(), style = MaterialTheme.typography.labelLarge)
-            Icon(Icons.Outlined.ArrowDropDown, null, modifier = Modifier.size(18.dp))
-        }
-        DropdownMenu(expanded = fontMenu, onDismissRequest = { fontMenu = false }) {
+        BarPill(if (vertical) style.font.label.take(4) else style.font.label, null, "Font: ${style.font.label}", onClick = { fontMenu = true }, trailingSym = Sym.ExpandMore)
+        OiMenu(expanded = fontMenu, onDismiss = { fontMenu = false }, width = 200.dp) {
             TextFont.entries.forEach { f ->
-                DropdownMenuItem(
-                    text = { Text(f.label, fontFamily = f.composeFamily(), color = if (f == style.font) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                    onClick = { onStyle(style.copy(font = f)); fontMenu = false },
-                )
+                OiMenuItem(label = f.label, sym = null, selected = f == style.font, onClick = { onStyle(style.copy(font = f)); fontMenu = false })
             }
         }
     }
 
-    // Size: − [14 ▾] +
-    BarButton(onClick = { onStyle(style.copy(size = (style.size - 1).coerceAtLeast(MIN_TEXT_SIZE))) }) {
-        Icon(Icons.Outlined.Remove, contentDescription = "Smaller text")
-    }
-    Box {
-        Text(
-            "${style.size}",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sizeMenu = true }.padding(horizontal = 6.dp, vertical = 6.dp),
-        )
-        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
-            SizePresets.forEach { s ->
-                DropdownMenuItem(
-                    text = { Text("$s pt", color = if (s == style.size) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                    onClick = { onStyle(style.copy(size = s)); sizeMenu = false },
-                )
+    // Size: − 14 + in one pill; tap the number for preset sizes.
+    Row(
+        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size - 1).coerceAtLeast(MIN_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
+            SymIcon(Sym.Remove, size = 16.dp, tint = c.textMuted, contentDescription = "Smaller text")
+        }
+        Box {
+            Text(
+                "${style.size}",
+                style = CardLabelStyle.copy(fontSize = 12.5.sp), color = c.text,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sizeMenu = true }.padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            OiMenu(expanded = sizeMenu, onDismiss = { sizeMenu = false }, width = 140.dp) {
+                SizePresets.forEach { s ->
+                    OiMenuItem(label = "$s pt", sym = null, selected = s == style.size, onClick = { onStyle(style.copy(size = s)); sizeMenu = false })
+                }
             }
         }
-    }
-    BarButton(onClick = { onStyle(style.copy(size = (style.size + 1).coerceAtMost(MAX_TEXT_SIZE))) }) {
-        Icon(Icons.Outlined.Add, contentDescription = "Larger text")
+        Box(Modifier.size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size + 1).coerceAtMost(MAX_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
+            SymIcon(Sym.Add, size = 16.dp, tint = c.textMuted, contentDescription = "Larger text")
+        }
     }
     BarDivider(vertical)
 
-    ToggleIcon(Icons.Outlined.FormatBold, "Bold", style.bold) { onStyle(style.copy(bold = !style.bold)) }
-    ToggleIcon(Icons.Outlined.FormatItalic, "Italic", style.italic) { onStyle(style.copy(italic = !style.italic)) }
-    ToggleIcon(Icons.Outlined.FormatUnderlined, "Underline", style.underline) { onStyle(style.copy(underline = !style.underline)) }
-    ToggleIcon(Icons.Outlined.FormatStrikethrough, "Strikethrough", style.strike) { onStyle(style.copy(strike = !style.strike)) }
-    BarDivider(vertical)
-
-    ToggleIcon(Icons.AutoMirrored.Outlined.FormatAlignLeft, "Align left", style.align == "LEFT") { onStyle(style.copy(align = "LEFT")) }
-    ToggleIcon(Icons.Outlined.FormatAlignCenter, "Centre", style.align == "CENTER") { onStyle(style.copy(align = "CENTER")) }
-    ToggleIcon(Icons.AutoMirrored.Outlined.FormatAlignRight, "Align right", style.align == "RIGHT") { onStyle(style.copy(align = "RIGHT")) }
-    ToggleIcon(Icons.Outlined.FormatAlignJustify, "Justify", style.align == "JUSTIFY") { onStyle(style.copy(align = "JUSTIFY")) }
+    BarSymChoice(Sym.FormatBold, "Bold", style.bold) { onStyle(style.copy(bold = !style.bold)) }
+    BarSymChoice(Sym.FormatItalic, "Italic", style.italic) { onStyle(style.copy(italic = !style.italic)) }
+    BarSymChoice(Sym.FormatUnderlined, "Underline", style.underline) { onStyle(style.copy(underline = !style.underline)) }
+    BarSymChoice(Sym.StrikethroughS, "Strikethrough", style.strike) { onStyle(style.copy(strike = !style.strike)) }
+    // Alignment: shows the current one; a tap moves to the next (all four are on the ⚙ card).
+    val aligns = listOf("LEFT", "CENTER", "RIGHT", "JUSTIFY")
+    val alignSym = when (style.align) { "CENTER" -> Sym.FormatAlignCenter; "RIGHT" -> Sym.FormatAlignRight; "JUSTIFY" -> Sym.FormatAlignJustify; else -> Sym.FormatAlignLeft }
+    BarSymChoice(alignSym, "Alignment: ${style.align.lowercase()}", false) {
+        onStyle(style.copy(align = aligns[(aligns.indexOf(style.align) + 1) % aligns.size]))
+    }
     BarDivider(vertical)
 
     colours()
@@ -241,27 +238,21 @@ internal fun TextOptions(
 
     // Background
     Box {
-        BarButton(onClick = { backgroundMenu = true }) {
+        BarChoice("Text background", selected = false, onClick = { backgroundMenu = true }) { tint ->
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.FormatColorFill, contentDescription = "Text background")
-                style.backgroundArgb?.let { bg ->
-                    Box(Modifier.offset(y = 11.dp).size(width = 18.dp, height = 4.dp).background(Color(bg)).border(0.5.dp, MaterialTheme.colorScheme.outline))
-                }
+                SymIcon(Sym.FormatColorFill, size = 18.dp, tint = tint)
+                Box(
+                    Modifier.offset(y = 10.dp).size(width = 16.dp, height = 3.dp)
+                        .background(style.backgroundArgb?.let { Color(it) } ?: Color.Transparent)
+                        .border(0.5.dp, c.textFaint),
+                )
             }
         }
-        DropdownMenu(expanded = backgroundMenu, onDismissRequest = { backgroundMenu = false }) {
-            DropdownMenuItem(
-                text = { Text("No background", color = if (style.backgroundArgb == null) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                onClick = { onStyle(style.copy(backgroundArgb = null)); backgroundMenu = false },
-            )
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextBackgrounds.forEach { c ->
-                    Box(
-                        Modifier.padding(end = 8.dp).size(30.dp).clip(CircleShape).background(c)
-                            .border(if (style.backgroundArgb == c.toArgbInt()) 3.dp else 1.dp,
-                                if (style.backgroundArgb == c.toArgbInt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable { onStyle(style.copy(backgroundArgb = c.toArgbInt())); backgroundMenu = false },
-                    )
+        OiMenu(expanded = backgroundMenu, onDismiss = { backgroundMenu = false }, width = 300.dp) {
+            OiMenuItem(label = "No background", sym = null, selected = style.backgroundArgb == null, onClick = { onStyle(style.copy(backgroundArgb = null)); backgroundMenu = false })
+            Row(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextBackgrounds.forEach { b ->
+                    ColorDot(b, selected = style.backgroundArgb == b.toArgbInt(), size = 34.dp, dot = 26.dp) { onStyle(style.copy(backgroundArgb = b.toArgbInt())); backgroundMenu = false }
                 }
                 ColorWheelButton(Color.Unspecified, custom = false, size = 34.dp) { pickingBackground = true; backgroundMenu = false }
             }
@@ -281,10 +272,5 @@ private fun Color.toArgbInt(): Int = android.graphics.Color.argb((alpha * 255).r
 
 @Composable
 internal fun ToggleIcon(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    BarButton(
-        onClick = onClick,
-        modifier = if (on) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,
-    ) {
-        Icon(icon, contentDescription = label, tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-    }
+    BarChoice(label, on, onClick) { tint -> Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) }
 }

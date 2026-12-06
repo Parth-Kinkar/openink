@@ -512,8 +512,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var eraserCursorX = Float.NaN
     private var eraserCursorY = Float.NaN
 
+    /** How far the document is drawn shifted up (the pull-to-add page slides the pages up). */
+    protected open val contentSlide: Float get() = 0f
+
     private val contentLayer = object : View(context) {
         override fun onDraw(canvas: Canvas) {
+            val slide = contentSlide
+            val saved = canvas.save()
+            if (slide != 0f) canvas.translate(0f, -slide)
             drawContent(canvas)
             drawSearch(canvas)
             drawTextSelection(canvas)
@@ -524,6 +530,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
             }
+            canvas.restoreToCount(saved)
             drawOverlay(canvas)
         }
     }

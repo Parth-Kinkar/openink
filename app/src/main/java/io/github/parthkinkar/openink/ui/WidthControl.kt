@@ -1,6 +1,11 @@
 package io.github.parthkinkar.openink.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -54,7 +59,7 @@ import kotlin.math.sqrt
 @Composable
 internal fun WidthDots(kind: WidthKind, presets: WidthPresets, vertical: Boolean, onChange: (WidthPresets) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    val gapPx = with(LocalDensity.current) { 12.dp.roundToPx() }
+    val gapPx = with(LocalDensity.current) { (-4).dp.roundToPx() }
     presets.values.forEachIndexed { i, width ->
         val selected = i == presets.selected
         Box {
@@ -77,22 +82,25 @@ internal fun WidthDots(kind: WidthKind, presets: WidthPresets, vertical: Boolean
 /** A circle whose size follows its width (9 dp = the tool's middle preset). */
 @Composable
 private fun WidthDot(kind: WidthKind, width: Float, selected: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
     val dot = (9f * (width / kind.defaults[1]).pow(0.8f)).coerceIn(3f, 20f).dp
     Box(
         Modifier
-            .size(26.dp)
+            .size(32.dp)
             .clip(CircleShape)
+            .then(if (selected) Modifier.background(c.primarySoft).border(1.dp, c.primary, CircleShape) else Modifier)
             .clickable(onClick = onClick)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
             .semantics { contentDescription = "Width ${formatWidth(width)} pt" + if (selected) ": tap to change" else "" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(dot).background(MaterialTheme.colorScheme.onSurface, CircleShape))
+        Box(Modifier.size(dot).background(if (selected) c.onPrimarySoft else c.textMuted, CircleShape))
     }
 }
 
+/** The bar that opens from the picked width circle: − slider + and the number. */
 @Composable
 private fun WidthSlider(kind: WidthKind, width: Float, onWidth: (Float) -> Unit) {
+    val c = Oi.colors
     val range = kind.max - kind.min
     // The slider is quadratic: fine widths, where small differences matter, get most of its length.
     val position = sqrt(((width - kind.min) / range).coerceIn(0f, 1f))
@@ -101,26 +109,22 @@ private fun WidthSlider(kind: WidthKind, width: Float, onWidth: (Float) -> Unit)
     fun down() = ((ceil(width / kind.step - 0.01f) - 1) * kind.step).coerceIn(kind.min, kind.max)
     fun up() = ((floor(width / kind.step + 0.01f) + 1) * kind.step).coerceIn(kind.min, kind.max)
 
-    Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton(onClick = { onWidth(down()) }, enabled = width > kind.min) {
-                Icon(Icons.Outlined.Remove, contentDescription = "Thinner")
-            }
-            Slider(
-                value = position,
-                onValueChange = { onWidth(snap(kind.min + range * it * it)) },
-                modifier = Modifier.width(240.dp),
-            )
-            BarButton(onClick = { onWidth(up()) }, enabled = width < kind.max) {
-                Icon(Icons.Outlined.Add, contentDescription = "Thicker")
-            }
-            Text(
-                "${formatWidth(width)} pt",
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(64.dp).padding(end = 8.dp),
-            )
-        }
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier.padding(16.dp).height(44.dp)
+            .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(shape).background(c.card).border(1.dp, c.outline, shape)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SmallRoundButton(Sym.Remove, "Thinner", width > kind.min, size = 32.dp) { onWidth(down()) }
+        OiSlider(position, { onWidth(snap(kind.min + range * it * it)) }, Modifier.width(170.dp))
+        SmallRoundButton(Sym.Add, "Thicker", width < kind.max, size = 32.dp) { onWidth(up()) }
+        Box(
+            Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("${formatWidth(width)} pt", style = CardLabelStyle.copy(fontSize = 12.5.sp), color = c.text) }
     }
 }
 
@@ -128,7 +132,7 @@ private fun WidthSlider(kind: WidthKind, width: Float, onWidth: (Float) -> Unit)
 private fun formatWidth(width: Float) = String.format(Locale.US, "%.2f", width).trimEnd('0').trimEnd('.')
 
 /** Next to the tool-settings bar, on whichever side of it has room (it can sit on any screen edge). */
-private class BesideBar(private val vertical: Boolean, private val gap: Int) : PopupPositionProvider {
+internal class BesideBar(private val vertical: Boolean, private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
         val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)

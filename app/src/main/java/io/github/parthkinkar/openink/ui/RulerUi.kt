@@ -24,6 +24,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,136 +54,75 @@ internal fun RulerKindIcon(kind: RulerKind, color: Color) = when (kind) {
     RulerKind.TRIANGLE -> TriangleIcon(color)
 }
 
-private val AnglePresets = listOf(0, 15, 30, 45, 60, 90, 120, 135, 150, 180)
-
-/** The ruler's angle, live; tap for preset angles or to type one. */
+/**
+ * The ruler's angle, live; tap it for a slider like the pen's width (0–360°, − and + one degree),
+ * next to the bar. The ruler turns while sliding.
+ */
 @Composable
-internal fun RulerAngleButton(angle: Float, onAngle: (Float) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    var typing by remember { mutableStateOf(false) }
+internal fun RulerAngleButton(angle: Float, vertical: Boolean, onAngle: (Float) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val gapPx = with(LocalDensity.current) { (-4).dp.roundToPx() }
+    val deg = normalizeDeg(angle).roundToInt() % 360
     Box {
-        Text(
-            "${normalizeDeg(angle).roundToInt() % 360}°",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { menu = true }.padding(horizontal = 8.dp, vertical = 8.dp),
-        )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            AnglePresets.forEach { a ->
-                DropdownMenuItem(text = { Text("$a°") }, onClick = { onAngle(a.toFloat()); menu = false })
+        BarPill("$deg°", null, "Ruler angle $deg degrees: tap to change", onClick = { open = !open })
+        if (open) {
+            Popup(
+                popupPositionProvider = remember(vertical, gapPx) { BesideBar(vertical, gapPx) },
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                val c = Oi.colors
+                val shape = RoundedCornerShape(22.dp)
+                Row(
+                    Modifier.padding(16.dp).height(44.dp)
+                        .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                        .clip(shape).background(c.card).border(1.dp, c.outline, shape)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SmallRoundButton(Sym.Remove, "One degree less", size = 32.dp) { onAngle(normalizeDeg(deg - 1f)) }
+                    OiSlider(deg / 360f, { onAngle(normalizeDeg((it * 360f).roundToInt().toFloat())) }, Modifier.width(220.dp))
+                    SmallRoundButton(Sym.Add, "One degree more", size = 32.dp) { onAngle(normalizeDeg(deg + 1f)) }
+                    Box(
+                        Modifier.height(32.dp).width(56.dp).clip(RoundedCornerShape(16.dp)).background(c.field),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("$deg°", style = CardLabelStyle.copy(fontSize = 12.5.sp), color = c.text) }
+                }
             }
-            DropdownMenuItem(text = { Text("Custom…") }, onClick = { menu = false; typing = true })
         }
-    }
-    if (typing) {
-        var text by remember { mutableStateOf(normalizeDeg(angle).roundToInt().toString()) }
-        val value = text.replace(',', '.').toFloatOrNull()
-        AlertDialog(
-            onDismissRequest = { typing = false },
-            title = { Text("Ruler angle") },
-            text = {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it.take(6) },
-                    label = { Text("Degrees (0–359)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = value != null, onClick = { value?.let { onAngle(normalizeDeg(it)) }; typing = false }) { Text("Set") }
-            },
-            dismissButton = { TextButton(onClick = { typing = false }) { Text("Cancel") } },
-        )
     }
 }
 
 /** The ruler's settings card: kind, then that kind's options. */
 @Composable
 internal fun RulerSettingsContent(ruler: RulerState, onRuler: (RulerState) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RulerKind.entries.forEach { k ->
-            KindCard(k, selected = ruler.kind == k, modifier = Modifier.weight(1f)) { onRuler(ruler.copy(kind = k)) }
+            IconTile(k.label, ruler.kind == k, Modifier.weight(1f), height = 58.dp, onClick = { onRuler(ruler.copy(kind = k)) }) { tint -> RulerKindIcon(k, tint) }
         }
     }
-    Spacer(Modifier.height(12.dp))
     @Composable
-    fun units() = OptionRow("Ruler units") {
+    fun units() = SettingRow("Ruler units", strong = false) {
         TextSegmented(listOf("Metric", "Imperial"), if (ruler.imperial) 1 else 0) { onRuler(ruler.copy(imperial = it == 1)) }
     }
     when (ruler.kind) {
         RulerKind.STRAIGHT -> units()
-        RulerKind.PROTRACTOR -> OptionRow("Angles") {
+        RulerKind.PROTRACTOR -> SettingRow("Angles", strong = false) {
             TextSegmented(listOf("180°", "360°"), if (ruler.fullCircle) 1 else 0) { onRuler(ruler.copy(fullCircle = it == 1)) }
         }
         RulerKind.TRIANGLE -> {
             units()
-            OptionRow("Angles") {
+            SettingRow("Angles", strong = false) {
                 TextSegmented(
                     listOf("60° 30°", "45° 45°", "30° 60°"), TriangleAngles.entries.indexOf(ruler.triangle),
                 ) { onRuler(ruler.copy(triangle = TriangleAngles.entries[it])) }
             }
-            OptionRow("Fix size") {
-                Switch(checked = ruler.fixedSize, onCheckedChange = { onRuler(ruler.copy(fixedSize = it)) })
-            }
+            SwitchRow("Fix size", on = ruler.fixedSize) { onRuler(ruler.copy(fixedSize = it)) }
         }
     }
-    Spacer(Modifier.height(4.dp))
-    Text(
+    CardHint(
         if (ruler.resizable) "One finger moves it; two fingers turn and resize it."
         else "One finger moves it; two fingers turn it. Pinch in to put it away.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun KindCard(kind: RulerKind, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val primary = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .then(
-                if (selected) Modifier.background(primary.copy(alpha = 0.16f)).border(2.dp, primary, shape)
-                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        RulerKindIcon(kind, if (selected) primary else MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Text(kind.label, style = MaterialTheme.typography.labelLarge, color = if (selected) primary else MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-@Composable
-private fun OptionRow(label: String, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        content()
-    }
-}
-
-/** Joined text buttons, one picked. */
-@Composable
-private fun TextSegmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val outline = MaterialTheme.colorScheme.outline
-    Row(Modifier.height(40.dp).clip(shape).border(1.dp, outline, shape)) {
-        labels.forEachIndexed { i, l ->
-            if (i > 0) VerticalDivider(color = outline)
-            Box(
-                Modifier.fillMaxHeight()
-                    .background(if (i == selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .clickable { onPick(i) }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    l, style = MaterialTheme.typography.labelLarge,
-                    color = if (i == selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
 }

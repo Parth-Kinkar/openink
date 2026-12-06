@@ -3,6 +3,7 @@ package io.github.parthkinkar.openink.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,17 +44,23 @@ import io.github.parthkinkar.openink.update.Release
 import io.github.parthkinkar.openink.update.UpdateStatus
 import java.io.File
 
-/** The Settings gear, with a dot while a newer version is waiting (unless it was skipped). */
+/** True while a newer version is waiting (unless it was skipped): Settings shows a dot. */
 @Composable
-fun SettingsGearIcon() {
+fun rememberUpdateWaiting(): Boolean {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val settings by app.settings.state.collectAsState()
     val release = app.updates.available(settings.foundUpdate)
-    val waiting = release != null && release.version != settings.skippedUpdate
+    return release != null && release.version != settings.skippedUpdate
+}
+
+/** The Settings gear, with a `primary` dot while a newer version is waiting. */
+@Composable
+fun SettingsGearIcon() {
+    val waiting = rememberUpdateWaiting()
     Box {
-        Icon(Icons.Outlined.Settings, contentDescription = if (waiting) "Settings, update available" else "Settings")
+        SymIcon(Sym.Settings, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = if (waiting) "Settings, update available" else "Settings")
         if (waiting) {
-            Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+            Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).size(8.dp).background(Oi.colors.primary, CircleShape).border(1.5.dp, Oi.colors.card, CircleShape))
         }
     }
 }

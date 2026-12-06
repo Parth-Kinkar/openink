@@ -97,6 +97,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -714,36 +715,31 @@ fun NotePickerMenu(currentId: String, expanded: Boolean, onDismiss: () -> Unit, 
     val sameFolder = library.notebooksIn(current?.folderId).filter { it.id != currentId && it !in recent }
     val folderName = current?.folderId?.let { library.folder(it)?.name } ?: "Library"
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.widthIn(min = 280.dp, max = 360.dp)) {
+    OiMenu(expanded = expanded, onDismiss = onDismiss, width = 300.dp) {
         if (recent.isEmpty() && sameFolder.isEmpty()) {
             Text(
                 "No other notebooks yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                style = OiType.Meta, color = Oi.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             )
         }
         if (recent.isNotEmpty()) {
-            PickerLabel("Recent")
-            recent.forEach { NoteRow(it) { onDismiss(); onPick(it.id) } }
+            OiMenuLabel("Recent")
+            recent.forEach { nb -> NoteRow(nb, folder = nb.folderId?.let { library.folder(it)?.name }) { onDismiss(); onPick(nb.id) } }
         }
         if (sameFolder.isNotEmpty()) {
-            if (recent.isNotEmpty()) HorizontalDivider()
-            PickerLabel("In $folderName")
-            sameFolder.forEach { NoteRow(it) { onDismiss(); onPick(it.id) } }
+            if (recent.isNotEmpty()) OiMenuDivider()
+            OiMenuLabel("In $folderName")
+            sameFolder.forEach { nb -> NoteRow(nb, folder = null) { onDismiss(); onPick(nb.id) } }
         }
     }
 }
 
+/** One notebook in the picker: thumbnail on paper, title, "Folder · 12 pages" or a Canvas badge. */
 @Composable
-private fun PickerLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-}
-
-@Composable
-private fun NoteRow(notebook: NotebookMeta, onClick: () -> Unit) {
+private fun NoteRow(notebook: NotebookMeta, folder: String?, onClick: () -> Unit) {
     val app = LocalContext.current.applicationContext as OpeninkApp
+    val c = Oi.colors
     val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt) {
         value = withContext(DiskDispatcher) {
             val file = app.notebookStore.thumbnailFile(notebook.id)
@@ -751,25 +747,37 @@ private fun NoteRow(notebook: NotebookMeta, onClick: () -> Unit) {
             else BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
         }
     }
-    DropdownMenuItem(
-        onClick = onClick,
-        leadingIcon = {
-            Box(
-                Modifier.size(width = 34.dp, height = 46.dp).clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)),
-            ) {
-                thumbnail?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            }
-        },
-        text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(notebook.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (notebook.kind == NotebookKind.CANVAS) {
-                    Icon(Icons.Outlined.AllInclusive, contentDescription = "Infinite canvas", modifier = Modifier.padding(start = 6.dp).size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val pages = notebookPageCount(notebook)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(width = 34.dp, height = 46.dp).clip(RoundedCornerShape(6.dp))
+                .background(Color.White).border(1.dp, c.outline, RoundedCornerShape(6.dp)),
+        ) {
+            thumbnail?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                notebook.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = OiType.Label.copy(fontSize = 13.5.sp), color = c.text,
+            )
+            if (notebook.kind == NotebookKind.CANVAS) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(c.primarySoft).padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SymIcon(Sym.AllInclusive, size = 12.dp, tint = c.onPrimarySoft)
+                    Text("Canvas", style = OiType.Caps.copy(fontSize = 10.5.sp, letterSpacing = 0.sp), color = c.onPrimarySoft)
                 }
+            } else {
+                val count = pages?.let { if (it == 1) "1 page" else "$it pages" }
+                val line = listOfNotNull(folder, count).joinToString(" · ")
+                if (line.isNotEmpty()) Text(line, style = OiType.Meta.copy(fontSize = 11.5.sp), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        },
-    )
+        }
+    }
 }

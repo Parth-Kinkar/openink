@@ -81,6 +81,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.CellLook
@@ -134,37 +136,52 @@ data class TableStyle(
 }
 
 /** Border colours offered first. */
-private val TableBorderColors = listOf(Color(0xFF1B1B1F), Color(0xFF5C6370), Color(0xFFE03131), Color(0xFF1098AD), Color(0xFF3B5BDB), Color(0xFF2F9E44))
+internal val TableBorderColors = listOf(Color(0xFF1B1B1F), Color(0xFF5C6370), Color(0xFFE03131), Color(0xFF1098AD), Color(0xFF3B5BDB), Color(0xFF2F9E44))
 /** Soft cell / table fills. */
-private val TableFills = listOf(
+internal val TableFills = listOf(
     Color(0xFFE9ECEF), Color(0xFFFFE3E3), Color(0xFFFFF3BF), Color(0xFFD3F9D8), Color(0xFFD0EBFF), Color(0xFFE5DBFF), Color(0xFFFFFFFF),
 )
 private val TableTextColors = listOf(Color(0xFF1B1B1F), Color(0xFF3B5BDB), Color(0xFFE03131), Color(0xFF2F9E44), Color(0xFF9C36B5), Color(0xFFFFFFFF))
 
-/** The table tool's bar: border width, colours, more (card), text colour, insert a table. */
+/** The table tool's bar: border width, colours, more (card), text of new tables, insert a table. */
 @Composable
 internal fun TableToolOptions(style: TableStyle, onStyle: (TableStyle) -> Unit, vertical: Boolean, onOpenCard: () -> Unit, onInsert: () -> Unit) {
-    SliderButton(
-        Icons.Outlined.LineWeight, "Border width", style.borderWidth, 0f..6f, steps = 11, format = ::points,
-        onSlide = { onStyle(style.copy(borderWidth = it)) }, onDone = {},
-    )
+    var widthOpen by remember { mutableStateOf(false) }
+    Box {
+        BarPill(points(style.borderWidth), Sym.LineWeight, "Border width", onClick = { widthOpen = !widthOpen })
+        if (widthOpen) Popup(popupPositionProvider = AboveOrBelow, onDismissRequest = { widthOpen = false }) {
+            val c = Oi.colors
+            val shape = RoundedCornerShape(22.dp)
+            Row(
+                Modifier.padding(16.dp).height(44.dp).shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Border", style = CardLabelStyle.copy(fontSize = 12.5.sp), color = c.text)
+                OiSlider(style.borderWidth / 6f, { onStyle(style.copy(borderWidth = (it * 12).roundToInt() / 2f)) }, Modifier.width(200.dp), steps = 11)
+                ValuePill(points(style.borderWidth))
+            }
+        }
+    }
     BarDivider(vertical)
     TableBorderColors.take(3).forEach { c -> RingDot(c, selected = c.toArgb() == style.borderArgb) { onStyle(style.copy(borderArgb = c.toArgb())) } }
-    BarButton(onClick = onOpenCard) { Icon(Icons.Outlined.AddCircleOutline, contentDescription = "More colours and settings") }
+    BarChoice("More colours and settings", false, onOpenCard) { tint -> SymIcon(Sym.AddCircleOutline, size = 18.dp, tint = tint) }
     TextCardButton(vertical, "Text of new tables", style.look(), fillLabel = "Table fill", onChange = { f, _ -> onStyle(style.withLook(f(style.look()))) }, onSlideDone = {})
     BarDivider(vertical)
-    BarButton(onClick = onInsert) { Icon(Icons.Outlined.TableChart, contentDescription = "Insert a table") }
+    BarPill(if (vertical) null else "Insert", Sym.TableChart, "Insert a table", onClick = onInsert)
 }
 
-/** A colour as a ring (the border colour), like the screenshot's dots. */
+/** A colour as a ring (the border colour). */
 @Composable
 private fun RingDot(color: Color, selected: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
     Box(
-        Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClick)
-            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)) else Modifier),
+        Modifier.size(30.dp).clip(CircleShape)
+            .then(if (selected) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, CircleShape) else Modifier)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(20.dp).border(4.dp, color, CircleShape).border(5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), CircleShape))
+        Box(Modifier.size(20.dp).border(1.dp, c.textMuted.copy(alpha = 0.5f), CircleShape).padding(1.dp).border(4.dp, color, CircleShape))
     }
 }
 
@@ -193,48 +210,54 @@ private fun NoneDot(selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** The table tool's card: preview, headers, rows and columns, border width and colour, fill. */
+/** The table tool's card: preview, headers, columns and rows, border width and colour, fill. */
 @Composable
 internal fun TableSettingsContent(style: TableStyle, onStyle: (TableStyle) -> Unit) {
     var pickingBorder by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
     TablePreview(style)
-    Spacer(Modifier.height(12.dp))
-    SwitchRow("Header column", style.headerColumn) { onStyle(style.copy(headerColumn = it)) }
-    SwitchRow("Header row", style.headerRow) { onStyle(style.copy(headerRow = it)) }
-    StepperRow("Column count", style.cols) { onStyle(style.copy(cols = it)) }
-    StepperRow("Row count", style.rows) { onStyle(style.copy(rows = it)) }
-    HorizontalDivider(Modifier.padding(vertical = 10.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Border width", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        ValueChip(if (style.borderWidth == 0f) "None" else style.borderWidth.toString().removeSuffix(".0"))
+    SwitchRow("Header column", on = style.headerColumn) { onStyle(style.copy(headerColumn = it)) }
+    SwitchRow("Header row", on = style.headerRow) { onStyle(style.copy(headerRow = it)) }
+    SettingRow("Columns", strong = false) { CountStepper(style.cols) { onStyle(style.copy(cols = it)) } }
+    SettingRow("Rows", strong = false) { CountStepper(style.rows) { onStyle(style.copy(rows = it)) } }
+    LabelValueRow("Border width", points(style.borderWidth))
+    OiSlider(style.borderWidth / 6f, { onStyle(style.copy(borderWidth = (it * 12).roundToInt() / 2f)) }, Modifier.fillMaxWidth(), steps = 11)
+    SettingRow("Border colour") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val border = Color(style.borderArgb)
+            TableBorderColors.take(5).forEach { c -> ColorDot(c, selected = c == border, size = 28.dp, dot = 22.dp) { onStyle(style.copy(borderArgb = c.toArgb())) } }
+            ColorWheelButton(border, custom = TableBorderColors.take(5).none { it == border }, size = 28.dp) { pickingBorder = true }
+        }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BarButton(onClick = { onStyle(style.copy(borderWidth = (style.borderWidth - 0.5f).coerceAtLeast(0f))) }) { Icon(Icons.Outlined.Remove, "Thinner") }
-        Slider(
-            value = style.borderWidth, valueRange = 0f..6f, steps = 11,
-            onValueChange = { onStyle(style.copy(borderWidth = (it * 2).roundToInt() / 2f)) },
-            modifier = Modifier.weight(1f),
-        )
-        BarButton(onClick = { onStyle(style.copy(borderWidth = (style.borderWidth + 0.5f).coerceAtMost(6f))) }) { Icon(Icons.Outlined.Add, "Thicker") }
-    }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Border colour", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        TableBorderColors.forEach { c -> ColorDot(c, selected = c.toArgb() == style.borderArgb, size = 30.dp) { onStyle(style.copy(borderArgb = c.toArgb())) } }
-        ColorWheelButton(Color(style.borderArgb), custom = TableBorderColors.none { it.toArgb() == style.borderArgb }, size = 30.dp) { pickingBorder = true }
-    }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Fill colour", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+    SettingRow("Fill colour") {
         Box {
             val fill = style.fillArgb
-            if (fill == null) NoneDot(false) { fillMenu = true } else ColorDot(Color(fill), selected = false, size = 32.dp) { fillMenu = true }
+            if (fill == null) NoColourDot(false) { fillMenu = true } else ColorDot(Color(fill), selected = false, size = 28.dp, dot = 24.dp) { fillMenu = true }
             androidx.compose.material3.DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
                 ColorRow(TableFills, style.fillArgb, none = true) { onStyle(style.copy(fillArgb = it)); fillMenu = false }
             }
         }
     }
-    Spacer(Modifier.height(6.dp))
     if (pickingBorder) ColorPickerDialog(Color(style.borderArgb), onPick = { onStyle(style.copy(borderArgb = it.toArgb())) }, onDismiss = { pickingBorder = false }, title = "Border colour")
+}
+
+/** "− 3 +" in a `field` pill. */
+@Composable
+private fun CountStepper(value: Int, onChange: (Int) -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(26.dp).clip(CircleShape).clickable(enabled = value > 1) { onChange((value - 1).coerceAtLeast(1)) }, contentAlignment = Alignment.Center) {
+            SymIcon(Sym.Remove, size = 16.dp, tint = if (value > 1) c.textMuted else c.textFaint, contentDescription = "Fewer")
+        }
+        Text("$value", style = CardLabelStyle, color = c.text, modifier = Modifier.width(30.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        val more = value < TableStyle.MAX_COUNT
+        Box(Modifier.size(26.dp).clip(CircleShape).clickable(enabled = more) { onChange((value + 1).coerceAtMost(TableStyle.MAX_COUNT)) }, contentAlignment = Alignment.Center) {
+            SymIcon(Sym.Add, size = 16.dp, tint = if (more) c.textMuted else c.textFaint, contentDescription = "More")
+        }
+    }
 }
 
 @Composable
@@ -244,29 +267,10 @@ private fun ValueChip(text: String) {
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
-@Composable
-private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun StepperRow(label: String, value: Int, onChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        BarButton(onClick = { onChange((value - 1).coerceAtLeast(1)) }, enabled = value > 1) { Icon(Icons.Outlined.Remove, "Fewer") }
-        ValueChip("$value")
-        BarButton(onClick = { onChange((value + 1).coerceAtMost(TableStyle.MAX_COUNT)) }, enabled = value < TableStyle.MAX_COUNT) { Icon(Icons.Outlined.Add, "More") }
-    }
-}
-
 /** The table as it will be made, drawn by the same code as on the page. */
 @Composable
 private fun TablePreview(style: TableStyle) {
-    val back = MaterialTheme.colorScheme.surfaceContainerLowest
-    Canvas(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp)).background(back)) {
+    Canvas(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp)).background(Oi.colors.bg).border(1.dp, Oi.colors.outline, RoundedCornerShape(16.dp))) {
         val t = style.make("preview").let { if (it.fillArgb == null) it.copy(fillArgb = 0xFFFFFFFF.toInt()) else it }
         val s = minOf((size.width - 48.dp.toPx()) / t.width, (size.height - 32.dp.toPx()) / t.height)
         drawIntoCanvas { c ->
@@ -294,111 +298,107 @@ private fun HeaderIcon(row: Boolean, color: Color) {
     }
 }
 
-@Composable
-private fun Toggle(label: String, on: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
-    val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    BarButton(
-        onClick = onClick,
-        modifier = (if (on) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier)
-            .semantics { contentDescription = label },
-    ) { icon(tint) }
-}
-
-/** Bar over a selected table: lasso it, colours, border width, headers, even sizes, delete. */
+/** Bar over a selected table (FigCraft "TableBar"): lasso it, colours, border width, text, headers, even sizes, delete. */
 @Composable
 internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () -> Unit) {
-    Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton(onClick = onLasso) { LassoIcon(MaterialTheme.colorScheme.onSurface) }
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            MenuButton(icon = { Box(Modifier.size(20.dp).border(4.dp, Color(table.borderArgb), CircleShape)) }, label = "Border colour") { close ->
-                ColorRow(TableBorderColors, table.borderArgb) { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) }; close() }
-            }
-            MenuButton(icon = { Icon(Icons.Outlined.FormatColorFill, null) }, label = "Fill colour") { close ->
-                ColorRow(TableFills, table.fillArgb, none = true) { c -> surface.updateSelectedTable { it.copy(fillArgb = c) }; close() }
-            }
-            SliderButton(
-                Icons.Outlined.LineWeight, "Border width", table.borderWidth, 0f..6f, steps = 11, format = ::points,
-                onSlide = { w -> surface.previewSelectedTable { it.copy(borderWidth = w, outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) } },
-                onDone = { surface.endTablePreview(commit = true) },
-            )
-            TextCardButton(false, "Table text", TableLooks.of(table, null), fillLabel = "Table fill", onChange = { f, live -> changeText(surface, null, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) })
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            Toggle("Header row", table.headerRow, { surface.updateSelectedTable { it.copy(headerRow = !it.headerRow) } }) { HeaderIcon(row = true, color = it) }
-            Toggle("Header column", table.headerColumn, { surface.updateSelectedTable { it.copy(headerColumn = !it.headerColumn) } }) { HeaderIcon(row = false, color = it) }
-            BarButton(onClick = { surface.updateSelectedTable { Tables.distributeRows(Tables.distributeColumns(it)) } }) { Icon(Icons.Outlined.GridOn, "Same size for every row and column") }
-            BarButton(onClick = { surface.updateSelectedTable { Tables.distributeColumns(it) } }) { Icon(Icons.Outlined.SwapHoriz, "Same width for every column") }
-            BarButton(onClick = { surface.updateSelectedTable { Tables.distributeRows(it) } }) { Icon(Icons.Outlined.SwapVert, "Same height for every row") }
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            BarButton(onClick = { surface.updateSelectedTable { null } }) { Icon(Icons.Outlined.Delete, "Delete table", tint = Color(0xFFFF8A8A)) }
+    ContextBar {
+        ContextButton("Lasso the table", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
+        ContextDivider()
+        ColourButton("Border colour", TableBorderColors, current = table.borderArgb, onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } }) {
+            Box(Modifier.size(20.dp).border(4.dp, Color(table.borderArgb), CircleShape))
         }
+        ColourButton("Fill colour", TableFills, current = table.fillArgb, none = true, onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } }) { tint ->
+            SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
+        }
+        SliderButton(
+            Sym.LineWeight, "Border width", table.borderWidth, 0f..6f, steps = 11, format = ::points,
+            onSlide = { w -> surface.previewSelectedTable { it.copy(borderWidth = w, outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) } },
+            onDone = { surface.endTablePreview(commit = true) },
+        )
+        TextCardButton(false, "Table text", TableLooks.of(table, null), fillLabel = "Table fill", onChange = { f, live -> changeText(surface, null, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) }, context = true)
+        ContextDivider()
+        ContextButton("Header row", selected = table.headerRow, onClick = { surface.updateSelectedTable { it.copy(headerRow = !it.headerRow) } }) { HeaderIcon(row = true, color = it) }
+        ContextButton("Header column", selected = table.headerColumn, onClick = { surface.updateSelectedTable { it.copy(headerColumn = !it.headerColumn) } }) { HeaderIcon(row = false, color = it) }
+        ContextSymButton(Sym.GridOn, "Same size for every row and column") { surface.updateSelectedTable { Tables.distributeRows(Tables.distributeColumns(it)) } }
+        ContextSymButton(Sym.SwapHoriz, "Same width for every column") { surface.updateSelectedTable { Tables.distributeColumns(it) } }
+        ContextSymButton(Sym.SwapVert, "Same height for every row") { surface.updateSelectedTable { Tables.distributeRows(it) } }
+        ContextDivider()
+        ContextSymButton(Sym.Delete, "Delete table", danger = true) { surface.updateSelectedTable { null } }
     }
 }
 
-/** Bar for picked cells: colours, bold, alignment, insert/delete rows and columns, clear. */
+/** Bar for picked cells (FigCraft "CellBar"): colours, text, bold, alignment, insert/delete rows and columns, clear. */
 @Composable
 internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRange) {
     val first = table.cell(range.top, range.left)
     fun cells(change: (io.github.parthkinkar.openink.model.TableCell) -> io.github.parthkinkar.openink.model.TableCell) =
         surface.updateSelectedTable { Tables.fitRows(Tables.updateCells(it, range, change)) }
-    Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton(onClick = { surface.selectWholeTable() }) { Icon(Icons.Outlined.TableChart, "Whole table") }
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            MenuButton(icon = { Icon(Icons.Outlined.FormatColorFill, null) }, label = "Cell colour") { close ->
-                ColorRow(TableFills, first.fillArgb, none = true) { c -> cells { it.copy(fillArgb = c) }; close() }
+    ContextBar {
+        ContextSymButton(Sym.TableChart, "Whole table") { surface.selectWholeTable() }
+        ContextDivider()
+        ColourButton("Cell colour", TableFills, current = first.fillArgb, none = true, onPick = { c -> cells { it.copy(fillArgb = c) } }) { tint ->
+            SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
+        }
+        TextCardButton(false, "Cell text", TableLooks.of(table, range), fillLabel = "Cell colour", onChange = { f, live -> changeText(surface, range, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) }, context = true)
+        ContextSymButton(Sym.FormatBold, "Bold", selected = first.bold) { cells { c -> c.copy(bold = !first.bold) } }
+        ContextSymButton(
+            when (first.align) { "CENTER" -> Sym.FormatAlignCenter; "RIGHT" -> Sym.FormatAlignRight; else -> Sym.FormatAlignLeft },
+            "Alignment",
+        ) {
+            val next = when (first.align) { "LEFT" -> "CENTER"; "CENTER" -> "RIGHT"; else -> "LEFT" }
+            cells { it.copy(align = next) }
+        }
+        ContextDivider()
+        ContextMenuButton("Insert", "Insert", width = 220.dp, icon = { tint -> SymIcon(Sym.Add, size = 20.dp, tint = tint) }) { close ->
+            OiMenuItem("Row above", Sym.ArrowUpward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.top) }; close() })
+            OiMenuItem("Row below", Sym.ArrowDownward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.bottom + 1) }; close() })
+            OiMenuItem("Column left", Sym.ArrowBack, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.left) }; close() })
+            OiMenuItem("Column right", Sym.ArrowForward, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.right + 1) }; close() })
+        }
+        ContextMenuButton("Delete", "Delete", width = 220.dp, icon = { tint -> SymIcon(Sym.DeleteSweep, size = 20.dp, tint = tint) }) { close ->
+            OiMenuItem(
+                if (range.bottom > range.top) "Delete rows" else "Delete row", Sym.DeleteSweep, danger = true,
+                enabled = range.bottom - range.top + 1 < table.rows,
+                onClick = { surface.updateSelectedTable { Tables.deleteRows(it, range.top, range.bottom) }; surface.selectWholeTable(); close() },
+            )
+            OiMenuItem(
+                if (range.right > range.left) "Delete columns" else "Delete column", Sym.Delete, danger = true,
+                enabled = range.right - range.left + 1 < table.cols,
+                onClick = { surface.updateSelectedTable { Tables.deleteColumns(it, range.left, range.right) }; surface.selectWholeTable(); close() },
+            )
+        }
+        ContextSymButton(Sym.FormatClear, "Clear text") { cells { it.copy(text = "") } }
+    }
+}
+
+/** The "+" menu at the table's corner (FigCraft "TablePlusMenu"): add a row or a column at the end. */
+@Composable
+internal fun TablePlusMenu(x: Float, y: Float, onRow: () -> Unit, onColumn: () -> Unit, onDismiss: () -> Unit) {
+    val density = LocalDensity.current
+    val offset = with(density) { IntOffset((x - 90.dp.toPx()).roundToInt(), (y + 24.dp.toPx()).roundToInt()) }
+    Popup(offset = offset, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        // Room around the surface so its shadow isn't clipped by the popup window.
+        Box(Modifier.padding(16.dp)) {
+            FloatingSurface(24.dp) {
+                Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PlusPill("Row", onRow)
+                    PlusPill("Column", onColumn)
+                }
             }
-            TextCardButton(false, "Cell text", TableLooks.of(table, range), fillLabel = "Cell colour", onChange = { f, live -> changeText(surface, range, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) })
-            Toggle("Bold", first.bold, { cells { c -> c.copy(bold = !first.bold) } }) { Icon(Icons.Outlined.FormatBold, "Bold", tint = it) }
-            BarButton(onClick = {
-                val next = when (first.align) { "LEFT" -> "CENTER"; "CENTER" -> "RIGHT"; else -> "LEFT" }
-                cells { it.copy(align = next) }
-            }) {
-                Icon(
-                    when (first.align) {
-                        "CENTER" -> Icons.Outlined.FormatAlignCenter
-                        "RIGHT" -> Icons.AutoMirrored.Outlined.FormatAlignRight
-                        else -> Icons.AutoMirrored.Outlined.FormatAlignLeft
-                    },
-                    "Alignment",
-                )
-            }
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            MenuButton(icon = { Icon(Icons.Outlined.Add, null) }, label = "Insert") { close ->
-                DropdownMenuItem(text = { Text("Row above") }, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.top) }; close() })
-                DropdownMenuItem(text = { Text("Row below") }, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.bottom + 1) }; close() })
-                DropdownMenuItem(text = { Text("Column left") }, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.left) }; close() })
-                DropdownMenuItem(text = { Text("Column right") }, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.right + 1) }; close() })
-            }
-            MenuButton(icon = { Icon(Icons.Outlined.DeleteSweep, null) }, label = "Delete") { close ->
-                DropdownMenuItem(
-                    text = { Text(if (range.bottom > range.top) "Delete rows" else "Delete row") },
-                    enabled = range.bottom - range.top + 1 < table.rows,
-                    onClick = { surface.updateSelectedTable { Tables.deleteRows(it, range.top, range.bottom) }; surface.selectWholeTable(); close() },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (range.right > range.left) "Delete columns" else "Delete column") },
-                    enabled = range.right - range.left + 1 < table.cols,
-                    onClick = { surface.updateSelectedTable { Tables.deleteColumns(it, range.left, range.right) }; surface.selectWholeTable(); close() },
-                )
-            }
-            BarButton(onClick = { cells { it.copy(text = "") } }) { Icon(Icons.Outlined.FormatClear, "Clear text") }
         }
     }
 }
 
-/** The "+" menu at the table's corner: add a row or a column at the end. */
 @Composable
-internal fun TablePlusMenu(x: Float, y: Float, onRow: () -> Unit, onColumn: () -> Unit, onDismiss: () -> Unit) {
-    val density = LocalDensity.current
-    val offset = with(density) { IntOffset((x - 60.dp.toPx()).roundToInt(), (y + 24.dp.toPx()).roundToInt()) }
-    Popup(offset = offset, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-            Row(Modifier.padding(4.dp)) {
-                TextButton(onClick = onRow) { Text("Add row") }
-                TextButton(onClick = onColumn) { Text("Add column") }
-            }
-        }
+private fun PlusPill(text: String, onClick: () -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(12.dp)).background(c.field).clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SymIcon(Sym.Add, size = 16.dp, tint = c.primary, contentDescription = null)
+        Text(text, style = OiType.Button.copy(fontSize = 13.sp), color = c.text)
     }
 }
 
@@ -466,30 +466,22 @@ private object AboveOrBelow : androidx.compose.ui.window.PopupPositionProvider {
  */
 @Composable
 internal fun SliderButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: Float,
+    sym: String, label: String, value: Float,
     range: ClosedFloatingPointRange<Float>, steps: Int, format: (Float) -> String,
     onSlide: (Float) -> Unit, onDone: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     var v by remember(value, open) { mutableStateOf(value) }
+    val span = range.endInclusive - range.start
     Box {
-        BarButton(
-            onClick = { open = !open },
-            modifier = (if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier)
-                .semantics { contentDescription = label },
-        ) { Icon(icon, null, tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+        ContextSymButton(sym, label, selected = open) { open = !open }
         if (open) Popup(popupPositionProvider = AboveOrBelow, onDismissRequest = { open = false; onDone() }) {
-            Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("$label  ${format(v)}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(150.dp))
-                    Slider(
-                        value = v, valueRange = range, steps = steps,
-                        onValueChange = { v = it; onSlide(it) },
-                        onValueChangeFinished = onDone,
-                        modifier = Modifier.width(260.dp),
-                    )
-                }
-            }
+            SliderPill(
+                label = label, value = format(v), fraction = (v - range.start) / span, steps = steps,
+                onChange = { f -> v = range.start + f * span; onSlide(v) },
+                onDone = onDone,
+                onClose = { open = false; onDone() },
+            )
         }
     }
 }
@@ -499,15 +491,14 @@ internal fun SliderButton(
 private fun TextCardButton(
     vertical: Boolean, title: String, look: CellLook, fillLabel: String,
     onChange: (f: (CellLook) -> CellLook, live: Boolean) -> Unit, onSlideDone: () -> Unit,
+    /** On a 48-dp context bar (table / cell bar) instead of the tool's settings bar. */
+    context: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        BarButton(
-            onClick = { open = !open },
-            modifier = (if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier)
-                .semantics { contentDescription = title },
-        ) { Icon(Icons.Outlined.FormatColorText, null, tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
-        if (open) ToolSettingsPopup(title, vertical, onDismiss = { open = false; onSlideDone() }) {
+        if (context) ContextSymButton(Sym.FormatColorText, title, selected = open) { open = !open }
+        else BarChoice(title, open, { open = !open }) { tint -> Icon(Icons.Outlined.FormatColorText, null, tint = tint, modifier = Modifier.size(20.dp)) }
+        if (open) ToolSettingsPopup(title, Sym.TextFields, vertical, onDismiss = { open = false; onSlideDone() }) {
             TableTextContent(look, fillLabel, onChange, onSlideDone)
         }
     }

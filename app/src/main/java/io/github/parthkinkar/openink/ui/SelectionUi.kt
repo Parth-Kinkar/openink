@@ -139,7 +139,7 @@ fun SelectionBarPlacement(
     }
 }
 
-/** Floating actions for the current selection: colour, width, line style, rotate, delete, more. */
+/** Floating actions for the current selection (FigCraft "Lasso Selection Bar"). */
 @Composable
 fun SelectionActionBar(
     surface: InkSurfaceView,
@@ -154,8 +154,7 @@ fun SelectionActionBar(
     /** Set when the selection is one table: switch to the table's own selection. */
     onTable: (() -> Unit)? = null,
 ) {
-    var pickingColor by remember { mutableStateOf(false) }
-    // One slider at a time, just above the bar; the selection changes live while sliding and
+    // One slider pill at a time, just above the bar; the selection changes live while sliding and
     // the whole slide is one undo step.
     var slider by remember { mutableStateOf<BarSlider?>(null) }
     var value by remember { mutableFloatStateOf(0f) }
@@ -165,10 +164,12 @@ fun SelectionActionBar(
             surface.endImagePreview(commit = true)
         }
     }
+    val onlyImages = surface.selectionOnlyImages()
     fun closeSlider() {
         when (slider ?: return) {
             BarSlider.ROTATE -> surface.endRotatePreview(commit = true)
-            BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER -> surface.endImagePreview(commit = true)
+            BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER, BarSlider.BORDER -> surface.endImagePreview(commit = true)
+            BarSlider.THICKNESS -> {}
         }
         slider = null
     }
@@ -177,6 +178,9 @@ fun SelectionActionBar(
         BarSlider.CORNERS -> surface.previewImages { it.copy(cornerRadius = v / 100f) }
         BarSlider.OPACITY -> surface.previewImages { it.copy(opacity = v / 100f) }
         BarSlider.OUTER -> surface.previewElements { if (it is io.github.parthkinkar.openink.model.TableElement) it.copy(outerBorderWidth = v / 10f) else it }
+        BarSlider.BORDER -> surface.previewImages { it.copy(borderWidth = v / 2f) }
+        // Strokes can't be previewed live: the width is set when the finger lifts.
+        BarSlider.THICKNESS -> {}
     }
     fun toggleSlider(kind: BarSlider) {
         val wasOpen = slider == kind
@@ -188,182 +192,108 @@ fun SelectionActionBar(
             BarSlider.CORNERS -> ((image?.cornerRadius ?: 0f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OPACITY -> ((image?.opacity ?: 1f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OUTER -> ((surface.selectionTable()?.second?.outerBorderWidth ?: 1.5f) * 10f).also { surface.beginImagePreview() }
+            BarSlider.BORDER -> ((image?.borderWidth ?: 0f) * 2f).coerceIn(kind.range).also { surface.beginImagePreview() }
+            BarSlider.THICKNESS -> lastThickness.toFloat()
         }
         slider = kind
     }
-    Box {
-    slider?.let { kind ->
-        Popup(popupPositionProvider = AboveAnchor, onDismissRequest = ::closeSlider) {
-            Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        when (kind) {
-                            BarSlider.ROTATE -> "${value.roundToInt()}°"
-                            BarSlider.CORNERS -> "Corners ${value.roundToInt()}%"
-                            BarSlider.OPACITY -> "Opacity ${value.roundToInt()}%"
-                            BarSlider.OUTER -> "Border ${value.roundToInt() / 10f} pt"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.width(if (kind == BarSlider.ROTATE) 44.dp else 124.dp),
-                    )
-                    Slider(
-                        value = value,
-                        onValueChange = {
-                            value = it.roundToInt().toFloat()
-                            apply(kind, value)
-                        },
-                        valueRange = kind.range,
-                        modifier = Modifier.width(300.dp),
-                    )
-                    BarButton(onClick = { value = kind.reset; apply(kind, value) }) {
-                        Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset")
-                    }
-                    BarButton(onClick = ::closeSlider) { Icon(Icons.Outlined.Check, contentDescription = "Done") }
-                }
-            }
-        }
+    fun label(kind: BarSlider, v: Float) = when (kind) {
+        BarSlider.ROTATE -> "${v.roundToInt()}°"
+        BarSlider.CORNERS, BarSlider.OPACITY -> "${v.roundToInt()}%"
+        BarSlider.OUTER -> "${formatPt(v.roundToInt() / 10f)} pt"
+        BarSlider.BORDER -> "${formatPt(v.roundToInt() / 2f)} pt"
+        BarSlider.THICKNESS -> "${formatPt(Brushes.selectionWidths[v.roundToInt()].first)} pt"
     }
-    Surface(shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp, shadowElevation = 8.dp) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Colour
-            MenuButton(
-                icon = {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(
-                        androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.shownAt(night) }),
-                    ))
-                },
-                label = "Colour",
-            ) { close ->
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    colors.forEach { c ->
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(c.shownAt(night))
-                                .clickable { surface.recolorSelection(c.toArgb()); close() },
-                        )
-                    }
-                    ColorWheelButton(Color.Unspecified, custom = false, size = 36.dp) { pickingColor = true; close() }
-                }
-            }
-            if (pickingColor) {
-                ColorPickerDialog(
-                    initial = surface.selectionColor()?.let { Color(it) } ?: colors.first(),
-                    onPick = { surface.recolorSelection(it.toArgb()) },
-                    onDismiss = { pickingColor = false },
+    Box {
+        slider?.let { kind ->
+            Popup(popupPositionProvider = AboveAnchor, onDismissRequest = ::closeSlider) {
+                val span = kind.range.endInclusive - kind.range.start
+                SliderPill(
+                    label = kind.title,
+                    value = label(kind, value),
+                    fraction = (value - kind.range.start) / span,
+                    steps = kind.steps,
+                    onChange = { f ->
+                        value = (kind.range.start + f * span).roundToInt().toFloat()
+                        apply(kind, value)
+                    },
+                    onDone = {
+                        if (kind == BarSlider.THICKNESS) {
+                            lastThickness = value.roundToInt()
+                            surface.setSelectionWidth(lastThickness)
+                        }
+                    },
+                    onReset = if (kind == BarSlider.THICKNESS) null else ({ value = kind.reset; apply(kind, value) }),
+                    onClose = ::closeSlider,
+                    chip = if (kind == BarSlider.BORDER) ({ PillChip("No border", selected = value == 0f) { value = 0f; apply(kind, 0f) } }) else null,
                 )
             }
-
-            // Width (for pictures: their border)
-            val images = surface.selectionHasImages()
-            MenuButton(icon = { Icon(Icons.Outlined.LineWeight, null) }, label = if (surface.selectionOnlyImages()) "Border" else "Thickness") { close ->
-                if (images) {
-                    DropdownMenuItem(text = { Text("No border") }, onClick = { surface.removeImageBorders(); close() })
-                }
-                Brushes.selectionWidths.forEachIndexed { i, _ ->
-                    DropdownMenuItem(
-                        text = {
-                            val lineColor = MaterialTheme.colorScheme.onSurface
-                            Canvas(Modifier.size(width = 96.dp, height = 20.dp)) {
-                                val w = (1.5f + i * 1.6f).dp.toPx()
-                                drawLine(lineColor, Offset(w, center.y), Offset(size.width - w, center.y), w, StrokeCap.Round)
-                            }
-                        },
-                        onClick = { surface.setSelectionWidth(i); close() },
-                    )
-                }
+        }
+        ContextBar {
+            // Colour
+            ColourButton(
+                "Colour", colors, current = surface.selectionColor(), shown = { it.shownAt(night) },
+                onPick = { it?.let(surface::recolorSelection) },
+            ) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(
+                    androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.shownAt(night) }),
+                ))
+            }
+            // Thickness (pictures alone: their border), as a slider pill. A lone table has its
+            // Outer border pill instead (its grid lines are on the table's own bar).
+            if (onTable == null) {
+                val widthKind = if (onlyImages) BarSlider.BORDER else BarSlider.THICKNESS
+                ContextSymButton(Sym.LineWeight, widthKind.title, selected = slider == widthKind) { toggleSlider(widthKind) }
             }
 
             // Line style (only when pen strokes or shapes are selected)
             val current = surface.selectionLineStyle()
-            if (surface.selectionHasPenStrokes()) MenuButton(
-                icon = { LineStyleSample(LineStyle.DASHED, MaterialTheme.colorScheme.onSurface, width = 26.dp) },
-                label = "Line style",
-            ) { close ->
+            if (surface.selectionHasPenStrokes()) ContextMenuButton("Line style", "Line style", width = 210.dp, icon = { tint ->
+                DashesIcon(tint)
+            }) { close ->
                 LineStyle.entries.forEach { style ->
-                    DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LineStyleSample(style, MaterialTheme.colorScheme.onSurface, width = 64.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Text(style.label, color = if (style == current) MaterialTheme.colorScheme.primary else Color.Unspecified)
-                            }
-                        },
-                        onClick = { surface.setSelectionLineStyle(style); close() },
-                    )
+                    OiMenuRow(style.label, selected = style == current, onClick = { surface.setSelectionLineStyle(style); close() }) { tint ->
+                        LineStyleGlyph(style, tint)
+                    }
                 }
             }
 
             // Pictures: rounded corners, opacity, crop (crop: one picture at a time)
-            if (images) {
-                SliderButton(Icons.Outlined.RoundedCorner, "Corner radius", slider == BarSlider.CORNERS) { toggleSlider(BarSlider.CORNERS) }
-                SliderButton(Icons.Outlined.Opacity, "Opacity", slider == BarSlider.OPACITY) { toggleSlider(BarSlider.OPACITY) }
-                if (surface.selectedImage() != null && surface.selectionOnlyImages() && surface.selectionCount() == 1) {
-                    BarButton(onClick = { closeSlider(); surface.beginCrop() }) { Icon(Icons.Outlined.Crop, contentDescription = "Crop") }
+            if (surface.selectionHasImages()) {
+                ContextSymButton(Sym.RoundedCorner, "Corner radius", selected = slider == BarSlider.CORNERS) { toggleSlider(BarSlider.CORNERS) }
+                ContextSymButton(Sym.Opacity, "Opacity", selected = slider == BarSlider.OPACITY) { toggleSlider(BarSlider.OPACITY) }
+                if (surface.selectedImage() != null && onlyImages && surface.selectionCount() == 1) {
+                    ContextSymButton(Sym.Crop, "Crop") { closeSlider(); surface.beginCrop() }
                 }
             }
             if (revision >= 0 && surface.selectionHasHandwriting()) {
-                BarButton(onClick = { closeSlider(); onConvert() }) { Icon(Icons.Outlined.TextFields, contentDescription = "Convert to text") }
+                ContextSymButton(Sym.TextFields, "Convert to text") { closeSlider(); onConvert() }
             }
             if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
-                BarButton(onClick = { closeSlider(); onSummarize() }) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Summarize or explain selection") }
+                ContextSymButton(Sym.AutoAwesome, "Summarize or explain selection") { closeSlider(); onSummarize() }
             }
             // One table: its outer border, and its own selection (rows, columns, cells).
             if (onTable != null) {
-                SliderButton(Icons.Outlined.BorderOuter, "Outer border", slider == BarSlider.OUTER) { toggleSlider(BarSlider.OUTER) }
-                BarButton(onClick = { closeSlider(); onTable() }) { Icon(Icons.Outlined.TableChart, contentDescription = "Select rows, columns and cells") }
+                ContextSymButton(Sym.BorderOuter, "Outer border", selected = slider == BarSlider.OUTER) { toggleSlider(BarSlider.OUTER) }
+                ContextSymButton(Sym.TableChart, "Select rows, columns and cells") { closeSlider(); onTable() }
             }
-            SliderButton(Icons.Outlined.RotateRight, "Rotate", slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
-            BarButton(onClick = { closeSlider(); surface.duplicateSelection() }) {
-                Icon(Icons.Outlined.ControlPointDuplicate, contentDescription = "Duplicate")
-            }
-            BarButton(onClick = surface::deleteSelection) { Icon(Icons.Outlined.Delete, contentDescription = "Delete selection") }
+            ContextSymButton(Sym.RotateRight, "Rotate", selected = slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
+            ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
+            ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
 
-            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
+            ContextDivider()
 
-            MenuButton(icon = { Icon(Icons.Outlined.MoreHoriz, null) }, label = "More") { close ->
-                DropdownMenuItem(
-                    text = { Text("Copy") },
-                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                    onClick = { surface.copySelection(); close() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Cut") },
-                    leadingIcon = { Icon(Icons.Outlined.ContentCut, null) },
-                    onClick = { surface.cutSelection(); close() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Screenshot") },
-                    leadingIcon = { Icon(Icons.Outlined.Screenshot, null) },
-                    onClick = { close(); onScreenshot() },
-                )
+            ContextMenuButton("More", "More", width = 200.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
+                OiMenuItem("Copy", Sym.ContentCopy, onClick = { surface.copySelection(); close() })
+                OiMenuItem("Cut", Sym.ContentCut, onClick = { surface.cutSelection(); close() })
+                OiMenuItem("Screenshot", Sym.Screenshot, onClick = { close(); onScreenshot() })
             }
         }
     }
 }
-}
 
-@Composable
-internal fun MenuButton(
-    icon: @Composable () -> Unit,
-    label: String,
-    enabled: Boolean = true,
-    menu: @Composable (close: () -> Unit) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        BarButton(onClick = { open = true }, enabled = enabled) {
-            // Dim the custom-drawn icons too when the action doesn't apply.
-            Box(Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.38f }) { icon() }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            menu { open = false }
-        }
-    }
-}
+/** The last thickness step picked on the selection bar (strokes don't report one back). */
+private var lastThickness = 1
 
 @Composable
 fun RotateDialog(onRotate: (Float) -> Unit, onDismiss: () -> Unit) {
@@ -547,19 +477,15 @@ private object AboveAnchor : PopupPositionProvider {
     }
 }
 
-/** The sliders the selection bar can show above itself. */
-private enum class BarSlider(val range: ClosedFloatingPointRange<Float>, val reset: Float) {
-    ROTATE(0f..360f, 0f),
-    CORNERS(0f..100f, 0f),
-    OPACITY(10f..100f, 100f),
+/** The slider pills the selection bar can show above itself. */
+private enum class BarSlider(val title: String, val range: ClosedFloatingPointRange<Float>, val reset: Float, val steps: Int = 0) {
+    ROTATE("Rotate", 0f..360f, 0f),
+    CORNERS("Corners", 0f..100f, 0f),
+    OPACITY("Opacity", 10f..100f, 100f),
     /** A table's outer border, in tenths of a point (0–6 pt). */
-    OUTER(0f..60f, 15f),
-}
-
-@Composable
-private fun SliderButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, open: Boolean, onClick: () -> Unit) {
-    BarButton(
-        onClick = onClick,
-        modifier = if (open) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape) else Modifier,
-    ) { Icon(icon, contentDescription = label, tint = if (open) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+    OUTER("Outer border", 0f..60f, 15f),
+    /** Pictures' border, in half points (0–10 pt). */
+    BORDER("Border", 0f..20f, 4f, steps = 19),
+    /** Index into [Brushes.selectionWidths]. */
+    THICKNESS("Thickness", 0f..4f, 1f, steps = 3),
 }

@@ -1,6 +1,17 @@
 package io.github.parthkinkar.openink.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,20 +107,21 @@ private val HueColors = listOf(
  * centre shows that colour and it gets the selection ring.
  */
 @Composable
-internal fun ColorWheelButton(current: Color, custom: Boolean, size: Dp = 26.dp, onClick: () -> Unit) {
+internal fun ColorWheelButton(current: Color, custom: Boolean, size: Dp = 30.dp, ring: Dp? = null, onClick: () -> Unit) {
+    val c = Oi.colors
+    val r = ring ?: (size * 0.67f)
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
+            .then(if (custom) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, CircleShape) else Modifier)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "Pick any colour" }
-            .then(if (custom) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-            .padding(size / 6.5f)
-            .background(Brush.sweepGradient(HueColors), CircleShape),
+            .semantics { contentDescription = "Pick any colour" },
         contentAlignment = Alignment.Center,
     ) {
-        if (custom) {
-            Box(Modifier.size(size / 2.9f).background(current, CircleShape).border(1.dp, Color.White, CircleShape))
+        Box(Modifier.size(r).background(Brush.sweepGradient(HueColors), CircleShape), contentAlignment = Alignment.Center) {
+            if (custom) Box(Modifier.size(r * 0.5f).background(current, CircleShape).border(1.dp, Color.White, CircleShape))
+            else Box(Modifier.size(r * 0.4f).background(c.card, CircleShape))
         }
     }
 }
@@ -126,46 +138,91 @@ internal fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onDismis
     var value by remember { mutableFloatStateOf(start[2]) }
     var touchedWheel by remember { mutableStateOf(false) }
     val picked = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+    val hex = "%06X".format(picked.toArgb() and 0xFFFFFF)
+    // What is typed in the HEX field; follows the wheel unless it's being typed in.
+    var typed by remember { mutableStateOf<String?>(null) }
+    val c = Oi.colors
+    val shape = RoundedCornerShape(24.dp)
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 3.dp) {
-            Column(
-                Modifier.padding(24.dp).width(300.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth())
-
-                HueSaturationWheel(hue, sat, value, Modifier.size(240.dp)) { h, s ->
-                    hue = h
-                    sat = s
-                    // Picking a hue on a black wheel would do nothing visible: bring the brightness up.
-                    if (!touchedWheel && value < 0.35f) value = 1f
-                    touchedWheel = true
+        Column(
+            Modifier
+                .width(360.dp)
+                .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(shape).background(c.card).border(1.dp, c.outline, shape)
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                    SymIcon(Sym.Palette, size = 18.dp, tint = c.onPrimarySoft)
                 }
-                BrightnessBar(hue, sat, value, Modifier.fillMaxWidth().height(32.dp)) { value = it }
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = TextStyle(fontFamily = InterDisplayFamily, fontWeight = FontWeight.SemiBold, fontSize = 17.sp), color = c.text, modifier = Modifier.weight(1f))
+                Box(Modifier.size(34.dp).clip(CircleShape).background(c.field).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+                    SymIcon(Sym.Close, size = 18.dp, tint = c.textMuted, contentDescription = "Close")
+                }
+            }
 
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    // Old | new
-                    Row(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))) {
-                        Box(Modifier.size(width = 44.dp, height = 36.dp).background(initial))
-                        Box(Modifier.size(width = 44.dp, height = 36.dp).background(picked))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "#%06X".format(picked.toArgb() and 0xFFFFFF),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            HueSaturationWheel(hue, sat, value, picked, Modifier.size(220.dp)) { h, s ->
+                hue = h
+                sat = s
+                typed = null
+                // Picking a hue on a black wheel would do nothing visible: bring the brightness up.
+                if (!touchedWheel && value < 0.35f) value = 1f
+                touchedWheel = true
+            }
+            LabelValueRow("Brightness", "${(value * 100).roundToInt()}%")
+            BrightnessBar(hue, sat, value, picked, Modifier.fillMaxWidth().height(24.dp)) { value = it; typed = null }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Old | new
+                Row(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, c.outline, RoundedCornerShape(12.dp))) {
+                    Box(Modifier.size(width = 50.dp, height = 40.dp).background(initial))
+                    Box(Modifier.size(width = 50.dp, height = 40.dp).background(picked))
+                }
+                // HEX: shows the colour; type 6 digits to set it.
+                Row(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).background(c.field).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("HEX", style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp), color = c.textMuted)
+                    Spacer(Modifier.weight(1f))
+                    BasicTextField(
+                        value = typed ?: "#$hex",
+                        onValueChange = { t ->
+                            val digits = t.removePrefix("#").uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                            typed = "#$digits"
+                            if (digits.length == 6) {
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(digits.toInt(16) or 0xFF000000.toInt(), hsv)
+                                hue = hsv[0]; sat = hsv[1]; value = hsv[2]
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = c.text, textAlign = TextAlign.End),
+                        cursorBrush = SolidColor(c.primary),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+                        modifier = Modifier.width(110.dp).semantics { contentDescription = "Hex colour" },
                     )
                 }
+            }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Button(onClick = { onPick(picked); onDismiss() }) { Text("Use colour") }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                DialogPill("Cancel", c.field, c.text, onDismiss)
+                DialogPill("Use colour", c.primary, c.onPrimary) { onPick(picked); onDismiss() }
             }
         }
     }
+}
+
+@Composable
+private fun DialogPill(label: String, background: Color, foreground: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(background).clickable(onClick = onClick).padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = foreground) }
 }
 
 /** Calls [onPoint] for the first touch and every move until the finger lifts. */
@@ -185,7 +242,7 @@ private fun Modifier.trackPointer(onPoint: (Offset, IntSize) -> Unit) = pointerI
 }
 
 @Composable
-private fun HueSaturationWheel(hue: Float, sat: Float, value: Float, modifier: Modifier, onChange: (Float, Float) -> Unit) {
+private fun HueSaturationWheel(hue: Float, sat: Float, value: Float, picked: Color, modifier: Modifier, onChange: (Float, Float) -> Unit) {
     val latest by rememberUpdatedState(onChange)
     Canvas(
         modifier.trackPointer { p, size ->
@@ -205,30 +262,31 @@ private fun HueSaturationWheel(hue: Float, sat: Float, value: Float, modifier: M
 
         val a = Math.toRadians(hue.toDouble())
         val thumb = Offset(center.x + (cos(a) * sat * r).toFloat(), center.y + (sin(a) * sat * r).toFloat())
-        drawCircle(Color.Black.copy(alpha = 0.5f), 12.dp.toPx(), thumb, style = Stroke(2.dp.toPx()))
-        drawCircle(Color.White, 10.dp.toPx(), thumb, style = Stroke(3.dp.toPx()))
+        drawCircle(Color.Black.copy(alpha = 0.35f), 12.5.dp.toPx(), thumb, style = Stroke(1.dp.toPx()))
+        drawCircle(picked, 11.dp.toPx(), thumb)
+        drawCircle(Color.White, 9.5.dp.toPx(), thumb, style = Stroke(3.dp.toPx()))
     }
 }
 
 @Composable
-private fun BrightnessBar(hue: Float, sat: Float, value: Float, modifier: Modifier, onChange: (Float) -> Unit) {
+private fun BrightnessBar(hue: Float, sat: Float, value: Float, picked: Color, modifier: Modifier, onChange: (Float) -> Unit) {
     val latest by rememberUpdatedState(onChange)
     val full = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 1f)))
+    val outline = Oi.colors.outline
     Canvas(
         modifier
             .semantics { contentDescription = "Brightness" }
             .trackPointer { p, size -> latest((p.x / size.width).coerceIn(0f, 1f)) },
     ) {
         val h = size.height
-        val barTop = h * 0.2f
-        drawRoundRect(
-            Brush.horizontalGradient(listOf(Color.Black, full)),
-            topLeft = Offset(0f, barTop),
-            size = androidx.compose.ui.geometry.Size(size.width, h - 2 * barTop),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2),
-        )
-        val x = (value * size.width).coerceIn(h / 2, size.width - h / 2)
-        drawCircle(Color.Black.copy(alpha = 0.5f), h / 2 - 1.dp.toPx(), Offset(x, h / 2), style = Stroke(2.dp.toPx()))
-        drawCircle(Color.White, h / 2 - 3.dp.toPx(), Offset(x, h / 2), style = Stroke(3.dp.toPx()))
+        val bar = 16.dp.toPx()
+        val top = (h - bar) / 2
+        val corner = androidx.compose.ui.geometry.CornerRadius(bar / 2)
+        drawRoundRect(Brush.horizontalGradient(listOf(Color.Black, full)), Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, bar), corner)
+        drawRoundRect(outline, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, bar), corner, style = Stroke(1.dp.toPx()))
+        val r = 11.dp.toPx()
+        val x = (value * size.width).coerceIn(r, size.width - r)
+        drawCircle(picked, r, Offset(x, h / 2))
+        drawCircle(Color.White, r - 1.5.dp.toPx(), Offset(x, h / 2), style = Stroke(3.dp.toPx()))
     }
 }

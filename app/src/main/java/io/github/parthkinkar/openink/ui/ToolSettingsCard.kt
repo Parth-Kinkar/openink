@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,70 +69,85 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * The tool settings card: opened with the ⚙ (tune) button at the end of a tool's settings bar.
- * [ToolSettingsPopup] is the shared frame (title, close button, placement next to the bar); each
- * tool supplies its own content. The laser pointer is the first tool that has one.
+ * The tool settings card (2.0 design: page "Editor", frames "Overlay / Card · …"), opened with the
+ * ⚙ (tune) button at the end of a tool's settings bar, or by the Image and Clipboard tools.
+ * [ToolSettingsPopup] is the shared frame (icon badge, title, close button) and places the card
+ * right beside the button it was opened from; each tool supplies its own content.
  */
 
 /**
- * A card next to its anchor (the button it is declared beside): below or above a horizontal bar,
- * beside a vertical one, always inside the window. Tapping outside or Back closes it.
+ * A card hanging from its anchor (the button it is declared beside): just below it (above it on
+ * a bottom toolbar), its left edge lined up with the button; beside it for a toolbar on the left
+ * or right edge, its top level with the button. It moves only as far as needed to stay inside
+ * the window. Tapping outside or Back closes it.
  */
 @Composable
-internal fun ToolSettingsPopup(title: String, vertical: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val provider = remember(vertical, density) {
-        NextToAnchor(vertical, gap = with(density) { 10.dp.roundToPx() }, margin = with(density) { 12.dp.roundToPx() })
+        BesideAnchor(vertical, gap = with(density) { 12.dp.roundToPx() }, margin = with(density) { 12.dp.roundToPx() }, pad = with(density) { CardShadowRoom.roundToPx() })
     }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp - 24).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp - 24).dp - CardShadowRoom * 2
+    val c = Oi.colors
+    val shape = RoundedCornerShape(24.dp)
     Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
-            modifier = Modifier.width(360.dp).heightIn(max = maxHeight),
+        Column(
+            Modifier
+                .padding(CardShadowRoom)
+                .width(360.dp)
+                .heightIn(max = maxHeight)
+                .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(shape)
+                .background(c.card)
+                .border(1.dp, c.outline, shape)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Box(Modifier.fillMaxWidth().height(40.dp)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    BarButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-                    ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close")
-                    }
+            Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                    SymIcon(sym, size = 18.dp, tint = c.onPrimarySoft)
                 }
-                Spacer(Modifier.height(10.dp))
-                content()
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    title,
+                    style = TextStyle(fontFamily = InterDisplayFamily, fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
+                    color = c.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.size(34.dp).clip(CircleShape).background(c.field).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+                    SymIcon(Sym.Close, size = 18.dp, tint = c.textMuted, contentDescription = "Close")
+                }
             }
+            content()
         }
     }
 }
 
-private class NextToAnchor(val vertical: Boolean, val gap: Int, val margin: Int) : PopupPositionProvider {
+/** Transparent room around the card, so its shadow isn't cut off at the popup's edge. */
+private val CardShadowRoom = 24.dp
+
+/** Places the card (whose popup has [pad] of shadow room on every side) next to the anchor. */
+private class BesideAnchor(val vertical: Boolean, val gap: Int, val margin: Int, val pad: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val w = popupContentSize.width
-        val h = popupContentSize.height
+        // The card itself, without the shadow room.
+        val w = popupContentSize.width - 2 * pad
+        val h = popupContentSize.height - 2 * pad
         fun clampX(x: Int) = x.coerceIn(margin, maxOf(margin, windowSize.width - w - margin))
         fun clampY(y: Int) = y.coerceIn(margin, maxOf(margin, windowSize.height - h - margin))
-        return if (!vertical) {
+        val card = if (!vertical) {
             // Below a bar in the top half of the screen, above one in the bottom half.
             val y = if (anchorBounds.center.y < windowSize.height / 2) anchorBounds.bottom + gap else anchorBounds.top - gap - h
-            IntOffset(clampX(anchorBounds.center.x - w / 2), clampY(y))
+            IntOffset(clampX(anchorBounds.left), clampY(y))
         } else {
             val x = if (anchorBounds.center.x < windowSize.width / 2) anchorBounds.right + gap else anchorBounds.left - gap - w
-            IntOffset(clampX(x), clampY(anchorBounds.center.y - h / 2))
+            IntOffset(clampX(x), clampY(anchorBounds.top))
         }
+        return IntOffset(card.x - pad, card.y - pad)
     }
 }
 
-/** Laser colours: bright, so they glow on white and on dark paper. */
+/** Laser colours: bright, so they glow on white and on dark paper (no black: it's light, not ink). */
 internal val LaserColors = listOf(
     Color(0xFFFF1744), // red
     Color(0xFFFF6D00), // orange
@@ -137,44 +156,38 @@ internal val LaserColors = listOf(
     Color(0xFF00E5FF), // cyan
     Color(0xFFD500F9), // purple
     Color(0xFFFFFFFF), // white
-    Color(0xFF000000), // black
 )
 
 /** The laser pointer's settings card: preview, mode, size, the mode's own slider, colour. */
 @Composable
 internal fun LaserSettingsContent(laser: LaserSettings, onLaser: (LaserSettings) -> Unit) {
     var pickingColor by remember { mutableStateOf(false) }
-    LaserPreview(laser, Modifier.fillMaxWidth().height(150.dp))
-    Spacer(Modifier.height(14.dp))
+    LaserPreview(laser, Modifier.fillMaxWidth().height(108.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LaserMode.entries.forEach { m ->
-            ModeCard(m, selected = laser.mode == m, modifier = Modifier.weight(1f)) { onLaser(laser.copy(mode = m)) }
+            IconTile(m.label, laser.mode == m, Modifier.weight(1f), onClick = { onLaser(laser.copy(mode = m)) }) { tint ->
+                LaserModeIcon(m, if (m == LaserMode.DOT) Color(laser.colorArgb) else tint)
+            }
         }
     }
-    Spacer(Modifier.height(14.dp))
-    SliderRow("Size", laser.size.toString(), laser.size.toFloat(), 1f..5f, steps = 3) {
-        onLaser(laser.copy(size = it.roundToInt()))
-    }
+    LabelValueRow("Size", laser.size.toString())
+    OiSlider((laser.size - 1) / 4f, { onLaser(laser.copy(size = 1 + (it * 4).roundToInt())) }, Modifier.fillMaxWidth(), steps = 3)
     when (laser.mode) {
         LaserMode.DOT -> {}
-        LaserMode.LINE -> SliderRow(
-            "Trail length", seconds(laser.trailSeconds), laser.trailSeconds,
-            LaserSettings.TRAIL_MIN..LaserSettings.TRAIL_MAX, steps = 17,
-        ) { onLaser(laser.copy(trailSeconds = tenths(it))) }
-        LaserMode.DELAY -> SliderRow(
-            "Fade-out delay", seconds(laser.fadeDelaySeconds), laser.fadeDelaySeconds,
-            LaserSettings.DELAY_MIN..LaserSettings.DELAY_MAX, steps = 8,
-        ) { onLaser(laser.copy(fadeDelaySeconds = tenths(it))) }
+        LaserMode.LINE -> {
+            val r = LaserSettings.TRAIL_MAX - LaserSettings.TRAIL_MIN
+            LabelValueRow("Trail length", seconds(laser.trailSeconds))
+            OiSlider((laser.trailSeconds - LaserSettings.TRAIL_MIN) / r, { onLaser(laser.copy(trailSeconds = tenths(LaserSettings.TRAIL_MIN + it * r))) }, Modifier.fillMaxWidth(), steps = 17)
+        }
+        LaserMode.DELAY -> {
+            val r = LaserSettings.DELAY_MAX - LaserSettings.DELAY_MIN
+            LabelValueRow("Fade-out delay", seconds(laser.fadeDelaySeconds))
+            OiSlider((laser.fadeDelaySeconds - LaserSettings.DELAY_MIN) / r, { onLaser(laser.copy(fadeDelaySeconds = tenths(LaserSettings.DELAY_MIN + it * r))) }, Modifier.fillMaxWidth(), steps = 8)
+        }
     }
-    Spacer(Modifier.height(8.dp))
-    Text("Colour", style = MaterialTheme.typography.titleSmall)
-    Spacer(Modifier.height(10.dp))
+    CardLabel("Colour")
     val current = Color(laser.colorArgb)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        LaserColors.forEach { c -> ColorDot(c, selected = c == current, size = 30.dp) { onLaser(laser.copy(colorArgb = c.toArgb())) } }
-        ColorWheelButton(current, custom = current !in LaserColors, size = 30.dp) { pickingColor = true }
-    }
-    Spacer(Modifier.height(6.dp))
+    CardColours(LaserColors, current, onPick = { onLaser(laser.copy(colorArgb = it.toArgb())) }, onWheel = { pickingColor = true })
     if (pickingColor) {
         ColorPickerDialog(
             initial = current,
@@ -187,40 +200,6 @@ internal fun LaserSettingsContent(laser: LaserSettings, onLaser: (LaserSettings)
 
 private fun seconds(s: Float) = "%.1f s".format(s)
 private fun tenths(s: Float) = (s * 10).roundToInt() / 10f
-
-@Composable
-private fun SliderRow(label: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, steps: Int, onChange: (Float) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-        ) { Text(value, style = MaterialTheme.typography.labelLarge) }
-    }
-    Slider(value = current, onValueChange = onChange, valueRange = range, steps = steps)
-}
-
-@Composable
-private fun ModeCard(mode: LaserMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val primary = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .then(
-                if (selected) Modifier.background(primary.copy(alpha = 0.16f)).border(2.dp, primary, shape)
-                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LaserModeIcon(mode, if (selected) primary else MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Text(mode.label, style = MaterialTheme.typography.labelLarge, color = if (selected) primary else MaterialTheme.colorScheme.onSurface)
-    }
-}
 
 /** Dot: a dot. Line: a trail thinning to the left. Delay: an even line that fades at its end. */
 @Composable
@@ -256,10 +235,10 @@ private fun LaserPreview(laser: LaserSettings, modifier: Modifier) {
         val start = withFrameMillis { it }
         while (true) withFrameMillis { now = it - start }
     }
-    val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val grid = Oi.colors.outline
     val path = remember { AndroidPath() }
     Canvas(
-        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        modifier.clip(RoundedCornerShape(16.dp)).background(Oi.colors.bg).border(1.dp, Oi.colors.outline, RoundedCornerShape(16.dp)),
     ) {
         dottedGrid(grid)
         val r = laser.radiusDp * density

@@ -88,8 +88,8 @@ internal val StickyFills = listOf(
     Color(0xFFFFBCDC), // pink
 )
 
-private const val MIN_STICKY_FONT = 8
-private const val MAX_STICKY_FONT = 72
+internal const val MIN_STICKY_FONT = 8
+internal const val MAX_STICKY_FONT = 72
 
 /**
  * How new sticky notes look (and the note being typed in). [recentFills] are the three fill
@@ -185,50 +185,40 @@ fun StickyEditOverlay(
     }
 }
 
-/** The sticky tool's bar: recent fills, more colours, text colour, size, styles, alignment. */
+/** The sticky tool's bar: recent fills, more colours, text colour, size, bold / italic, alignment. */
 @Composable
 internal fun StickyOptions(style: StickyStyle, onStyle: (StickyStyle) -> Unit, vertical: Boolean, onOpenCard: () -> Unit) {
     var textColourMenu by remember { mutableStateOf(false) }
     var pickingText by remember { mutableStateOf(false) }
 
     style.recentFills.forEach { c -> ColorDot(Color(c), selected = c == style.fillArgb) { onStyle(style.withFill(c)) } }
-    BarButton(onClick = onOpenCard) { Icon(Icons.Outlined.AddCircleOutline, contentDescription = "More colours and settings") }
+    BarChoice("More colours and settings", false, onOpenCard) { tint -> SymIcon(Sym.AddCircleOutline, size = 18.dp, tint = tint) }
     Box {
-        BarButton(onClick = { textColourMenu = true }) {
+        BarChoice("Text colour", false, { textColourMenu = true }) { tint ->
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Text colour")
-                Box(Modifier.offset(y = 11.dp).size(width = 18.dp, height = 3.dp).background(Color(style.textArgb)))
+                SymIcon(Sym.Edit, size = 17.dp, tint = tint)
+                Box(Modifier.offset(y = 10.dp).size(width = 16.dp, height = 3.dp).background(Color(style.textArgb)))
             }
         }
-        DropdownMenu(expanded = textColourMenu, onDismissRequest = { textColourMenu = false }) {
-            Text("Text colour", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OiMenu(expanded = textColourMenu, onDismiss = { textColourMenu = false }, width = 290.dp) {
+            OiMenuLabel("Text colour")
+            Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 StickyTextColours.forEach { c ->
-                    ColorDot(c, selected = c.toArgb() == style.textArgb, size = 30.dp) { onStyle(style.copy(textArgb = c.toArgb())); textColourMenu = false }
+                    ColorDot(c, selected = c.toArgb() == style.textArgb, size = 34.dp, dot = 26.dp) { onStyle(style.copy(textArgb = c.toArgb())); textColourMenu = false }
                 }
-                ColorWheelButton(Color(style.textArgb), custom = StickyTextColours.none { it.toArgb() == style.textArgb }, size = 30.dp) {
+                ColorWheelButton(Color(style.textArgb), custom = StickyTextColours.none { it.toArgb() == style.textArgb }, size = 34.dp) {
                     pickingText = true; textColourMenu = false
                 }
             }
         }
     }
     BarDivider(vertical)
-    Text(
-        "${style.fontSize}",
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenCard).padding(horizontal = 8.dp, vertical = 6.dp),
-    )
-    ToggleIcon(Icons.Outlined.FormatBold, "Bold", style.bold) { onStyle(style.copy(bold = !style.bold)) }
-    ToggleIcon(Icons.Outlined.FormatItalic, "Italic", style.italic) { onStyle(style.copy(italic = !style.italic)) }
-    ToggleIcon(Icons.Outlined.FormatUnderlined, "Underline", style.underline) { onStyle(style.copy(underline = !style.underline)) }
-    ToggleIcon(Icons.Outlined.FormatStrikethrough, "Strikethrough", style.strike) { onStyle(style.copy(strike = !style.strike)) }
+    BarPill("${style.fontSize}", null, "Text size ${style.fontSize}", onClick = onOpenCard)
+    BarSymChoice(Sym.FormatBold, "Bold", style.bold) { onStyle(style.copy(bold = !style.bold)) }
+    BarSymChoice(Sym.FormatItalic, "Italic", style.italic) { onStyle(style.copy(italic = !style.italic)) }
     // Alignment buttons show the current choice; a tap moves to the next one.
-    BarButton(onClick = { onStyle(style.copy(align = next(Aligns, style.align))) }) {
-        Icon(alignIcon(style.align), contentDescription = "Horizontal alignment: ${style.align.lowercase()}")
-    }
-    BarButton(onClick = { onStyle(style.copy(valign = next(VAligns, style.valign))) }) {
-        Icon(valignIcon(style.valign), contentDescription = "Vertical alignment: ${style.valign.lowercase()}")
-    }
+    BarSymChoice(alignSym(style.align), "Horizontal alignment: ${style.align.lowercase()}", false) { onStyle(style.copy(align = next(Aligns, style.align))) }
+    BarSymChoice(valignSym(style.valign), "Vertical alignment: ${style.valign.lowercase()}", false) { onStyle(style.copy(valign = next(VAligns, style.valign))) }
     if (pickingText) {
         ColorPickerDialog(Color(style.textArgb), onPick = { onStyle(style.copy(textArgb = it.toArgb())) }, onDismiss = { pickingText = false }, title = "Text colour")
     }
@@ -243,55 +233,26 @@ private val Aligns = listOf("LEFT", "CENTER", "RIGHT")
 private val VAligns = listOf("TOP", "CENTER", "BOTTOM")
 private fun next(list: List<String>, current: String) = list[(list.indexOf(current) + 1) % list.size]
 
-private fun alignIcon(a: String): ImageVector = when (a) {
-    "CENTER" -> Icons.Outlined.FormatAlignCenter
-    "RIGHT" -> Icons.AutoMirrored.Outlined.FormatAlignRight
-    else -> Icons.AutoMirrored.Outlined.FormatAlignLeft
-}
-
-private fun valignIcon(a: String): ImageVector = when (a) {
-    "CENTER" -> Icons.Outlined.VerticalAlignCenter
-    "BOTTOM" -> Icons.Outlined.VerticalAlignBottom
-    else -> Icons.Outlined.VerticalAlignTop
-}
-
-/** The sticky note's settings card: preview, font size, style, alignments, fill and text colour. */
+/** The sticky note's settings card: preview, font size, style, alignments, fill colour. */
 @Composable
 internal fun StickySettingsContent(style: StickyStyle, onStyle: (StickyStyle) -> Unit) {
     var pickingFill by remember { mutableStateOf(false) }
-    var pickingText by remember { mutableStateOf(false) }
-
     StickyPreview(style)
-    Spacer(Modifier.height(14.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Font size", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-        ) { Text("${style.fontSize}", style = MaterialTheme.typography.labelLarge) }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BarButton(onClick = { onStyle(style.copy(fontSize = (style.fontSize - 1).coerceAtLeast(MIN_STICKY_FONT))) }) {
-            Icon(Icons.Outlined.Remove, contentDescription = "Smaller text")
-        }
-        Slider(
-            value = style.fontSize.toFloat(),
-            onValueChange = { onStyle(style.copy(fontSize = it.roundToInt())) },
-            valueRange = MIN_STICKY_FONT.toFloat()..MAX_STICKY_FONT.toFloat(),
-            modifier = Modifier.weight(1f),
-        )
-        BarButton(onClick = { onStyle(style.copy(fontSize = (style.fontSize + 1).coerceAtMost(MAX_STICKY_FONT))) }) {
-            Icon(Icons.Outlined.Add, contentDescription = "Larger text")
-        }
-    }
-    HorizontalDivider(Modifier.padding(vertical = 10.dp))
+    LabelValueRow("Font size", "${style.fontSize} pt")
+    val span = (MAX_STICKY_FONT - MIN_STICKY_FONT).toFloat()
+    StepSlider(
+        (style.fontSize - MIN_STICKY_FONT) / span,
+        { onStyle(style.copy(fontSize = (MIN_STICKY_FONT + it * span).roundToInt())) },
+        onMinus = { onStyle(style.copy(fontSize = (style.fontSize - 1).coerceAtLeast(MIN_STICKY_FONT))) },
+        onPlus = { onStyle(style.copy(fontSize = (style.fontSize + 1).coerceAtMost(MAX_STICKY_FONT))) },
+        minusEnabled = style.fontSize > MIN_STICKY_FONT, plusEnabled = style.fontSize < MAX_STICKY_FONT,
+        minusLabel = "Smaller text", plusLabel = "Larger text",
+    )
     SettingRow("Style") {
-        Segmented(
+        IconSegmented(
             listOf(
-                Triple(Icons.Outlined.FormatBold, "Bold", style.bold),
-                Triple(Icons.Outlined.FormatItalic, "Italic", style.italic),
-                Triple(Icons.Outlined.FormatUnderlined, "Underline", style.underline),
-                Triple(Icons.Outlined.FormatStrikethrough, "Strikethrough", style.strike),
+                Triple(Sym.FormatBold, "Bold", style.bold), Triple(Sym.FormatItalic, "Italic", style.italic),
+                Triple(Sym.FormatUnderlined, "Underline", style.underline), Triple(Sym.StrikethroughS, "Strikethrough", style.strike),
             ),
         ) { i ->
             onStyle(
@@ -304,42 +265,30 @@ internal fun StickySettingsContent(style: StickyStyle, onStyle: (StickyStyle) ->
             )
         }
     }
-    SettingRow("Horizontal alignment") {
-        Segmented(Aligns.map { Triple(alignIcon(it), "Align ${it.lowercase()}", style.align == it) }) { onStyle(style.copy(align = Aligns[it])) }
+    SettingRow("Alignment") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconSegmented(Aligns.map { Triple(alignSym(it), "Align ${it.lowercase()}", style.align == it) }) { onStyle(style.copy(align = Aligns[it])) }
+            IconSegmented(VAligns.map { Triple(valignSym(it), "Align ${it.lowercase()}", style.valign == it) }) { onStyle(style.copy(valign = VAligns[it])) }
+        }
     }
-    SettingRow("Vertical alignment") {
-        Segmented(VAligns.map { Triple(valignIcon(it), "Align ${it.lowercase()}", style.valign == it) }) { onStyle(style.copy(valign = VAligns[it])) }
-    }
-    Spacer(Modifier.height(6.dp))
-    Text("Fill colour", style = MaterialTheme.typography.titleSmall)
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        StickyFills.forEach { c -> ColorDot(c, selected = c.toArgb() == style.fillArgb, size = 30.dp) { onStyle(style.withFill(c.toArgb())) } }
-        ColorWheelButton(Color(style.fillArgb), custom = StickyFills.none { it.toArgb() == style.fillArgb }, size = 30.dp) { pickingFill = true }
-    }
-    Spacer(Modifier.height(14.dp))
-    Text("Text colour", style = MaterialTheme.typography.titleSmall)
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        StickyTextColours.forEach { c -> ColorDot(c, selected = c.toArgb() == style.textArgb, size = 30.dp) { onStyle(style.copy(textArgb = c.toArgb())) } }
-        ColorWheelButton(Color(style.textArgb), custom = StickyTextColours.none { it.toArgb() == style.textArgb }, size = 30.dp) { pickingText = true }
-    }
-    Spacer(Modifier.height(6.dp))
+    CardLabel("Fill colour")
+    val fill = Color(style.fillArgb)
+    CardColours(StickyFills, fill, onPick = { onStyle(style.withFill(it.toArgb())) }, onWheel = { pickingFill = true })
     if (pickingFill) {
-        ColorPickerDialog(Color(style.fillArgb), onPick = { onStyle(style.withFill(it.toArgb())) }, onDismiss = { pickingFill = false }, title = "Note colour")
-    }
-    if (pickingText) {
-        ColorPickerDialog(Color(style.textArgb), onPick = { onStyle(style.copy(textArgb = it.toArgb())) }, onDismiss = { pickingText = false }, title = "Text colour")
+        ColorPickerDialog(fill, onPick = { onStyle(style.withFill(it.toArgb())) }, onDismiss = { pickingFill = false }, title = "Note colour")
     }
 }
+
+private fun alignSym(a: String) = when (a) { "CENTER" -> Sym.FormatAlignCenter; "RIGHT" -> Sym.FormatAlignRight; else -> Sym.FormatAlignLeft }
+private fun valignSym(a: String) = when (a) { "CENTER" -> Sym.VerticalAlignCenter; "BOTTOM" -> Sym.VerticalAlignBottom; else -> Sym.VerticalAlignTop }
 
 /** A note drawn exactly as on the page, with "Note" in the chosen style. */
 @Composable
 private fun StickyPreview(style: StickyStyle) {
-    val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val grid = Oi.colors.outline
     Canvas(
-        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp))
+            .background(Oi.colors.bg).border(1.dp, Oi.colors.outline, RoundedCornerShape(16.dp)),
     ) {
         val step = 28.dp.toPx()
         var y = step / 2
@@ -348,7 +297,7 @@ private fun StickyPreview(style: StickyStyle) {
             while (x < size.width) { drawCircle(grid, radius = 1.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y)); x += step }
             y += step
         }
-        val side = 120.dp.toPx()
+        val side = 80.dp.toPx()
         // A preview note of the default size; its text scales with it like on the page.
         val note = style.applyTo(
             StickyElement("preview", 0f, 0f, StickyMeasure.DEFAULT_SIZE, StickyMeasure.DEFAULT_SIZE, 0f, "Note", 0f, 0, 0),
@@ -361,34 +310,6 @@ private fun StickyPreview(style: StickyStyle) {
             canvas.scale(s, s)
             ElementPainter.draw(canvas, note, null)
             canvas.restore()
-        }
-    }
-}
-
-@Composable
-private fun SettingRow(label: String, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        content()
-    }
-}
-
-/** A row of joined icon buttons (selected ones filled), like a segmented button. */
-@Composable
-private fun Segmented(items: List<Triple<ImageVector, String, Boolean>>, onClick: (Int) -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    val outline = MaterialTheme.colorScheme.outline
-    Row(Modifier.height(44.dp).clip(shape).border(1.dp, outline, shape)) {
-        items.forEachIndexed { i, (icon, label, on) ->
-            if (i > 0) VerticalDivider(color = outline)
-            Box(
-                Modifier.width(46.dp).fillMaxHeight()
-                    .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .clickable { onClick(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = label, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-            }
         }
     }
 }

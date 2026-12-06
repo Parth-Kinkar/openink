@@ -80,6 +80,10 @@ is about 44 MB; AI models are separate, optional downloads.
   ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,
   favourites, search, sorting (also grouped by folder or A–Z), grid or list view, page counts on
   notebook cards, drag and drop, and actions on several items at once
+- **Notebook editor in the same look**: a toolbox with fold-away tool settings cards, a new colour
+  picker, corner clusters that fold into one button in portrait, compact bars for the lasso, tables,
+  text selection and links, slider pills you drag to see the change live, a page/zoom chip with a
+  page grid and zoom presets, and a pull-up card that shows when letting go adds a page
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and

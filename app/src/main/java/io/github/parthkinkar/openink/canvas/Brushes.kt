@@ -163,7 +163,8 @@ object Brushes {
     )
 
     /** [width] is the highlighter's width for the highlighter, the pen's for every other tool. */
-    fun create(tool: Tool, colorArgb: Int, width: Float): Brush = when (tool) {
+    /** The brush for live drawing; the pen draws in [lineStyle] (solid, dashed, long dash, dotted). */
+    fun create(tool: Tool, colorArgb: Int, width: Float, lineStyle: LineStyle = LineStyle.SOLID): Brush = when (tool) {
         Tool.HIGHLIGHTER -> Brush.createWithColorIntArgb(
             family = highlighter,
             colorIntArgb = (colorArgb and 0x00FFFFFF) or (HIGHLIGHTER_ALPHA shl 24),
@@ -171,7 +172,7 @@ object Brushes {
             epsilon = EPSILON,
         )
         else -> Brush.createWithColorIntArgb(
-            family = pressurePen,
+            family = penFamily(lineStyle),
             colorIntArgb = colorArgb,
             size = width,
             epsilon = EPSILON,
