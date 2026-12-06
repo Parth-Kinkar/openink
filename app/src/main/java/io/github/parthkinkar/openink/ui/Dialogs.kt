@@ -51,6 +51,7 @@ import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.LibraryRepository
 
+/** "Delete this page?": title, explanation, Cancel and the action ([danger] = red, else `primary`). */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -58,14 +59,16 @@ fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    danger: Boolean = true,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    OiDialog(onDismiss = onDismiss, width = 440.dp, gap = 14.dp) {
+        DlgTitle(title, size = 20f)
+        DlgText(message, size = 14f)
+        DlgActions {
+            DlgButton("Cancel", onDismiss, DlgKind.Secondary)
+            DlgButton(confirmLabel, onConfirm, if (danger) DlgKind.Danger else DlgKind.Primary)
+        }
+    }
 }
 
 /** Asks for a name (new folder, rename). The text starts selected so typing replaces it. */

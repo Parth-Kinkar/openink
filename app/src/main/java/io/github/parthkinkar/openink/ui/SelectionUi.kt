@@ -10,13 +10,15 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -40,14 +41,10 @@ import androidx.compose.material.icons.outlined.LineWeight
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.ControlPointDuplicate
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.unit.IntOffset
@@ -59,19 +56,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,10 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -295,49 +277,71 @@ fun SelectionActionBar(
 /** The last thickness step picked on the selection bar (strokes don't report one back). */
 private var lastThickness = 1
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RotateDialog(onRotate: (Float) -> Unit, onDismiss: () -> Unit) {
+    val c = Oi.colors
     var text by remember { mutableStateOf("") }
     val value = text.replace(',', '.').toFloatOrNull()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rotate selection") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.filter { ch -> ch.isDigit() || ch in "-.," }.take(7) },
-                    label = { Text("Angle in degrees") },
-                    suffix = { Text("°") },
-                    supportingText = { Text("Positive turns clockwise, negative turns anticlockwise.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(-90, -45, -15, 15, 45, 90, 180).forEach { preset ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { text = preset.toString() },
-                        ) {
-                            Text(
-                                (if (preset > 0) "+" else "") + "$preset°",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    OiDialog(onDismiss = onDismiss, width = 460.dp, gap = 16.dp) {
+        DlgTitle("Rotate selection", Sym.RotateRight)
+        DlgText("Positive turns clockwise, negative turns anticlockwise.")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            DlgCaps("Angle in degrees", c.primary)
+            val shape = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.fillMaxWidth().height(46.dp).clip(shape).background(c.field)
+                    .border(if (focused) 1.5.dp else 1.dp, if (focused) c.primary else c.outline, shape)
+                    .clickable { focus.requestFocus() }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val style = aiText(15f, FontWeight.SemiBold)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) Text("0", style = style, color = c.textFaint)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = text,
+                        onValueChange = { text = it.filter { ch -> ch.isDigit() || ch in "-.," }.take(7) },
+                        singleLine = true,
+                        textStyle = style.copy(color = c.text),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary),
+                        interactionSource = interaction,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                }
+                Text("°", style = style, color = c.textMuted)
+            }
+        }
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(-90, -45, -15, 15, 45, 90, 180).forEach { preset ->
+                val on = value == preset.toFloat()
+                val chip = RoundedCornerShape(16.dp)
+                Box(
+                    Modifier.height(32.dp).clip(chip).background(if (on) c.primarySoft else c.field)
+                        .then(if (on) Modifier.border(1.dp, c.primary, chip) else Modifier)
+                        .clickable { text = preset.toString() }.padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        (if (preset > 0) "+" else "") + "$preset°",
+                        style = aiText(12.5f, if (on) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (on) c.onPrimarySoft else c.text,
+                    )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { value?.let(onRotate); onDismiss() }, enabled = value != null && value % 360f != 0f) {
-                Text("Rotate")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+        DlgActions {
+            DlgButton("Cancel", onDismiss, DlgKind.Secondary)
+            DlgButton("Rotate", { value?.let(onRotate); onDismiss() }, DlgKind.Primary, enabled = value != null && value % 360f != 0f)
+        }
+    }
 }
 
 /**
@@ -347,6 +351,7 @@ fun RotateDialog(onRotate: (Float) -> Unit, onDismiss: () -> Unit) {
 @Composable
 fun ScreenshotDialog(surface: InkSurfaceView, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val c = Oi.colors
     var includeBackground by remember { mutableStateOf(true) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -356,67 +361,36 @@ fun ScreenshotDialog(surface: InkSurfaceView, onDismiss: () -> Unit) {
         bitmap = withContext(Dispatchers.Default) { job(screenshotRenderer) }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Screenshot of selection") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 420.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Squares only mean something when the picture is see-through.
-                    if (!includeBackground) Checkerboard(Modifier.matchParentSize())
-                    val image = bitmap
-                    if (image == null) {
-                        CircularProgressIndicator()
-                    } else {
-                        Image(
-                            image.asImageBitmap(), contentDescription = "Selection preview",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.padding(8.dp).heightIn(max = 400.dp),
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Include background", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (includeBackground) "Paper and its lines are included." else "Only the ink, on a transparent background.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = includeBackground, onCheckedChange = { includeBackground = it })
-                }
+    OiDialog(onDismiss = onDismiss, width = 480.dp, gap = 16.dp) {
+        DlgTitle("Screenshot of selection", Sym.Screenshot)
+        val shape = RoundedCornerShape(16.dp)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 400.dp).clip(shape).background(c.desk).border(1.dp, c.outline, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Squares only mean something when the picture is see-through.
+            if (!includeBackground) Checkerboard(Modifier.matchParentSize())
+            val image = bitmap
+            if (image == null) {
+                DlgSpinner(28.dp, 3.dp)
+            } else {
+                Image(
+                    image.asImageBitmap(), contentDescription = "Selection preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.padding(if (includeBackground) 0.dp else 12.dp).heightIn(max = 400.dp),
+                )
             }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    onClick = { bitmap?.let { copyImage(context, it) } },
-                    enabled = bitmap != null,
-                ) {
-                    Icon(Icons.Outlined.ContentCopy, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy")
-                }
-                FilledTonalButton(
-                    onClick = { bitmap?.let { shareImage(context, it) } },
-                    enabled = bitmap != null,
-                ) {
-                    Icon(Icons.Outlined.Share, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share")
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+        DlgSwitchRow(
+            "Include background",
+            if (includeBackground) "Paper and its lines are included." else "Only the ink, on a transparent background.",
+            includeBackground, { includeBackground = it },
+        )
+        DlgActions(start = { DlgButton("Close", onDismiss, DlgKind.Quiet) }) {
+            DlgButton("Copy", { bitmap?.let { copyImage(context, it) } }, DlgKind.Secondary, sym = Sym.ContentCopy, enabled = bitmap != null)
+            DlgButton("Share", { bitmap?.let { shareImage(context, it) } }, DlgKind.Primary, sym = Sym.Share, enabled = bitmap != null)
+        }
+    }
 }
 
 private val screenshotRenderer by lazy { Brushes.createOffscreenRenderer() }
@@ -432,7 +406,7 @@ private fun Checkerboard(modifier: Modifier) {
         while (y < size.height) {
             var x = if (row % 2 == 0) 0f else cell
             while (x < size.width) {
-                drawRect(Color(0xFFE6E8EB), Offset(x, y), Size(cell, cell))
+                drawRect(Color(0xFFE5E8F0), Offset(x, y), Size(cell, cell))
                 x += cell * 2
             }
             y += cell

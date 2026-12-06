@@ -6,26 +6,24 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import io.github.parthkinkar.openink.ai.Link
 
@@ -57,31 +55,37 @@ internal fun LinkButton(links: List<Link>, onOpened: () -> Unit) {
 fun LinkDialog(uri: String, onDismiss: () -> Unit, onOpened: () -> Unit = {}) {
     val context = LocalContext.current
     val mail = uri.startsWith("mailto:", ignoreCase = true)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Link, null) },
-        title = { Text(if (mail) "Write an email?" else "Open link?") },
-        text = { SelectionContainer { Text(if (mail) uri.substringAfter(':') else uri, style = MaterialTheme.typography.bodyLarge) } },
-        confirmButton = {
-            TextButton(onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    onOpened()
-                } catch (e: ActivityNotFoundException) {
-                    Toast.makeText(context, if (mail) "No email app found" else "No app can open this link", Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                }
-            }) { Text(if (mail) "Write" else "Open") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = {
-                    context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("Link", if (mail) uri.substringAfter(':') else uri))
+    val c = Oi.colors
+    val shown = if (mail) uri.substringAfter(':') else uri
+    OiDialog(onDismiss = onDismiss, width = 460.dp, gap = 14.dp) {
+        DlgTitle(if (mail) "Write an email?" else "Open link?", if (mail) Sym.Mail else Sym.Link)
+        val shape = RoundedCornerShape(14.dp)
+        Box(Modifier.fillMaxWidth().clip(shape).background(c.field).border(1.dp, c.outline, shape).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            SelectionContainer { Text(shown, style = aiText(14f, lineHeight = 20f), color = c.text) }
+        }
+        DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, padding = PaddingValues(horizontal = 14.dp)) }) {
+            DlgButton(
+                "Copy",
+                {
+                    context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("Link", shown))
                     Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
                     onDismiss()
-                }) { Text("Copy") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    )
+                },
+                DlgKind.Secondary, sym = Sym.ContentCopy, iconSize = 17.dp, padding = PaddingValues(start = 14.dp, end = 18.dp),
+            )
+            DlgButton(
+                if (mail) "Write" else "Open",
+                {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        onOpened()
+                    } catch (e: ActivityNotFoundException) {
+                        Toast.makeText(context, if (mail) "No email app found" else "No app can open this link", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }
+                },
+                DlgKind.Primary, sym = if (mail) Sym.Mail else Sym.ArrowForward, iconSize = 17.dp,
+            )
+        }
+    }
 }

@@ -185,7 +185,7 @@ private fun AiModelsRow(onClick: () -> Unit) {
  * selected one `primarySoft` with Semi Bold `onPrimarySoft` text, the rest Medium `textMuted`.
  */
 @Composable
-internal fun SettingsSegmented(options: List<String>, selected: Int, fontSize: Float, onSelect: (Int) -> Unit) {
+internal fun SettingsSegmented(options: List<String>, selected: Int, fontSize: Float, enabled: Boolean = true, onSelect: (Int) -> Unit) {
     val c = Oi.colors
     Row(
         Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(21.dp)).background(c.field).padding(4.dp),
@@ -197,7 +197,7 @@ internal fun SettingsSegmented(options: List<String>, selected: Int, fontSize: F
             Box(
                 Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
                     .background(if (on) c.primarySoft else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onSelect(i) },
+                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

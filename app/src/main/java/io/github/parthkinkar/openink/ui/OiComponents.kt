@@ -293,7 +293,7 @@ fun OiTextField(
 
 /** A dialog in the 2.0 style: `card` surface, 26 dp corners, 24 dp padding. */
 @Composable
-fun OiDialog(onDismiss: () -> Unit, width: Dp = 460.dp, content: @Composable ColumnScope.() -> Unit) {
+fun OiDialog(onDismiss: () -> Unit, width: Dp = 460.dp, gap: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
     val c = Oi.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -305,7 +305,7 @@ fun OiDialog(onDismiss: () -> Unit, width: Dp = 460.dp, content: @Composable Col
                 .background(c.card)
                 .border(1.dp, c.outline, RoundedCornerShape(26.dp))
                 .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
             content = content,
         )
     }

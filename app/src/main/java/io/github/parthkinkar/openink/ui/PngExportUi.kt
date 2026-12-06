@@ -13,23 +13,15 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -48,7 +40,6 @@ private val GALLERY_FOLDER = "${Environment.DIRECTORY_PICTURES}/Openink"
  * Where PNG pictures can go: the clipboard (a single picture), the Gallery, a file or folder the
  * user picks, or the share sheet. [onProgress] gets a status line while working (null = idle).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PngActions(
     pictures: List<PngExporter.Picture>,
@@ -56,6 +47,7 @@ fun PngActions(
     busy: Boolean,
     onProgress: (String?) -> Unit,
     onDone: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -120,39 +112,43 @@ fun PngActions(
         }
     }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (single != null) {
-            Action(Icons.Outlined.ContentCopy, "Copy", enabled) {
-                toCache { uris ->
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newUri(context.contentResolver, "Openink picture", uris.first()))
-                    toast("Picture copied")
+    // Where to: Copy (one picture only), Gallery, Save; then Cancel … Share.
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (single != null) {
+                Destination(Sym.ContentCopy, "Copy", enabled) {
+                    toCache { uris ->
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newUri(context.contentResolver, "Openink picture", uris.first()))
+                        toast("Picture copied")
+                    }
                 }
             }
-        }
-        Action(Icons.Outlined.Image, "Gallery", enabled) {
-            run({ picture -> addToGallery(context, picture.fileName) { render(picture, it) } }) { failed ->
-                report(failed, if (pictures.size == 1) "Saved to $GALLERY_FOLDER" else "${pictures.size} pictures saved to $GALLERY_FOLDER")
+            Destination(Sym.PhotoLibrary, "Gallery", enabled) {
+                run({ picture -> addToGallery(context, picture.fileName) { render(picture, it) } }) { failed ->
+                    report(failed, if (pictures.size == 1) "Saved to $GALLERY_FOLDER" else "${pictures.size} pictures saved to $GALLERY_FOLDER")
+                }
+            }
+            Destination(if (single != null) Sym.IosShare else Sym.FolderOpen, if (single != null) "Save…" else "Save to folder…", enabled) {
+                if (single != null) saveFile.launch(single.fileName) else saveFolder.launch(null)
             }
         }
-        Action(Icons.Outlined.SaveAlt, if (single != null) "Save…" else "Save to folder…", enabled) {
-            if (single != null) saveFile.launch(single.fileName) else saveFolder.launch(null)
-        }
-        FilledTonalButton(onClick = { toCache { sharePngs(context, it) } }, enabled = enabled) {
-            Icon(Icons.Outlined.Share, null)
-            Spacer(Modifier.width(6.dp))
-            Text("Share")
+        DlgActions(start = { DlgButton("Cancel", onCancel, DlgKind.Quiet) }) {
+            DlgButton(
+                "Share", { toCache { sharePngs(context, it) } }, DlgKind.Primary, sym = Sym.Share, enabled = enabled,
+                padding = PaddingValues(start = 20.dp, end = 24.dp),
+            )
         }
     }
 }
 
+/** One of the equal-width `field` buttons above Share. */
 @Composable
-private fun Action(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled) {
-        Icon(icon, null)
-        Spacer(Modifier.width(6.dp))
-        Text(label)
-    }
+private fun RowScope.Destination(sym: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    DlgButton(
+        label, onClick, DlgKind.Secondary, Modifier.weight(1f), sym = sym, enabled = enabled,
+        height = 40.dp, fontSize = 13.5f, iconSize = 17.dp, padding = PaddingValues(start = 12.dp, end = 14.dp),
+    )
 }
 
 /** Writes a file into the share folder and returns a content:// link other apps can read. */

@@ -279,6 +279,7 @@ internal fun TagsManagerDialog(state: LibraryRepository.State, library: LibraryR
                 confirmLabel = "Tag them",
                 onConfirm = { library.changeTags(painted.map { it.id }, emptyList(), listOf(tag.id), emptySet()); offer = null },
                 onDismiss = { offer = null },
+                danger = false,
             )
         }
     }

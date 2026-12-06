@@ -4,28 +4,22 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -137,16 +133,7 @@ fun PdfImportFlow(request: PdfImportRequest, onDone: (PdfImportResult?) -> Unit)
         else -> "Importing PDF $progress of $count…"
     }
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
-        Surface(shape = RoundedCornerShape(20.dp), tonalElevation = 3.dp) {
-            Row(
-                Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-                Text(label, style = MaterialTheme.typography.titleMedium)
-            }
-        }
+        DlgBusyCard(label)
     }
 }
 
@@ -158,43 +145,37 @@ private fun MultiPdfChoiceDialog(
     onChoose: (merge: Boolean) -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Import ${names.size} PDFs") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Make a notebook for each PDF, or merge them into one notebook in this order.")
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    itemsIndexed(names) { pos, name ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${pos + 1}.", Modifier.width(28.dp), style = MaterialTheme.typography.bodyMedium)
-                            Icon(Icons.Outlined.PictureAsPdf, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                name,
-                                Modifier.weight(1f).padding(start = 8.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            BarButton(onClick = { onMove(pos, pos - 1) }, enabled = pos > 0) {
-                                Icon(Icons.Outlined.KeyboardArrowUp, "Move up")
-                            }
-                            BarButton(onClick = { onMove(pos, pos + 1) }, enabled = pos < names.lastIndex) {
-                                Icon(Icons.Outlined.KeyboardArrowDown, "Move down")
-                            }
-                        }
-                    }
+    val c = Oi.colors
+    OiDialog(onDismiss = onCancel, width = 490.dp, gap = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DlgTitle("Import ${names.size} PDFs")
+            DlgText("Make a notebook for each PDF, or merge them into one notebook in this order.")
+        }
+        val shape = RoundedCornerShape(16.dp)
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(shape).background(c.field).border(1.dp, c.outline, shape)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            itemsIndexed(names) { pos, name ->
+                if (pos > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("${pos + 1}.", Modifier.width(22.dp), style = aiText(13.5f, FontWeight.SemiBold), color = c.textMuted)
+                    SymIcon(Sym.PictureAsPdf, size = 19.dp, tint = c.primary)
+                    Text(name, Modifier.weight(1f), style = aiText(13.5f, FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    OiIconButton(Sym.ExpandLess, "Move up", { onMove(pos, pos - 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos > 0)
+                    OiIconButton(Sym.ExpandMore, "Move down", { onMove(pos, pos + 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos < names.lastIndex)
                 }
             }
-        },
-        confirmButton = {
-            Row {
-                TextButton(onClick = { onChoose(false) }) { Text("One notebook each") }
-                TextButton(onClick = { onChoose(true) }) { Text("Merge into one") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
-    )
+        }
+        DlgActions(start = { DlgButton("Cancel", onCancel, DlgKind.Quiet, padding = PaddingValues(horizontal = 12.dp)) }) {
+            DlgButton("One notebook each", { onChoose(false) }, DlgKind.Secondary, fontSize = 13.5f, padding = PaddingValues(horizontal = 18.dp))
+            DlgButton("Merge into one", { onChoose(true) }, DlgKind.Primary, fontSize = 13.5f, padding = PaddingValues(horizontal = 20.dp))
+        }
+    }
 }
 
 /** The message for a single PDF that couldn't be imported. */

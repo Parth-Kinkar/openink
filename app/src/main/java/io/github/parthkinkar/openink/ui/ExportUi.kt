@@ -9,29 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +19,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -110,89 +89,61 @@ fun ExportDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy && pngProgress == null) onDismiss() },
-        title = { Text(if (pageIds == null) "Export" else "Export ${pagesLabel(pageIds.size)}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choice(ExportFormat.entries, format, { it.label }, enabled = !busy && pngProgress == null) { format = it }
-                if (png && canPickPages) {
-                    Text("Pages", style = MaterialTheme.typography.bodyLarge)
-                    Choice(listOf(false, true), allPages, { if (it) "All ${allPictures?.size} pages" else "This page" }) { allPages = it }
-                }
-                if (png) {
-                    Hint(
-                        when {
-                            kind == NotebookKind.CANVAS -> "One picture of everything on the canvas."
-                            pictures == null -> "Reading pages…"
-                            pictures.size == 1 -> "One picture."
-                            else -> "${pictures.size} pictures, one per page."
-                        },
-                    )
-                }
-                BackgroundSwitch(includeBackground, png) { includeBackground = it }
-                if (png) QualityChoice(quality) { quality = it }
-                if (!png && kind == NotebookKind.CANVAS) {
-                    Text("Canvas layout", style = MaterialTheme.typography.bodyLarge)
-                    PdfExporter.CanvasLayout.entries.forEach { option ->
-                        Row(
-                            Modifier.selectable(selected = layout == option, onClick = { layout = option }),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = layout == option, onClick = { layout = option })
-                            Text(option.label)
-                        }
-                    }
-                    Text(
-                        if (layout == PdfExporter.CanvasLayout.SPLIT_PAGES) "Wide content is shrunk to A4 width, then cut into pages."
-                        else "Everything on one page, sized to fit the content.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (busy) ProgressRow("Creating PDF…")
-                pngProgress?.let { ProgressRow(it) }
+    val onShare = {
+        busy = true
+        scope.launch {
+            val file = withContext(DiskDispatcher) {
+                runCatching { exportToShareFolder(context, app, notebookId, fileName, options) }.getOrNull()
             }
-        },
-        confirmButton = {
-            if (png) {
-                PngActions(
-                    pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
-                    busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss,
-                )
-            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { saveLauncher.launch(fileName) }, enabled = !busy) {
-                    Icon(Icons.Outlined.SaveAlt, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Save…")
-                }
-                FilledTonalButton(
-                    enabled = !busy,
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            val file = withContext(DiskDispatcher) {
-                                runCatching { exportToShareFolder(context, app, notebookId, fileName, options) }.getOrNull()
-                            }
-                            busy = false
-                            if (file == null) {
-                                Toast.makeText(context, "Couldn't create the PDF", Toast.LENGTH_SHORT).show()
-                            } else {
-                                sharePdf(context, file)
-                                onDismiss()
-                            }
-                        }
-                    },
-                ) {
-                    Icon(Icons.Outlined.Share, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share")
-                }
+            busy = false
+            if (file == null) {
+                Toast.makeText(context, "Couldn't create the PDF", Toast.LENGTH_SHORT).show()
+            } else {
+                sharePdf(context, file)
+                onDismiss()
             }
-        },
-        // Cancel also stops a long PNG export (between two pictures).
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
-    )
+        }
+        Unit
+    }
+
+    OiDialog(onDismiss = { if (!busy && pngProgress == null) onDismiss() }, width = 500.dp, gap = if (png) 16.dp else 18.dp) {
+        DlgTitle(if (pageIds == null) "Export" else "Export ${pagesLabel(pageIds.size)}")
+        ExportBody {
+            FormatChoice(format, enabled = !busy && pngProgress == null) { format = it }
+            if (png && canPickPages) {
+                ChoiceGroup(
+                    "Pages", listOf("This page", "All ${allPictures?.size} pages"), if (allPages) 1 else 0,
+                    hint = pictureCountHint(kind, pictures), enabled = pngProgress == null,
+                ) { allPages = it == 1 }
+            } else if (png) {
+                DlgHint(pictureCountHint(kind, pictures))
+            }
+            BackgroundSwitch(includeBackground, png, enabled = !busy && pngProgress == null) { includeBackground = it }
+            if (png) QualityChoice(quality, enabled = pngProgress == null) { quality = it }
+            if (!png && kind == NotebookKind.CANVAS) CanvasLayoutChoice(layout, enabled = !busy) { layout = it }
+            if (busy) DlgProgress("Creating PDF…")
+            pngProgress?.let { DlgProgress(it) }
+        }
+        if (png) {
+            // Cancel also stops a long PNG export (between two pictures).
+            PngActions(
+                pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
+                busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss, onCancel = onDismiss,
+            )
+        } else {
+            DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, enabled = !busy) }) {
+                DlgButton("Save…", { saveLauncher.launch(fileName) }, DlgKind.Secondary, sym = Sym.IosShare, enabled = !busy)
+                DlgButton("Share", onShare, DlgKind.Primary, sym = Sym.Share, enabled = !busy)
+            }
+        }
+    }
+}
+
+private fun pictureCountHint(kind: NotebookKind, pictures: List<PngExporter.Picture>?) = when {
+    kind == NotebookKind.CANVAS -> "One picture of everything on the canvas."
+    pictures == null -> "Reading pages…"
+    pictures.size == 1 -> "One picture."
+    else -> "${pictures.size} pictures, one per page."
 }
 
 private fun exportToShareFolder(context: Context, app: OpeninkApp, id: String, fileName: String, options: PdfExporter.Options): File {
@@ -289,119 +240,121 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Export ${notebooksLabel(notebooks.size)}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choice(ExportFormat.entries, format, { it.label }, enabled = !busy) { format = it }
-                Hint(
-                    if (!png) "One PDF per notebook."
-                    else pictures?.let { "${it.size} pictures: one per page, one per canvas." } ?: "Reading pages…",
-                )
-                BackgroundSwitch(includeBackground, png) { includeBackground = it }
-                if (png) QualityChoice(quality) { quality = it }
-                if (!png && hasCanvas) {
-                    Text("Canvas layout (infinite canvases)", style = MaterialTheme.typography.bodyLarge)
-                    PdfExporter.CanvasLayout.entries.forEach { option ->
-                        Row(
-                            Modifier.selectable(selected = layout == option, onClick = { layout = option }),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = layout == option, onClick = { layout = option })
-                            Text(option.label)
-                        }
-                    }
-                }
-                progress?.let { ProgressRow("Creating PDF ${it + 1} of ${notebooks.size}…") }
-                pngProgress?.let { ProgressRow(it) }
+    val shareAll = {
+        scope.launch {
+            val files = mutableListOf<File>()
+            val failed = exportAll { i, name ->
+                files += exportToShareFolder(context, app, notebooks[i].id, name, options)
             }
-        },
-        confirmButton = {
-            if (png) {
-                PngActions(
-                    pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
-                    busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss,
-                )
-            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { folderLauncher.launch(null) }, enabled = !busy) {
-                    Icon(Icons.Outlined.SaveAlt, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Save to folder…")
-                }
-                FilledTonalButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            val files = mutableListOf<File>()
-                            val failed = exportAll { i, name ->
-                                files += exportToShareFolder(context, app, notebooks[i].id, name, options)
-                            }
-                            if (files.isEmpty()) {
-                                Toast.makeText(context, "Couldn't create the PDFs", Toast.LENGTH_SHORT).show()
-                            } else {
-                                if (failed > 0) Toast.makeText(context, "Couldn't create $failed of ${notebooks.size} PDFs", Toast.LENGTH_SHORT).show()
-                                sharePdfs(context, files)
-                                onDismiss()
-                            }
-                        }
-                    },
-                ) {
-                    Icon(Icons.Outlined.Share, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share")
-                }
+            if (files.isEmpty()) {
+                Toast.makeText(context, "Couldn't create the PDFs", Toast.LENGTH_SHORT).show()
+            } else {
+                if (failed > 0) Toast.makeText(context, "Couldn't create $failed of ${notebooks.size} PDFs", Toast.LENGTH_SHORT).show()
+                sharePdfs(context, files)
+                onDismiss()
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = progress == null) { Text("Cancel") } },
+        }
+        Unit
+    }
+
+    OiDialog(onDismiss = { if (!busy) onDismiss() }, width = 500.dp, gap = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            DlgTitle("Export ${notebooksLabel(notebooks.size)}")
+            DlgText(
+                if (!png) "One PDF per notebook."
+                else pictures?.let { "${it.size} pictures: one per page, one per canvas." } ?: "Reading pages…",
+            )
+        }
+        ExportBody {
+            FormatChoice(format, enabled = !busy) { format = it }
+            BackgroundSwitch(includeBackground, png, enabled = !busy) { includeBackground = it }
+            if (png) QualityChoice(quality, enabled = !busy) { quality = it }
+            if (!png && hasCanvas) CanvasLayoutChoice(layout, enabled = !busy, label = "Canvas layout (infinite canvases)") { layout = it }
+            progress?.let { DlgProgress("Creating PDF ${it + 1} of ${notebooks.size}…") }
+            pngProgress?.let { DlgProgress(it) }
+        }
+        if (png) {
+            PngActions(
+                pictures.orEmpty(), PngExporter.Options(includeBackground, quality),
+                busy = pngProgress != null, onProgress = { pngProgress = it }, onDone = onDismiss, onCancel = onDismiss,
+            )
+        } else {
+            DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, enabled = progress == null) }) {
+                DlgButton("Save to folder…", { folderLauncher.launch(null) }, DlgKind.Secondary, sym = Sym.FolderOpen, enabled = !busy)
+                DlgButton("Share", shareAll, DlgKind.Primary, sym = Sym.Share, enabled = !busy)
+            }
+        }
+    }
+}
+
+/** The options part of an export dialog: scrolls when the screen is short, the buttons stay. */
+@Composable
+private fun ColumnScope.ExportBody(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
     )
 }
 
 @Composable
-private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, enabled: Boolean = true, onPick: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onPick(option) },
-                enabled = enabled,
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-            ) { Text(label(option)) }
+private fun FormatChoice(format: ExportFormat, enabled: Boolean, onPick: (ExportFormat) -> Unit) {
+    SettingsSegmented(listOf("PDF", "PNG"), ExportFormat.entries.indexOf(format), fontSize = 13.5f, enabled = enabled) {
+        onPick(ExportFormat.entries[it])
+    }
+}
+
+/** "PAGES" / "QUALITY": caps label, segmented pill, hint. */
+@Composable
+private fun ChoiceGroup(label: String, options: List<String>, selected: Int, hint: String, enabled: Boolean = true, onPick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DlgCaps(label)
+        SettingsSegmented(options, selected, fontSize = 13.5f, enabled = enabled, onSelect = onPick)
+        DlgHint(hint)
+    }
+}
+
+@Composable
+private fun CanvasLayoutChoice(
+    layout: PdfExporter.CanvasLayout,
+    enabled: Boolean,
+    label: String = "Canvas layout",
+    onPick: (PdfExporter.CanvasLayout) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DlgCaps(label)
+        PdfExporter.CanvasLayout.entries.forEach { option ->
+            DlgRadioCard(
+                option.label,
+                if (option == PdfExporter.CanvasLayout.SPLIT_PAGES) "Wide content is shrunk to A4 width, then cut into pages."
+                else "Everything on one page, sized to fit the content.",
+                selected = layout == option, enabled = enabled,
+            ) { onPick(option) }
         }
     }
 }
 
 @Composable
-private fun BackgroundSwitch(checked: Boolean, png: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Include paper background", style = MaterialTheme.typography.bodyLarge)
-            Hint(
-                when {
-                    checked -> "Paper colour and its lines, grid or dots are included."
-                    png -> "Only ink and objects, on a transparent (see-through) background."
-                    else -> "Ink and objects on plain white."
-                },
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+private fun BackgroundSwitch(checked: Boolean, png: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    DlgSwitchRow(
+        "Include paper background",
+        when {
+            checked -> "Paper colour and its lines, grid or dots are included."
+            png -> "Only ink and objects, on a transparent (see-through) background."
+            else -> "Ink and objects on plain white."
+        },
+        checked, onChange, enabled,
+    )
 }
 
 @Composable
-private fun QualityChoice(quality: PngExporter.Quality, onPick: (PngExporter.Quality) -> Unit) {
-    Text("Quality", style = MaterialTheme.typography.bodyLarge)
-    Choice(PngExporter.Quality.entries, quality, { it.label }, onPick = onPick)
-    Hint(if (quality == PngExporter.Quality.HIGH) "Sharp when zoomed in; larger files." else "Smaller files, good for chats.")
-}
-
-@Composable
-private fun ProgressRow(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(12.dp))
-        Text(text)
-    }
+private fun QualityChoice(quality: PngExporter.Quality, enabled: Boolean, onPick: (PngExporter.Quality) -> Unit) {
+    val options = listOf(PngExporter.Quality.HIGH, PngExporter.Quality.STANDARD)
+    ChoiceGroup(
+        "Quality", listOf("High", "Smaller"), options.indexOf(quality),
+        hint = if (quality == PngExporter.Quality.HIGH) "Sharp when zoomed in; larger files." else "Smaller files, good for chats.",
+        enabled = enabled,
+    ) { onPick(options[it]) }
 }
 
 private fun sharePdfs(context: Context, files: List<File>) {

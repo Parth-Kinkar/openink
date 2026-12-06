@@ -410,9 +410,3 @@ private fun ToolList(settings: AppSettings, repo: SettingsRepository) {
         }
     }
 }
-
-/** A small `onSurfaceVariant` hint under a Material control (export dialogs). */
-@Composable
-internal fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
