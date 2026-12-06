@@ -124,7 +124,6 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- A new app icon (version 2.0)
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.

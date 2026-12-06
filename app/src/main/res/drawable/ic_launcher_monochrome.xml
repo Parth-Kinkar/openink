@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour layer for Android's themed icons: the nib with its slit and breather hole cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.32727273" android:scaleY="0.32727273">
+        <path android:fillColor="#FFFFFF" android:fillAlpha="0.3" android:pathData="M110,34 C110,34 162,84 162,122 C162,150.7 138.7,174 110,174 C81.3,174 58,150.7 58,122 C58,84 110,34 110,34 Z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M110,52 L142,108 L128,144 L92,144 L78,108 Z M107.75,60.25 A2.25,2.25 0 0 1 112.25,60.25 L112.25,101.37 A7,7 0 1 1 107.75,101.37 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M96.5,150 L123.5,150 A4.5,4.5 0 0 1 123.5,159 L96.5,159 A4.5,4.5 0 0 1 96.5,150 Z" />
+    </group>
+</vector>

@@ -1,4 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
-  <rect x="18" y="18" width="72" height="72" rx="18" fill="#2F3EA8"/>
-  <path transform="translate(54 53) scale(0.9) translate(-54 -53)" fill="#FFFFFF" fill-rule="evenodd" d="M54,23 C54,23 74,46 74,62 C74,73 65,82 54,82 C43,82 34,73 34,62 C34,46 54,23 54,23 Z M54,42 L64,60 L59,71 L49,71 L44,60 Z M53.2,43.5 L54.8,43.5 L54.8,56.2 L53.2,56.2 Z M54,56.2 C55.8,56.2 57.3,57.7 57.3,59.5 C57.3,61.3 55.8,62.8 54,62.8 C52.2,62.8 50.7,61.3 50.7,59.5 C50.7,57.7 52.2,56.2 54,56.2 Z M49,73 L59,73 L59,76 L49,76 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 220 220">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="220" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E2B85"/><stop offset="0.5" stop-color="#3B5BDB"/><stop offset="1" stop-color="#5C7CFA"/>
+    </linearGradient>
+  </defs>
+  <rect width="220" height="220" rx="48" fill="url(#bg)"/>
+  <path fill="#FFFFFF" fill-opacity="0.141" d="M110,34 C110,34 162,84 162,122 C162,150.7 138.7,174 110,174 C81.3,174 58,150.7 58,122 C58,84 110,34 110,34 Z"/>
+  <path fill="#FFFFFF" d="M110,52 L142,108 L128,144 L92,144 L78,108 Z"/>
+  <path fill="#FFFFFF" d="M96.5,150 L123.5,150 A4.5,4.5 0 0 1 123.5,159 L96.5,159 A4.5,4.5 0 0 1 96.5,150 Z"/>
+  <path fill="#2E4AC4" d="M107.75,54.25 A2.25,2.25 0 0 1 112.25,54.25 L112.25,103.75 A2.25,2.25 0 0 1 107.75,103.75 Z"/>
+  <path fill="#2E4AC4" d="M117,108 A7,7 0 1 1 103,108 A7,7 0 1 1 117,108 Z"/>
 </svg>

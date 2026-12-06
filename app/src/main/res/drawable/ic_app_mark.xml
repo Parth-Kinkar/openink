@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app mark inside the app (library sidebar, rail, welcome): the launcher icon as a rounded square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="220dp" android:height="220dp"
+    android:viewportWidth="220" android:viewportHeight="220">
+    <path android:pathData="M48,0 L172,0 A48,48 0 0 1 220,48 L220,172 A48,48 0 0 1 172,220 L48,220 A48,48 0 0 1 0,172 L0,48 A48,48 0 0 1 48,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="220" android:endY="220">
+                <item android:offset="0" android:color="#FF1E2B85" />
+                <item android:offset="0.5" android:color="#FF3B5BDB" />
+                <item android:offset="1" android:color="#FF5C7CFA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.141" android:pathData="M110,34 C110,34 162,84 162,122 C162,150.7 138.7,174 110,174 C81.3,174 58,150.7 58,122 C58,84 110,34 110,34 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M110,52 L142,108 L128,144 L92,144 L78,108 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M96.5,150 L123.5,150 A4.5,4.5 0 0 1 123.5,159 L96.5,159 A4.5,4.5 0 0 1 96.5,150 Z" />
+    <path android:fillColor="#2E4AC4" android:pathData="M107.75,54.25 A2.25,2.25 0 0 1 112.25,54.25 L112.25,103.75 A2.25,2.25 0 0 1 107.75,103.75 Z" />
+    <path android:fillColor="#2E4AC4" android:pathData="M117,108 A7,7 0 1 1 103,108 A7,7 0 1 1 117,108 Z" />
+</vector>

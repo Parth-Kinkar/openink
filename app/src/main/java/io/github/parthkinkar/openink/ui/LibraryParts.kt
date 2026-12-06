@@ -689,13 +689,13 @@ private fun RailItem(sym: String, label: String, selected: Boolean, onClick: () 
     }
 }
 
-/** The app mark: indigo rounded square with a pen nib. */
+/** The app mark ("Precision Nib", same drawing as the launcher icon). */
 @Composable
 internal fun AppLogo(size: Dp) {
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.29f)).background(Brush.linearGradient(listOf(Color(0xFF5B78FF), Color(0xFF2F3EA8)))),
-        contentAlignment = Alignment.Center,
-    ) { SymIcon(Sym.InkPen, size = size * 0.58f, tint = Color.White, filled = true) }
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(io.github.parthkinkar.openink.R.drawable.ic_app_mark),
+        contentDescription = null, modifier = Modifier.size(size),
+    )
 }
 
 private fun Modifier.drawRightLine(color: Color) = this.drawBehind {
