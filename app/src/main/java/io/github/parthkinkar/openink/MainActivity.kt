@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import io.github.parthkinkar.openink.ui.EditorScreen
 import io.github.parthkinkar.openink.ui.LibraryScreen
@@ -139,17 +140,22 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val notebookId = openNotebookId
+                // Keeps the library's own saved state (page, search, tag filter, scroll spots) while
+                // a notebook is open, so closing it returns to the view the user left.
+                val libraryState = rememberSaveableStateHolder()
                 // The app-wide Surface gives all text the theme's colour (light text in dark mode).
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize()) {
                     if (notebookId == null) {
-                        LibraryScreen(
-                            folderId = folderId,
-                            onOpenFolder = { folderId = it },
-                            onOpenNotebook = { openNotebookId = it },
-                            onOpenSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
-                            onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
-                        )
+                        libraryState.SaveableStateProvider("library") {
+                            LibraryScreen(
+                                folderId = folderId,
+                                onOpenFolder = { folderId = it },
+                                onOpenNotebook = { openNotebookId = it },
+                                onOpenSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
+                                onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
+                            )
+                        }
                     } else {
                         // key: switching notebooks (note picker) builds a fresh editor for the new one.
                         key(notebookId) {

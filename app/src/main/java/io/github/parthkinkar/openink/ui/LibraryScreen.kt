@@ -40,8 +40,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -142,6 +144,23 @@ private fun matchSummary(hits: List<SearchHit>, query: String): String {
     return "$where“$snippet”$more"
 }
 
+/** Scroll spots of the library's views ("view key" → first visible item, its offset), as one saveable string. */
+private val ScrollSpotsSaver = Saver<MutableMap<String, IntArray>, String>(
+    save = { m -> m.entries.joinToString("\n") { (k, v) -> "$k\t${v[0]}\t${v[1]}" } },
+    restore = { s ->
+        s.lines().mapNotNull { line ->
+            val p = line.split('\t')
+            if (p.size == 3) p[0] to intArrayOf(p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0) else null
+        }.toMap(mutableMapOf())
+    },
+)
+
+/** The last search inside notebooks, so a search the user comes back to shows its results at once. */
+private object LastSearch {
+    var query = ""
+    var hits: Map<String, List<SearchHit>> = emptyMap()
+}
+
 @Composable
 fun LibraryScreen(
     folderId: String?,
@@ -165,6 +184,7 @@ fun LibraryScreen(
     val page = LibraryPage.valueOf(pageName)
 
     var query by rememberSaveable { mutableStateOf("") }
+    val scrollSpots = rememberSaveable(saver = ScrollSpotsSaver) { mutableMapOf<String, IntArray>() }
     var tagFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
     val q = query.trim()
@@ -190,10 +210,13 @@ fun LibraryScreen(
     // Matches inside notebooks (handwriting, text boxes, PDF text), from the search index.
     val ai by app.ai.state.collectAsState()
     LaunchedEffect(Unit) { app.ai.requestIndex() }
-    val contentHits by produceState(emptyMap<String, List<SearchHit>>(), q, state.notebooks, ai.indexVersion) {
+    // Starts from the last result for the same words: coming back from a notebook, the results are
+    // there at once, so the list keeps its scroll spot.
+    val contentHits by produceState(LastSearch.hits.takeIf { LastSearch.query == q && q.isNotEmpty() } ?: emptyMap(), q, state.notebooks, ai.indexVersion) {
         if (q.isEmpty()) value = emptyMap() else {
             delay(200)
             value = app.ai.search(q, state.notebooks.map { it.id })
+            LastSearch.query = q; LastSearch.hits = value
         }
     }
 
@@ -344,7 +367,14 @@ fun LibraryScreen(
                 }
 
                 // ---- Dragging (folder pages): reorder, or drop onto a folder to move into it ----
-                val gridState = remember(currentId, page, list, tagged, searching) { LazyGridState() }
+                // Each view (folder, page, grid or list, search, tags) keeps its own scroll spot, so
+                // going back to it (closing a notebook, leaving a subfolder) lands where the user was.
+                val spotKey = "$currentId|$page|$list|$tagged|$searching"
+                val gridState = remember(spotKey) { scrollSpots[spotKey]?.let { LazyGridState(it[0], it[1]) } ?: LazyGridState() }
+                LaunchedEffect(gridState) {
+                    snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                        .collect { (i, o) -> scrollSpots[spotKey] = intArrayOf(i, o) }
+                }
                 var dragKey by remember { mutableStateOf<String?>(null) }
                 var dragOrder by remember { mutableStateOf<List<Entry>?>(null) }
                 var dropFolderId by remember { mutableStateOf<String?>(null) }
