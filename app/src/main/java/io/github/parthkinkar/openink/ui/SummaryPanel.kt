@@ -6,44 +6,35 @@ import android.graphics.RectF
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.TextFields
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -54,9 +45,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.CANVAS_REGION
@@ -108,7 +110,7 @@ private sealed interface Phase {
     data object ReadingNotes : Phase
     data class LoadingModel(val name: String) : Phase
     data class ReadingPart(val part: Int, val parts: Int) : Phase
-    data class Writing(val text: String) : Phase
+    data class Writing(val text: String, val title: String = "") : Phase
     data class Done(val text: String, val title: String, val by: String, val cloud: Boolean) : Phase
     data class Failed(val message: String) : Phase
 }
@@ -302,21 +304,22 @@ fun SummaryPanel(
                     return@launch
                 }
                 val pageText = if (task == AiTask.EXPLAIN) selectionPageText() else ""
+                val title = titleFor(range, text)
                 val image = picture(range)
                 val model = generator()
-                phase = Phase.Writing("")
+                phase = Phase.Writing("", title)
                 val result = if (task == AiTask.EXPLAIN) {
-                    Explainer.explain(model, text, pageText, image) { phase = Phase.Writing(it) }
+                    Explainer.explain(model, text, pageText, image) { phase = Phase.Writing(it, title) }
                 } else {
                     Summarizer.summarize(model, text, style, image) { p ->
                         phase = when (p) {
                             is Summarizer.Progress.Reading -> Phase.ReadingPart(p.part, p.parts)
-                            is Summarizer.Progress.Writing -> Phase.Writing(p.text)
+                            is Summarizer.Progress.Writing -> Phase.Writing(p.text, title)
                         }
                     }
                 }
                 phase = if (result.isBlank()) Phase.Failed("The model didn't write anything. Try again or pick another style.")
-                else Phase.Done(result, titleFor(range, text), model.label, cloud != null)
+                else Phase.Done(result, title, model.label, cloud != null)
             } catch (e: CancellationException) {
                 phase = Phase.Idle
                 throw e
@@ -331,196 +334,239 @@ fun SummaryPanel(
         }
     }
 
+
     askConsent?.let { provider ->
-        AlertDialog(
-            onDismissRequest = { askConsent = null },
-            title = { Text("Send notes to ${provider.title}?") },
-            text = {
-                Text(
-                    "The text of what you summarise or explain" + (if (settings.cloudSendPicture) ", and a picture of the page," else "") +
-                        " will be sent to ${provider.company} (${provider.title}) with your API key, and billed to your account there. " +
-                        "${provider.company}'s terms and privacy policy apply. Openink itself receives nothing.\n\n" +
-                        (if (provider == CloudProvider.GEMINI) "With a free Gemini key, Google may use what you send to improve its products, and people may read it; " +
-                            "with billing set up on the key, it doesn't.\n\n" else "") +
-                        "Only asked once; switch back to \"This tablet\" any time to keep everything on the tablet.",
-                )
+        CloudConsentDialog(
+            provider = provider,
+            withPicture = settings.cloudSendPicture,
+            onSend = {
+                app.settings.addCloudConsent(provider.name)
+                askConsent = null
+                // The consent is saved in the background; start once it's in.
+                scope.launch {
+                    app.settings.state.first { provider.name in it.cloudConsent }
+                    start()
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    app.settings.addCloudConsent(provider.name)
-                    askConsent = null
-                    // The consent is saved in the background; start once it's in.
-                    scope.launch {
-                        app.settings.state.first { provider.name in it.cloudConsent }
-                        start()
-                    }
-                }) { Text("Send") }
-            },
-            dismissButton = { TextButton(onClick = { askConsent = null }) { Text("Cancel") } },
+            onDismiss = { askConsent = null },
         )
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 2.dp,
-        shadowElevation = 8.dp,
-        modifier = modifier.width(380.dp).fillMaxHeight()
+    val c = Oi.colors
+    val rangeOk = task == AiTask.EXPLAIN || what != SummaryScope.PAGES || pageRange() != null
+    val canStart = (cloud != null || modelReady) && rangeOk
+    val currentRange = when (what) {
+        SummaryScope.PAGE -> paged?.currentPageIndex()?.let { it..it }
+        SummaryScope.PAGES -> pageRange()
+        else -> null
+    }
+    val pictureOn = cloud != null && settings.cloudSendPicture && pictureTarget(currentRange) != null
+    // FigCraft "AI": 396 dp beside the landscape page, 380 dp in portrait.
+    val panelWidth = if (LocalConfiguration.current.screenWidthDp >= 1100) 396.dp else 380.dp
+    val shape = RoundedCornerShape(24.dp)
+
+    Column(
+        modifier
+            .width(panelWidth)
+            .fillMaxHeight()
+            .shadow(20.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(shape)
+            .background(c.card)
+            .border(1.dp, c.outline, shape)
             // Swallow touches so they don't reach the page under the panel.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Column(Modifier.fillMaxHeight()) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(task.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close AI panel") }
+        // Header: sparkle badge, task title, close.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                SymIcon(Sym.AutoAwesome, size = 18.dp, tint = c.onPrimarySoft, filled = true)
             }
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // A selection can be summarised or explained.
-                if (source != AiPanelSource.Notebook) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AiTask.entries.forEach { t ->
-                            FilterChip(selected = task == t, onClick = { task = t; phase = Phase.Idle }, label = { Text(t.label) }, enabled = !busy)
-                        }
-                    }
-                }
-                if (task == AiTask.EXPLAIN) {
-                    textSource?.let { Quote(it.text) }
-                    Hint("Explains the selection in simple words, with the rest of its page as context.")
-                } else {
-                    Label("What")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(task.label, style = OiType.Section.copy(fontSize = 19.sp), color = c.text, modifier = Modifier.weight(1f))
+            OiIconButton(Sym.Close, "Close AI panel", onClose, size = 36.dp, iconSize = 18.dp)
+        }
+        PanelDivider()
+
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // A selection can be summarised or explained.
+            if (source != AiPanelSource.Notebook) {
+                TaskSwitcher(task, enabled = !busy) { task = it; phase = Phase.Idle }
+            }
+            if (task == AiTask.EXPLAIN) {
+                textSource?.let { Quote(it.text) }
+                AiHint("Explains the selection in simple words, with the rest of its page as context.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CapsLabel("What")
+                    ChipRow {
                         scopes.forEach { s ->
                             val label = if (s == SummaryScope.SELECTION && textSource != null) "Selected text" else s.label
-                            FilterChip(selected = what == s, onClick = { what = s }, label = { Text(label) }, enabled = !busy)
+                            AiChip(label, what == s, enabled = !busy) { what = s }
                         }
                     }
                     if (what == SummaryScope.PAGES) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("From page ")
-                            PageField(fromPage, { fromPage = it }, enabled = !busy)
-                            Text(" to ")
-                            PageField(toPage, { toPage = it }, enabled = !busy)
-                            Text(" of $pageCount")
+                        val invalid = pageRange() == null
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RangeText("From page")
+                            PageField(fromPage, { fromPage = it }, enabled = !busy, invalid = invalid)
+                            RangeText("to")
+                            PageField(toPage, { toPage = it }, enabled = !busy, invalid = invalid)
+                            RangeText("of $pageCount")
                         }
-                        if (pageRange() == null) Hint("Enter page numbers from 1 to $pageCount, the first one not after the second.")
-                    }
-                    Label("Style")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SummaryStyle.entries.forEach { s ->
-                            FilterChip(selected = style == s, onClick = { style = s }, label = { Text(s.label) }, enabled = !busy)
-                        }
+                        if (invalid) AiHint("Enter page numbers from 1 to $pageCount, the first one not after the second.", color = c.danger)
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CapsLabel("Style")
+                    ChipRow {
+                        SummaryStyle.entries.forEach { s -> AiChip(s.label, style == s, enabled = !busy) { style = s } }
+                    }
+                }
+            }
 
-                // This tablet, or Claude / Gemini with the user's key.
-                if (cloudState.keys.isNotEmpty()) {
-                    Label("Use")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = cloud == null, onClick = { app.settings.setAiEngine(CloudAi.LOCAL) }, label = { Text("This tablet") }, enabled = !busy)
+            // This tablet, or Claude / Gemini with the user's key.
+            if (cloudState.keys.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CapsLabel("Use", Modifier.weight(1f))
+                        AiModelsLink(onOpenAiModels)
+                    }
+                    ChipRow {
+                        AiChip("This tablet", cloud == null, enabled = !busy) { app.settings.setAiEngine(CloudAi.LOCAL) }
                         CloudProvider.entries.filter { it in cloudState.keys }.forEach { p ->
-                            FilterChip(selected = cloud == p, onClick = { app.settings.setAiEngine(p.name) }, label = { Text(p.title) }, enabled = !busy)
+                            AiChip(p.title, cloud == p, enabled = !busy) { app.settings.setAiEngine(p.name) }
                         }
                     }
                     if (cloud != null) {
-                        Hint("Sent to ${cloud.company} with your key (${app.cloud.chosenModel(cloud)}). Needs the internet.")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Send a picture of the page too", style = MaterialTheme.typography.bodyMedium)
-                                Hint(
-                                    if (task == AiTask.SUMMARIZE && what in setOf(SummaryScope.NOTEBOOK, SummaryScope.PAGES)) "Only for one page or a selection; text only here."
-                                    else if (paged == null && selectionScope) "Not for a selection on the canvas; text only."
-                                    else "Reads handwriting, formulas and drawings better.",
-                                )
-                            }
-                            Switch(checked = settings.cloudSendPicture, onCheckedChange = app.settings::setCloudSendPicture, enabled = !busy)
-                        }
-                    }
-                }
-
-                // Handwriting is read by handwriting recognition; without it only typed and PDF text is used.
-                if (!settings.handwritingOn) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Handwriting recognition is off, so only typed text and PDF text are used.", style = MaterialTheme.typography.bodyMedium)
-                            Hint(AI_CONSENT)
-                            TextButton(onClick = { app.ai.setHandwriting(true) }) { Text("Turn on handwriting recognition") }
-                        }
-                    }
-                } else if (ai.handwriting == ModelState.DOWNLOADING) {
-                    Hint("Getting the handwriting model ready…")
-                }
-
-                if (cloud == null && !modelReady) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("No AI model on this tablet yet", style = MaterialTheme.typography.titleSmall)
-                            Hint(
-                                "Summaries and explanations are written on this tablet by a model you download once (${model.name} is chosen, " +
-                                    "${io.github.parthkinkar.openink.ai.models.formatBytes(model.sizeBytes)}). Or add your own Claude or Gemini key there.",
-                            )
-                            TextButton(onClick = onOpenAiModels) { Text("Open AI models") }
-                        }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (busy) {
-                            OutlinedButton(onClick = { job?.cancel() }) { Text("Stop") }
-                        } else {
-                            Button(onClick = ::start, enabled = task == AiTask.EXPLAIN || what != SummaryScope.PAGES || pageRange() != null) {
-                                Text((if (phase is Phase.Done) "${task.label} again" else task.label))
+                        InsetCard(Modifier.fillMaxWidth(), radius = 16.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), gap = 10.dp) {
+                            AiHint("Sent to ${cloud.company} with your key (${app.cloud.chosenModel(cloud)}). Needs the internet.")
+                            PanelDivider()
+                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Send a picture of the page too", style = Inter(13.5f, FontWeight.Medium), color = c.text)
+                                    Text(
+                                        if (task == AiTask.SUMMARIZE && what in setOf(SummaryScope.NOTEBOOK, SummaryScope.PAGES)) "Only for one page or a selection; text only here."
+                                        else if (paged == null && selectionScope) "Not for a selection on the canvas; text only."
+                                        else "Reads handwriting, formulas and drawings better.",
+                                        style = Inter(11.5f, lineHeight = 16f), color = c.textMuted,
+                                    )
+                                }
+                                PanelSwitch(settings.cloudSendPicture, app.settings::setCloudSendPicture, enabled = !busy)
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Hint(if (cloud != null) "${cloud.title}, with your key" else "${model.name}, on this tablet")
-                    }
-                    if (cloud == null && cloudState.keys.isEmpty()) {
-                        Hint("Or use Claude or Gemini with your own API key: Settings → AI models.")
                     }
                 }
+            }
 
-                when (val p = phase) {
-                    Phase.Idle -> {}
-                    Phase.ReadingNotes -> Working("Reading your notes…")
-                    is Phase.LoadingModel -> Working("Loading ${p.name}… (up to 15 s the first time)")
-                    is Phase.ReadingPart -> {
-                        LinearProgressIndicator(progress = { (p.part - 1f) / p.parts }, modifier = Modifier.fillMaxWidth())
-                        Hint("Long notes: reading part ${p.part} of ${p.parts}, then writing the summary…")
-                    }
-                    is Phase.Writing -> {
-                        if (p.text.isEmpty()) Working(if (cloud != null) "Waiting for ${cloud.title}…" else "Writing…") else SummaryText(p.text + " ▍")
-                    }
-                    is Phase.Done -> {
-                        SummaryText(p.text)
-                        val full = p.title + "\n\n" + p.text
-                        Placement(
-                            canEdit = !viewOnly,
-                            onPage = paged != null && (task == AiTask.SUMMARIZE && !selectionScope || task == AiTask.EXPLAIN),
-                            onAddPage = {
-                                val p0 = paged ?: return@Placement
-                                val added = p0.addTextPages(p0.currentPageIndex(), full)
-                                Toast.makeText(context, if (added == 1) "Added as a new page" else "Added on $added new pages", Toast.LENGTH_SHORT).show()
-                            },
-                            onTextBox = {
-                                onTextBoxAdded()
-                                placeTextBox(surface, selectionBounds, full)
-                                Toast.makeText(context, "Added as a text box: drag it to move it", Toast.LENGTH_SHORT).show()
-                            },
-                            onCopy = {
-                                context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText(p.title, full))
-                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                        Hint(
-                            "Written by AI (${p.by}): it can miss or get things wrong, so check it against your notes.",
-                        )
-                    }
-                    is Phase.Failed -> Text(p.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            // Handwriting is read by handwriting recognition; without it only typed and PDF text is used.
+            if (!settings.handwritingOn) {
+                SetupBanner(
+                    title = "Handwriting recognition is off, so only typed text and PDF text are used.",
+                    body = AI_CONSENT,
+                    action = "Turn on handwriting recognition",
+                    onAction = { app.ai.setHandwriting(true) },
+                )
+            } else if (ai.handwriting == ModelState.DOWNLOADING) {
+                StatusPill("Getting the handwriting model ready…")
+            }
+
+            if (cloud == null && !modelReady) {
+                SetupBanner(
+                    title = "No AI model on this tablet yet",
+                    body = "Summaries and explanations are written on this tablet by a model you download once (${model.name} is chosen, " +
+                        "${io.github.parthkinkar.openink.ai.models.formatBytes(model.sizeBytes)}). Or add your own Claude or Gemini key there.",
+                    action = "Open AI models",
+                    onAction = onOpenAiModels,
+                )
+            } else if (cloudState.keys.isEmpty() && phase == Phase.Idle) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AiHint("Or use Claude or Gemini with your own API key.", Modifier.weight(1f))
+                    AiModelsLink(onOpenAiModels)
                 }
-                Spacer(Modifier.size(8.dp))
+            }
+
+            when (val p = phase) {
+                Phase.Idle -> {}
+                Phase.ReadingNotes -> StatusPill("Reading your notes…")
+                is Phase.LoadingModel -> StatusPill("Loading ${p.name}… (up to 15 s the first time)")
+                is Phase.ReadingPart -> InsetCard(Modifier.fillMaxWidth(), radius = 14.dp, padding = PaddingValues(12.dp), gap = 8.dp) {
+                    Text("Long notes · reading part ${p.part} of ${p.parts}", style = Inter(12.5f, FontWeight.SemiBold), color = c.text)
+                    ProgressTrack((p.part - 1f) / p.parts)
+                    Text("Then writing the summary in your chosen style…", style = Inter(11.5f), color = c.textMuted)
+                }
+                is Phase.Writing -> {
+                    if (p.text.isEmpty()) StatusPill(if (cloud != null) "Waiting for ${cloud.title}…" else "Writing…")
+                    else ResultCard(p.title, p.text + " ▍", streaming = true)
+                }
+                is Phase.Done -> {
+                    ResultCard(p.title, p.text, streaming = false)
+                    val full = p.title + "\n\n" + p.text
+                    Placement(
+                        canEdit = !viewOnly,
+                        onPage = paged != null && (task == AiTask.SUMMARIZE && !selectionScope || task == AiTask.EXPLAIN),
+                        onAddPage = {
+                            val p0 = paged ?: return@Placement
+                            val added = p0.addTextPages(p0.currentPageIndex(), full)
+                            Toast.makeText(context, if (added == 1) "Added as a new page" else "Added on $added new pages", Toast.LENGTH_SHORT).show()
+                        },
+                        onTextBox = {
+                            onTextBoxAdded()
+                            placeTextBox(surface, selectionBounds, full)
+                            Toast.makeText(context, "Added as a text box: drag it to move it", Toast.LENGTH_SHORT).show()
+                        },
+                        onCopy = {
+                            context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText(p.title, full))
+                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    Text(
+                        "Written by AI (${p.by}): it can miss or get things wrong, so check it against your notes.",
+                        style = Inter(11.5f, lineHeight = 16f), color = c.textMuted,
+                    )
+                }
+                is Phase.Failed -> FailedBanner(p.message)
+            }
+        }
+
+        // Footer: who writes it, and the main action.
+        PanelDivider()
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(cloud?.title ?: model.name, style = Inter(13f, FontWeight.SemiBold), color = c.text, maxLines = 1)
+                val status = when (val p = phase) {
+                    Phase.ReadingNotes -> "Reading your notes…"
+                    is Phase.LoadingModel -> "Loading the model…"
+                    is Phase.ReadingPart -> "Reading part ${p.part} of ${p.parts}…"
+                    is Phase.Writing -> "Writing…"
+                    else -> null
+                }
+                Text(
+                    status ?: when {
+                        cloud != null -> app.cloud.chosenModel(cloud) + (if (pictureOn) " · Page image on" else " · With your key")
+                        !modelReady -> "Download needed"
+                        else -> "On this tablet"
+                    },
+                    style = Inter(11.5f, if (status != null) FontWeight.Medium else FontWeight.Normal),
+                    color = if (status != null) c.primary else c.textMuted, maxLines = 2,
+                )
+            }
+            if (busy) {
+                FooterButton("Stop", primary = false, onClick = { job?.cancel() })
+            } else {
+                FooterButton(
+                    if (phase is Phase.Done) "${task.label} again" else task.label,
+                    primary = true, enabled = canStart, sym = Sym.AutoAwesome, onClick = ::start,
+                )
             }
         }
     }
@@ -537,64 +583,331 @@ private fun placeTextBox(surface: InkSurfaceView, selection: RectF?, text: Strin
     }
 }
 
+// ---- Pieces (FigCraft page "AI") ----------------------------------------------------------------
+
+private fun Inter(size: Float, weight: FontWeight = FontWeight.Normal, lineHeight: Float? = null) =
+    OiType.Body.copy(fontSize = size.sp, fontWeight = weight, lineHeight = lineHeight?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified)
+
 @Composable
-private fun Label(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun PanelDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Oi.colors.outline))
+}
+
+/** WHAT / STYLE / USE: 11.5 caps in `primary`. */
+@Composable
+private fun CapsLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = Inter(11.5f, FontWeight.SemiBold).copy(letterSpacing = 0.08.em), color = Oi.colors.primary, modifier = modifier)
 }
 
 @Composable
-private fun Quote(text: String) {
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+private fun AiHint(text: String, modifier: Modifier = Modifier, color: Color = Oi.colors.textMuted) {
+    Text(text, style = Inter(12f, lineHeight = 17f), color = color, modifier = modifier)
+}
+
+@Composable
+private fun AiModelsLink(onClick: () -> Unit) {
+    Text(
+        "AI models ▸", style = Inter(12f, FontWeight.SemiBold), color = Oi.colors.primary,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 2.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+}
+
+/** 32 dp choice chip: `primarySoft` with a tick when picked, else `bg` with an outline. */
+@Composable
+private fun AiChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(if (selected) c.primarySoft else c.bg)
+            .then(if (selected) Modifier else Modifier.border(1.dp, c.outline, shape))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(start = if (selected) 10.dp else 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (selected) SymIcon(Sym.Check, size = 15.dp, tint = c.onPrimarySoft)
         Text(
-            if (text.length > 300) text.take(298).trimEnd() + "…" else text,
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(10.dp),
+            label, style = Inter(12.5f, if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = (if (selected) c.onPrimarySoft else c.text).let { if (enabled) it else it.copy(alpha = 0.5f) },
         )
     }
 }
 
+/** Summarize | Explain, a 40 dp `field` track with two halves. */
 @Composable
-private fun PageField(value: String, onValue: (String) -> Unit, enabled: Boolean) {
-    OutlinedTextField(
-        value, { v -> onValue(v.filter(Char::isDigit).take(4)) },
-        enabled = enabled, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.width(76.dp),
-    )
+private fun TaskSwitcher(task: AiTask, enabled: Boolean, onPick: (AiTask) -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.field).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AiTask.entries.forEach { t ->
+            val on = t == task
+            Row(
+                Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (on) c.primarySoft else Color.Transparent)
+                    .clickable(enabled = enabled && !on) { onPick(t) },
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (on) SymIcon(Sym.AutoAwesome, size = 15.dp, tint = c.onPrimarySoft, filled = true)
+                Text(t.label, style = Inter(13f, if (on) FontWeight.SemiBold else FontWeight.Medium), color = if (on) c.onPrimarySoft else c.textMuted)
+            }
+        }
+    }
 }
 
+/** A `bg` card with an outline, used for every inset block in the panel. */
 @Composable
-private fun Working(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp))
-        Hint(label)
+private fun InsetCard(
+    modifier: Modifier,
+    radius: Dp,
+    padding: PaddingValues,
+    gap: Dp,
+    border: Color = Oi.colors.outline,
+    borderWidth: Dp = 1.dp,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(radius)
+    Column(
+        modifier.clip(shape).background(Oi.colors.bg).border(borderWidth, border, shape).padding(padding),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) { content() }
+}
+
+/** The text picked with a long press, with a `primary` bar on its left. */
+@Composable
+private fun Quote(text: String) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(c.bg).border(1.dp, c.outline, shape)) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(c.primary))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("SELECTED TEXT", style = Inter(10.5f, FontWeight.SemiBold).copy(letterSpacing = 0.08.em), color = c.primary)
+            Text(
+                if (text.length > 300) text.take(298).trimEnd() + "…" else text,
+                style = Inter(13.5f, FontWeight.Medium, lineHeight = 19f), color = c.text,
+            )
+        }
     }
 }
 
 @Composable
-private fun SummaryText(text: String) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp)) }
+private fun RangeText(text: String) {
+    Text(text, style = Inter(13f, FontWeight.Medium), color = Oi.colors.textMuted)
+}
+
+/** 56 × 36 number field: `primary` ring while typing, `danger` when the range is wrong. */
+@Composable
+private fun PageField(value: String, onValue: (String) -> Unit, enabled: Boolean, invalid: Boolean) {
+    val c = Oi.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(10.dp)
+    BasicTextField(
+        value, { v -> onValue(v.filter(Char::isDigit).take(4)) },
+        enabled = enabled, singleLine = true,
+        interactionSource = interaction,
+        textStyle = Inter(14f, FontWeight.SemiBold).copy(color = c.text, textAlign = TextAlign.Center),
+        cursorBrush = SolidColor(c.primary),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        decorationBox = { inner ->
+            Box(
+                Modifier.size(56.dp, 36.dp).clip(shape).background(c.field)
+                    .border(
+                        if (invalid || focused) 1.5.dp else 1.dp,
+                        when { invalid -> c.danger; focused -> c.primary; else -> c.outline },
+                        shape,
+                    )
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) { inner() }
+        },
+    )
+}
+
+/** Handwriting off / no model: what's missing and the one button that fixes it. */
+@Composable
+private fun SetupBanner(title: String, body: String, action: String, onAction: () -> Unit) {
+    val c = Oi.colors
+    InsetCard(Modifier.fillMaxWidth(), radius = 16.dp, padding = PaddingValues(14.dp), gap = 8.dp) {
+        Text(title, style = Inter(13.5f, FontWeight.SemiBold, lineHeight = 18f), color = c.text)
+        Text(body, style = Inter(12f, lineHeight = 17f), color = c.textMuted)
+        Box(
+            Modifier.padding(top = 2.dp).height(34.dp).clip(RoundedCornerShape(17.dp)).background(c.primarySoft)
+                .clickable(onClick = onAction).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(action, style = Inter(12.5f, FontWeight.SemiBold), color = c.onPrimarySoft)
+        }
+    }
+}
+
+/** A spinner and a line of status ("Loading Gemma…", "Reading your notes…"). */
+@Composable
+private fun StatusPill(label: String) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(c.bg).border(1.dp, c.outline, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(14.dp), color = c.primary, strokeWidth = 2.dp, trackColor = c.field)
+        Text(label, style = Inter(12.5f, FontWeight.Medium), color = c.textMuted)
+    }
+}
+
+@Composable
+private fun ProgressTrack(fraction: Float) {
+    val c = Oi.colors
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.field)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(c.primary))
+    }
+}
+
+/** The answer: heading, a line, then the text (selectable). Ringed in `primary` while it streams in. */
+@Composable
+private fun ResultCard(title: String, text: String, streaming: Boolean) {
+    val c = Oi.colors
+    InsetCard(
+        Modifier.fillMaxWidth(), radius = 16.dp, padding = PaddingValues(14.dp), gap = 10.dp,
+        border = if (streaming) c.primary else c.outline, borderWidth = if (streaming) 1.5.dp else 1.dp,
+    ) {
+        if (title.isNotEmpty()) {
+            Text(title, style = Inter(14f, FontWeight.SemiBold), color = c.text)
+            PanelDivider()
+        }
+        SelectionContainer { Text(text, style = Inter(13.5f, lineHeight = 20f), color = c.text) }
+    }
+}
+
+@Composable
+private fun FailedBanner(message: String) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(c.bg).border(1.dp, c.danger, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SymIcon(Sym.Error, size = 18.dp, tint = c.danger)
+        Text(message, style = Inter(12.5f, FontWeight.Medium, lineHeight = 17f), color = c.danger)
+    }
+}
+
+/** 36 dp `field` pill with a `primary` icon: Add as page, Text box, Copy. */
+@Composable
+private fun PlacementPill(sym: String, label: String, onClick: () -> Unit) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.height(36.dp).clip(shape).background(c.field).border(1.dp, c.outline, shape).clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SymIcon(sym, size = 16.dp, tint = c.primary)
+        Text(label, style = Inter(12.5f, FontWeight.SemiBold), color = c.text)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Placement(canEdit: Boolean, onPage: Boolean, onAddPage: () -> Unit, onTextBox: () -> Unit, onCopy: () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (canEdit && onPage) {
-            OutlinedButton(onClick = onAddPage) {
-                Icon(Icons.Outlined.NoteAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add as page")
-            }
+    if (canEdit) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onPage) PlacementPill(Sym.NoteAdd, "Add as page", onAddPage)
+            PlacementPill(Sym.TextFields, "Text box", onTextBox)
+            PlacementPill(Sym.ContentCopy, "Copy", onCopy)
         }
-        if (canEdit) {
-            OutlinedButton(onClick = onTextBox) {
-                Icon(Icons.Outlined.TextFields, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Text box")
-            }
-        }
-        OutlinedButton(onClick = onCopy) {
-            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy")
+    } else {
+        // View only: copy, and how to get the other choices back.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PlacementPill(Sym.ContentCopy, "Copy", onCopy)
+            Text(
+                "View only: turn it off (eye button) to add it to the notebook.",
+                style = Inter(11.5f, lineHeight = 16f), color = Oi.colors.textMuted, modifier = Modifier.weight(1f),
+            )
         }
     }
-    if (!canEdit) Hint("View only: turn it off (eye button) to add it to the notebook.")
+}
+
+/** The footer's 40 dp button: `primary` (grey when it can't start yet) or the outlined Stop. */
+@Composable
+private fun FooterButton(label: String, primary: Boolean, onClick: () -> Unit, enabled: Boolean = true, sym: String? = null) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(20.dp)
+    val filled = primary && enabled
+    Row(
+        Modifier.height(40.dp).clip(shape)
+            .background(if (filled) c.primary else c.field)
+            .then(if (!primary) Modifier.border(1.dp, c.outline, shape) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(start = if (filled && sym != null) 16.dp else 18.dp, end = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (filled && sym != null) SymIcon(sym, size = 16.dp, tint = c.onPrimary, filled = true)
+        Text(label, style = Inter(13.5f, FontWeight.SemiBold), color = if (filled) c.onPrimary else if (primary) c.textFaint else c.text, maxLines = 1)
+    }
+}
+
+/** Asked once per provider, before notes first go to Claude or Gemini. */
+@Composable
+private fun CloudConsentDialog(provider: CloudProvider, withPicture: Boolean, onSend: () -> Unit, onDismiss: () -> Unit) {
+    val c = Oi.colors
+    OiDialog(onDismiss = onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                SymIcon(Sym.AutoAwesome, size = 18.dp, tint = c.onPrimarySoft, filled = true)
+            }
+            Text("Send notes to ${provider.title}?", style = OiType.Section.copy(fontSize = 20.sp), color = c.text)
+        }
+        Text(
+            "The text of what you summarise or explain" + (if (withPicture) ", and a picture of the page," else "") +
+                " will be sent to ${provider.company} (${provider.title}) with your API key, and billed to your account there. " +
+                "${provider.company}'s terms and privacy policy apply. Openink itself receives nothing.",
+            style = Inter(14f, lineHeight = 20f), color = c.textMuted,
+        )
+        InsetCard(Modifier.fillMaxWidth(), radius = 14.dp, padding = PaddingValues(12.dp), gap = 6.dp) {
+            Text(
+                "Only asked once per provider. Switch back to \"This tablet\" any time to keep everything on the tablet.",
+                style = Inter(12.5f, FontWeight.Medium, lineHeight = 18f), color = c.text,
+            )
+            if (provider == CloudProvider.GEMINI) {
+                Text(
+                    "With a free Gemini key, Google may use what you send to improve its products, and people may read it; " +
+                        "with billing set up on the key, it doesn't.",
+                    style = Inter(12f, lineHeight = 17f), color = c.textMuted,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            DialogPill("Cancel", primary = false, onClick = onDismiss)
+            DialogPill("Send", primary = true, onClick = onSend)
+        }
+    }
+}
+
+@Composable
+private fun DialogPill(label: String, primary: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
+    Box(
+        Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(if (primary) c.primary else c.field)
+            .clickable(onClick = onClick).padding(horizontal = if (primary) 20.dp else 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = Inter(14f, FontWeight.SemiBold), color = if (primary) c.onPrimary else c.text)
+    }
 }

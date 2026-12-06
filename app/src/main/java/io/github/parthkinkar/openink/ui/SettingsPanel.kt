@@ -249,7 +249,7 @@ private fun PanelSwitchRow(title: String, hint: String, checked: Boolean, onChan
  * off = `field` track with a 1.5 dp `outline` ring and an 18 dp `textMuted` thumb at the left.
  */
 @Composable
-private fun PanelSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun PanelSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Oi.colors
     val shape = RoundedCornerShape(13.dp)
     Box(

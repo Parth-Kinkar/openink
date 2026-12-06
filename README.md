@@ -87,6 +87,8 @@ is about 44 MB; AI models are separate, optional downloads.
 - **Notebook panels in the same look**: the search bar, the Settings panel, the page manager (with a
   New page tile, bookmarks and a "Move after page…" keypad) and the template editor with a live preview
   of the paper size, orientation, colour and pattern
+- **AI panel in the same look**: Summarize / Explain with choice chips, the selected text as a quote,
+  live progress while the answer is written, and Add as page / Text box / Copy under the result
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
