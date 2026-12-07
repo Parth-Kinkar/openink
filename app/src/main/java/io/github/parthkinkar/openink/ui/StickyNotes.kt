@@ -273,7 +273,7 @@ internal fun StickySettingsContent(style: StickyStyle, onStyle: (StickyStyle) ->
     }
     CardLabel("Fill colour")
     val fill = Color(style.fillArgb)
-    CardColours(StickyFills, fill, onPick = { onStyle(style.withFill(it.toArgb())) }, onWheel = { pickingFill = true })
+    CardColours(LocalPalettes.current.colors(PaletteId.STICKY), fill, onPick = { onStyle(style.withFill(it.toArgb())) }, onWheel = { pickingFill = true }, edit = PaletteId.STICKY)
     if (pickingFill) {
         ColorPickerDialog(fill, onPick = { onStyle(style.withFill(it.toArgb())) }, onDismiss = { pickingFill = false }, title = "Note colour")
     }

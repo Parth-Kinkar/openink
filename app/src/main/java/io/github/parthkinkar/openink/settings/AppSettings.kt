@@ -108,6 +108,11 @@ data class AppSettings(
     val cloudConsent: Set<String> = emptySet(),
     /** Drive's PDF copies show the page template (paper colour, lines, grid, dots); off = plain white pages. */
     val drivePdfTemplate: Boolean = true,
+    /**
+     * Colour palettes the user edited (pencil button beside a palette), by palette name, as ARGB
+     * colours in order. A palette that isn't here shows its default colours. This tablet only.
+     */
+    val palettes: Map<String, List<Int>> = emptyMap(),
 ) {
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
 
@@ -158,6 +163,15 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyCloudPicture = booleanPreferencesKey("ai_cloud_picture")
     private val keyCloudConsent = stringPreferencesKey("ai_cloud_consent")
     private val keyDrivePdfTemplate = booleanPreferencesKey("drive_pdf_template")
+    private val keyPalettes = stringPreferencesKey("palettes")
+
+    private fun readPalettes(json: String?): Map<String, List<Int>> = runCatching {
+        val o = JSONObject(json ?: return emptyMap())
+        o.keys().asSequence().associateWith { k ->
+            val a = o.getJSONArray(k)
+            List(a.length()) { a.getLong(it).toInt() }
+        }.filterValues { it.isNotEmpty() }
+    }.getOrDefault(emptyMap())
 
     private fun Preferences.toSettings(): AppSettings {
         val saved = this[keyOrder].orEmpty().split(',').mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }
@@ -191,6 +205,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             cloudSendPicture = this[keyCloudPicture] ?: false,
             cloudConsent = this[keyCloudConsent].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
             drivePdfTemplate = this[keyDrivePdfTemplate] ?: true,
+            palettes = readPalettes(this[keyPalettes]),
         )
     }
 
@@ -288,6 +303,15 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setCloudSendPicture(on: Boolean) = save { it[keyCloudPicture] = on }
     fun setDrivePdfTemplate(on: Boolean) = save { it[keyDrivePdfTemplate] = on }
+
+    /** Saves an edited palette ([colors] as ARGB, in order); null goes back to its default colours. */
+    fun setPalette(name: String, colors: List<Int>?) = save {
+        val all = readPalettes(it[keyPalettes]).toMutableMap()
+        if (colors.isNullOrEmpty()) all.remove(name) else all[name] = colors
+        val o = JSONObject()
+        all.forEach { (k, v) -> o.put(k, org.json.JSONArray(v.map { c -> c.toLong() and 0xFFFFFFFFL })) }
+        it[keyPalettes] = o.toString()
+    }
 
     fun addCloudConsent(provider: String) = save {
         it[keyCloudConsent] = (it[keyCloudConsent].orEmpty().split(',').filter(String::isNotEmpty) + provider).distinct().joinToString(",")

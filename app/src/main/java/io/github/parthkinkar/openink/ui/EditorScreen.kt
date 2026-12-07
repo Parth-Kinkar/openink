@@ -750,10 +750,15 @@ fun EditorScreen(
     }
 
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
-    val palette = viewportTick.let { inkPaletteFor(surface.currentPaperArgb()) }
-    LaunchedEffect(palette) {
-        color = color.inPalette(palette)
-        textColor = textColor.inPalette(palette)
+    // Both palettes are the user's (they can be edited with the pencil beside the swatches).
+    val palettes = LocalPalettes.current
+    val paletteId = viewportTick.let { inkPaletteIdFor(surface.currentPaperArgb()) }
+    val palette = palettes.colors(paletteId)
+    LaunchedEffect(paletteId) {
+        val light = palettes.colors(PaletteId.INK_LIGHT)
+        val dark = palettes.colors(PaletteId.INK_DARK)
+        color = color.inPalette(light, dark, palette)
+        textColor = textColor.inPalette(light, dark, palette)
     }
 
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
@@ -903,7 +908,7 @@ fun EditorScreen(
 
     val toolbarState = ToolbarState(
         tool = tool, onTool = { tool = it },
-        color = color, onColor = { color = it }, palette = palette,
+        color = color, onColor = { color = it }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         lineStyle = lineStyle, onLineStyle = { lineStyle = it },
         night = nightShown,

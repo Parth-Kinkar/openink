@@ -470,6 +470,8 @@ internal class ToolbarState(
     val color: Color, val onColor: (Color) -> Unit,
     /** Preset pen colours; they follow the paper colour (light inks on dark paper). */
     val palette: List<Color>,
+    /** Which of the user's ink palettes [palette] is (light or dark paper), for its pencil (edit) button. */
+    val paletteId: PaletteId,
     val widths: Map<WidthKind, WidthPresets>, val onWidths: (WidthKind, WidthPresets) -> Unit,
     /** The pen's line pattern (solid, dashed, long dash, dotted). */
     val lineStyle: LineStyle, val onLineStyle: (LineStyle) -> Unit,
@@ -698,10 +700,15 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
     val current = if (tool == Tool.TEXT) textColor else color
     val pick = if (tool == Tool.TEXT) onTextColor else onColor
 
+    // The pencil after the colours edits the ink palette (shared by pen, highlighter, shapes and text).
+    val inkEdit = remember(paletteId, tool) { PaletteEdit(paletteId) }
+
     @Composable
-    fun colours(list: List<Color> = palette) {
-        list.forEach { c -> ColorDot(c.shownAt(night), selected = c == current) { pick(c) } }
-        ColorWheelButton(current.shownAt(night), custom = current !in palette) { pickingColor = true }
+    fun colours(limit: Int = Int.MAX_VALUE) {
+        // While editing, every colour shows (the text bar normally shows the first 3).
+        PaletteItems(inkEdit, current, pick, size = 30.dp, dot = 18.dp, shown = { it.shownAt(night) }, limit = limit) {
+            ColorWheelButton(current.shownAt(night), custom = current !in palette) { pickingColor = true }
+        }
     }
 
     /** The ⚙ button and its card. */
@@ -726,7 +733,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     BarDivider(vertical)
                     tune("Pen", Sym.InkPen) {
                         PenCardContent(
-                            color, night, palette, onColor, widths.getValue(WidthKind.PEN), { onWidths(WidthKind.PEN, it) },
+                            color, night, palette, paletteId, onColor, widths.getValue(WidthKind.PEN), { onWidths(WidthKind.PEN, it) },
                             lineStyle, onLineStyle, scribbleToErase, onScribbleToErase,
                         )
                     }
@@ -737,7 +744,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     key(WidthKind.HIGHLIGHTER) { WidthDots(WidthKind.HIGHLIGHTER, widths.getValue(WidthKind.HIGHLIGHTER), vertical) { onWidths(WidthKind.HIGHLIGHTER, it) } }
                     BarDivider(vertical)
                     tune("Highlighter", Sym.Draw) {
-                        HighlighterCardContent(color, night, palette, onColor, widths.getValue(WidthKind.HIGHLIGHTER)) { onWidths(WidthKind.HIGHLIGHTER, it) }
+                        HighlighterCardContent(color, night, palette, paletteId, onColor, widths.getValue(WidthKind.HIGHLIGHTER)) { onWidths(WidthKind.HIGHLIGHTER, it) }
                     }
                 }
                 Tool.ERASER -> {
@@ -787,13 +794,13 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     WidthDots(WidthKind.SHAPE, widths.getValue(WidthKind.SHAPE), vertical) { onWidths(WidthKind.SHAPE, it) }
                     BarDivider(vertical)
                     tune("Shapes", Sym.Category) {
-                        ShapesCardContent(shapeKind, onShapeKind, color, night, palette, onColor, widths.getValue(WidthKind.SHAPE)) { onWidths(WidthKind.SHAPE, it) }
+                        ShapesCardContent(shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE)) { onWidths(WidthKind.SHAPE, it) }
                     }
                 }
                 Tool.TEXT -> {
-                    TextOptions(textStyle, onTextStyle, colours = { colours(palette.take(3)) }, vertical = vertical)
+                    TextOptions(textStyle, onTextStyle, colours = { colours(limit = 3) }, vertical = vertical)
                     BarDivider(vertical)
-                    tune("Text box", Sym.TextFields) { TextCardContent(textStyle, onTextStyle, textColor, night, palette, onTextColor) }
+                    tune("Text box", Sym.TextFields) { TextCardContent(textStyle, onTextStyle, textColor, night, palette, paletteId, onTextColor) }
                 }
                 Tool.LASER -> {
                     // Laser colours are bright and never follow night mode: it's light, not ink.

@@ -118,6 +118,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val app = application as OpeninkApp
             val settings by app.settings.state.collectAsState()
+            // Colour palettes as the user edited them (pencil beside the swatches), for every screen.
+            val palettes = remember { io.github.parthkinkar.openink.ui.Palettes(app.settings) }
+            androidx.compose.runtime.CompositionLocalProvider(io.github.parthkinkar.openink.ui.LocalPalettes provides palettes) {
             OpeninkTheme(dark = isDarkUi(settings.theme)) {
                 // The settings panel floats over whichever screen is open.
                 var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -199,6 +202,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 }
+            }
             }
         }
     }

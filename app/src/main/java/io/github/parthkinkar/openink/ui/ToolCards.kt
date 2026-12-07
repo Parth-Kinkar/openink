@@ -312,17 +312,29 @@ internal fun TextSegmented(labels: List<String>, selected: Int, onPick: (Int) ->
     }
 }
 
-/** A row of colour dots spread across the card, then the colour wheel. */
+/**
+ * A row of colour dots spread across the card, then the colour wheel. With [edit], the colours are
+ * that palette as the user edited it, and a pencil after the wheel edits it in place.
+ */
 @Composable
 internal fun CardColours(
     colours: List<Color>, current: Color?, night: Boolean = false,
     onPick: (Color) -> Unit, onWheel: () -> Unit,
     leading: (@Composable () -> Unit)? = null,
+    edit: PaletteId? = null,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         leading?.invoke()
-        colours.forEach { c -> ColorDot(c.shownAt(night), selected = c == current, size = 28.dp, dot = 24.dp) { onPick(c) } }
-        ColorWheelButton((current ?: Color.Unspecified).shownAt(night), custom = current != null && current !in colours, size = 28.dp, ring = 24.dp) { onWheel() }
+        if (edit != null) {
+            val state = rememberPaletteEdit(edit)
+            val list = LocalPalettes.current.colors(edit)
+            PaletteItems(state, current, onPick, size = 28.dp, dot = 24.dp, shown = { it.shownAt(night) }) {
+                ColorWheelButton((current ?: Color.Unspecified).shownAt(night), custom = current != null && current !in list, size = 28.dp, ring = 24.dp) { onWheel() }
+            }
+        } else {
+            colours.forEach { c -> ColorDot(c.shownAt(night), selected = c == current, size = 28.dp, dot = 24.dp) { onPick(c) } }
+            ColorWheelButton((current ?: Color.Unspecified).shownAt(night), custom = current != null && current !in colours, size = 28.dp, ring = 24.dp) { onWheel() }
+        }
     }
 }
 
@@ -415,7 +427,7 @@ internal fun lineEffect(style: LineStyle, w: Float): PathEffect? = when (style) 
 
 @Composable
 internal fun PenCardContent(
-    color: Color, night: Boolean, palette: List<Color>, onColor: (Color) -> Unit,
+    color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
     scribble: Boolean, onScribble: (Boolean) -> Unit,
@@ -441,7 +453,7 @@ internal fun PenCardContent(
     }
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
     CardLabel("Colour")
-    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true })
+    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
 }
 
@@ -449,7 +461,7 @@ internal fun PenCardContent(
 
 @Composable
 internal fun HighlighterCardContent(
-    color: Color, night: Boolean, palette: List<Color>, onColor: (Color) -> Unit,
+    color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
@@ -462,7 +474,7 @@ internal fun HighlighterCardContent(
     CardDivider()
     CardHint("Highlighter ink stays translucent behind dark writing and printed PDFs.")
     CardLabel("Colour")
-    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true })
+    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
 }
 
@@ -589,7 +601,7 @@ internal val ShapeKind.shortLabel get() = when (this) {
 @Composable
 internal fun ShapesCardContent(
     kind: ShapeKind, onKind: (ShapeKind) -> Unit,
-    color: Color, night: Boolean, palette: List<Color>, onColor: (Color) -> Unit,
+    color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
@@ -618,7 +630,7 @@ internal fun ShapesCardContent(
     }
     WidthBlock("Stroke width", WidthKind.SHAPE, presets, showPresets = false, onChange = onWidths)
     CardLabel("Colour")
-    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true })
+    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
 }
 
@@ -628,7 +640,7 @@ internal fun ShapesCardContent(
 @Composable
 internal fun TextCardContent(
     style: TextStyleChoice, onStyle: (TextStyleChoice) -> Unit,
-    color: Color, night: Boolean, palette: List<Color>, onColor: (Color) -> Unit,
+    color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
 ) {
     val c = Oi.colors
     var wheel by remember { mutableStateOf(false) }
@@ -696,7 +708,7 @@ internal fun TextCardContent(
         IconSegmented(aligns.map { (a, s) -> Triple(s, "Align ${a.lowercase()}", style.align == a) }) { onStyle(style.copy(align = aligns[it].first)) }
     }
     CardLabel("Text colour")
-    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true })
+    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     CardLabel("Box background")
     val bgCurrent = style.backgroundArgb?.let { Color(it) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

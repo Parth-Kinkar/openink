@@ -27,7 +27,8 @@ is about 44 MB; AI models are separate, optional downloads.
   (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
 - **Pen, highlighter, eraser**: stroke widths you set as numbers, a partial or whole-stroke
   eraser (it also erases shapes, and text word by word), optional scribble-to-erase (scribble over
-  writing with the pen to remove it), pen colours that adapt to dark paper, and a colour wheel for any colour.
+  writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
+  can edit (the pencil beside the colours: remove, add or replace them).
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Shapes**: lines, arrows, rectangles and ellipses
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the

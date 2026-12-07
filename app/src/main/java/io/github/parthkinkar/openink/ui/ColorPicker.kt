@@ -86,16 +86,18 @@ internal fun isDarkPaper(argb: Int): Boolean {
     return l < 128
 }
 
-/** Pen palette for the paper colour under the pen. */
-internal fun inkPaletteFor(paperArgb: Int) = if (isDarkPaper(paperArgb)) InkColorsOnDark else InkColors
+/** Which ink palette (as the user edited it) goes with the paper colour under the pen. */
+internal fun inkPaletteIdFor(paperArgb: Int) = if (isDarkPaper(paperArgb)) PaletteId.INK_DARK else PaletteId.INK_LIGHT
 
 /**
- * When the palette switches, a preset colour moves to its counterpart (black ↔ white, blue ↔ light
- * blue, …). A colour picked from the wheel is kept as it is.
+ * When the palette switches, a preset colour moves to its counterpart at the same place in the
+ * other paper's palette (black ↔ white, blue ↔ light blue, …). A colour picked from the wheel, or
+ * one with no counterpart, is kept as it is.
  */
-internal fun Color.inPalette(palette: List<Color>): Color {
-    val i = InkColors.indexOf(this).takeIf { it >= 0 } ?: InkColorsOnDark.indexOf(this)
-    return if (i >= 0) palette[i] else this
+internal fun Color.inPalette(light: List<Color>, dark: List<Color>, palette: List<Color>): Color {
+    if (this in palette) return this
+    val i = light.indexOf(this).takeIf { it >= 0 } ?: dark.indexOf(this)
+    return palette.getOrNull(i) ?: this
 }
 
 private val HueColors = listOf(
@@ -131,7 +133,7 @@ internal fun ColorWheelButton(current: Color, custom: Boolean, size: Dp = 30.dp,
  * brightness bar below. Shows the old and new colour side by side.
  */
 @Composable
-internal fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onDismiss: () -> Unit, title: String = "Pick a colour") {
+internal fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onDismiss: () -> Unit, title: String = "Pick a colour", confirm: String = "Use colour") {
     val start = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toArgb(), it) } }
     var hue by remember { mutableFloatStateOf(start[0]) }
     var sat by remember { mutableFloatStateOf(start[1]) }
@@ -211,7 +213,7 @@ internal fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onDismis
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 DialogPill("Cancel", c.field, c.text, onDismiss)
-                DialogPill("Use colour", c.primary, c.onPrimary) { onPick(picked); onDismiss() }
+                DialogPill(confirm, c.primary, c.onPrimary) { onPick(picked); onDismiss() }
             }
         }
     }

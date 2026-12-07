@@ -194,41 +194,59 @@ private fun PillRoundButton(sym: String, label: String, selected: Boolean, onCli
 
 /**
  * The colour row popover (292 dp): optional "no colour", the swatches, the wheel. [current] is
- * the picked ARGB (null = none). The wheel opens the colour picker.
+ * the picked ARGB (null = none). The wheel opens the colour picker. With [edit], the swatches are
+ * that palette as the user edited it, and a pencil at the end edits it in place.
  */
 @Composable
 internal fun ColourRowPopover(
     expanded: Boolean, onDismiss: () -> Unit, colors: List<Color>, current: Int?, none: Boolean = false,
-    shown: (Color) -> Color = { it }, onPick: (Int?) -> Unit,
+    shown: (Color) -> Color = { it }, edit: PaletteId? = null, onPick: (Int?) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val c = Oi.colors
+    val state = edit?.let { rememberPaletteEdit(it) }
+    val list = edit?.let { LocalPalettes.current.colors(it) } ?: colors
+    // Closing the popover ends edit mode.
+    val close = { state?.editing = false; onDismiss() }
     DropdownMenu(
-        expanded = expanded, onDismissRequest = onDismiss, offset = DpOffset(0.dp, 6.dp),
+        expanded = expanded, onDismissRequest = close, offset = DpOffset(0.dp, 6.dp),
         shape = RoundedCornerShape(20.dp), containerColor = c.card, tonalElevation = 0.dp, shadowElevation = 16.dp,
         border = androidx.compose.foundation.BorderStroke(1.dp, c.outline),
     ) {
         Row(Modifier.padding(horizontal = 13.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (none) NoColourDot(selected = current == null, size = 28.dp) { onPick(null); onDismiss() }
-            colors.forEach { col -> ColorDot(shown(col), selected = col.toArgb() == current, size = 28.dp) { onPick(col.toArgb()); onDismiss() } }
-            ColorWheelButton(current?.let { Color(it) } ?: Color.Unspecified, custom = current != null && colors.none { it.toArgb() == current }, size = 28.dp) {
-                wheel = true; onDismiss()
+            if (none) NoColourDot(selected = current == null && state?.editing != true, size = 28.dp) { if (state?.editing != true) { onPick(null); close() } }
+            val wheelButton = @Composable {
+                ColorWheelButton(current?.let { Color(it) } ?: Color.Unspecified, custom = current != null && list.none { it.toArgb() == current }, size = 28.dp) {
+                    wheel = true; close()
+                }
+            }
+            if (state != null) {
+                PaletteItems(
+                    state, current?.let { Color(it) }, onPick = { col -> onPick(col.toArgb()); close() },
+                    size = 28.dp, dot = 18.dp, shown = shown, dialog = false,
+                    swatch = { col, on, click -> ColorDot(shown(col), selected = on, size = 28.dp, onClick = click) },
+                    wheel = wheelButton,
+                )
+            } else {
+                list.forEach { col -> ColorDot(shown(col), selected = col.toArgb() == current, size = 28.dp) { onPick(col.toArgb()); close() } }
+                wheelButton()
             }
         }
     }
-    if (wheel) ColorPickerDialog(current?.let { Color(it) } ?: colors.first(), onPick = { onPick(it.toArgb()) }, onDismiss = { wheel = false })
+    if (state != null) PaletteEditDialog(state, current?.let { Color(it) }) { onPick(it.toArgb()) }
+    if (wheel) ColorPickerDialog(current?.let { Color(it) } ?: list.first(), onPick = { onPick(it.toArgb()) }, onDismiss = { wheel = false })
 }
 
 /** A context button that opens [ColourRowPopover]. */
 @Composable
 internal fun ColourButton(
     label: String, colors: List<Color>, current: Int?, none: Boolean = false, shown: (Color) -> Color = { it },
-    onPick: (Int?) -> Unit, icon: @Composable (Color) -> Unit,
+    edit: PaletteId? = null, onPick: (Int?) -> Unit, icon: @Composable (Color) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         ContextButton(label, selected = open, onClick = { open = true }, icon = icon)
-        ColourRowPopover(open, { open = false }, colors, current, none, shown, onPick)
+        ColourRowPopover(open, { open = false }, colors, current, none, shown, edit, onPick)
     }
 }
 

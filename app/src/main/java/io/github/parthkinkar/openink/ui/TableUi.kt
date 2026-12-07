@@ -164,7 +164,7 @@ internal fun TableToolOptions(style: TableStyle, onStyle: (TableStyle) -> Unit, 
         }
     }
     BarDivider(vertical)
-    TableBorderColors.take(3).forEach { c -> RingDot(c, selected = c.toArgb() == style.borderArgb) { onStyle(style.copy(borderArgb = c.toArgb())) } }
+    LocalPalettes.current.colors(PaletteId.TABLE_BORDER).take(3).forEach { c -> RingDot(c, selected = c.toArgb() == style.borderArgb) { onStyle(style.copy(borderArgb = c.toArgb())) } }
     BarChoice("More colours and settings", false, onOpenCard) { tint -> SymIcon(Sym.AddCircleOutline, size = 18.dp, tint = tint) }
     TextCardButton(vertical, "Text of new tables", style.look(), fillLabel = "Table fill", onChange = { f, _ -> onStyle(style.withLook(f(style.look()))) }, onSlideDone = {})
     BarDivider(vertical)
@@ -214,7 +214,7 @@ private fun NoneDot(selected: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun TableSettingsContent(style: TableStyle, onStyle: (TableStyle) -> Unit) {
     var pickingBorder by remember { mutableStateOf(false) }
-    var fillMenu by remember { mutableStateOf(false) }
+    var pickingFill by remember { mutableStateOf(false) }
     TablePreview(style)
     SwitchRow("Header column", on = style.headerColumn) { onStyle(style.copy(headerColumn = it)) }
     SwitchRow("Header row", on = style.headerRow) { onStyle(style.copy(headerRow = it)) }
@@ -222,23 +222,22 @@ internal fun TableSettingsContent(style: TableStyle, onStyle: (TableStyle) -> Un
     SettingRow("Rows", strong = false) { CountStepper(style.rows) { onStyle(style.copy(rows = it)) } }
     LabelValueRow("Border width", points(style.borderWidth))
     OiSlider(style.borderWidth / 6f, { onStyle(style.copy(borderWidth = (it * 12).roundToInt() / 2f)) }, Modifier.fillMaxWidth(), steps = 11)
-    SettingRow("Border colour") {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val border = Color(style.borderArgb)
-            TableBorderColors.take(5).forEach { c -> ColorDot(c, selected = c == border, size = 28.dp, dot = 22.dp) { onStyle(style.copy(borderArgb = c.toArgb())) } }
-            ColorWheelButton(border, custom = TableBorderColors.take(5).none { it == border }, size = 28.dp) { pickingBorder = true }
-        }
-    }
-    SettingRow("Fill colour") {
-        Box {
-            val fill = style.fillArgb
-            if (fill == null) NoColourDot(false) { fillMenu = true } else ColorDot(Color(fill), selected = false, size = 28.dp, dot = 24.dp) { fillMenu = true }
-            androidx.compose.material3.DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
-                ColorRow(TableFills, style.fillArgb, none = true) { onStyle(style.copy(fillArgb = it)); fillMenu = false }
-            }
-        }
-    }
+    // Border and fill: inline rows of the user's palettes, each with its pencil (edit) button.
+    CardLabel("Border colour")
+    val border = Color(style.borderArgb)
+    CardColours(
+        LocalPalettes.current.colors(PaletteId.TABLE_BORDER), border,
+        onPick = { onStyle(style.copy(borderArgb = it.toArgb())) }, onWheel = { pickingBorder = true }, edit = PaletteId.TABLE_BORDER,
+    )
+    CardLabel("Fill colour")
+    val fill = style.fillArgb?.let { Color(it) }
+    CardColours(
+        LocalPalettes.current.colors(PaletteId.TABLE_FILL), fill,
+        onPick = { onStyle(style.copy(fillArgb = it.toArgb())) }, onWheel = { pickingFill = true }, edit = PaletteId.TABLE_FILL,
+        leading = { NoColourDot(selected = fill == null, size = 28.dp) { onStyle(style.copy(fillArgb = null)) } },
+    )
     if (pickingBorder) ColorPickerDialog(Color(style.borderArgb), onPick = { onStyle(style.copy(borderArgb = it.toArgb())) }, onDismiss = { pickingBorder = false }, title = "Border colour")
+    if (pickingFill) ColorPickerDialog(style.fillArgb?.let { Color(it) } ?: TableFills.first(), onPick = { onStyle(style.copy(fillArgb = it.toArgb())) }, onDismiss = { pickingFill = false }, title = "Fill colour")
 }
 
 /** "− 3 +" in a `field` pill. */
@@ -304,10 +303,10 @@ internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () 
     ContextBar {
         ContextButton("Lasso the table", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
         ContextDivider()
-        ColourButton("Border colour", TableBorderColors, current = table.borderArgb, onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } }) {
+        ColourButton("Border colour", TableBorderColors, current = table.borderArgb, edit = PaletteId.TABLE_BORDER, onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } }) {
             Box(Modifier.size(20.dp).border(4.dp, Color(table.borderArgb), CircleShape))
         }
-        ColourButton("Fill colour", TableFills, current = table.fillArgb, none = true, onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } }) { tint ->
+        ColourButton("Fill colour", TableFills, current = table.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } }) { tint ->
             SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
         }
         SliderButton(
@@ -336,7 +335,7 @@ internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRa
     ContextBar {
         ContextSymButton(Sym.TableChart, "Whole table") { surface.selectWholeTable() }
         ContextDivider()
-        ColourButton("Cell colour", TableFills, current = first.fillArgb, none = true, onPick = { c -> cells { it.copy(fillArgb = c) } }) { tint ->
+        ColourButton("Cell colour", TableFills, current = first.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> cells { it.copy(fillArgb = c) } }) { tint ->
             SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
         }
         TextCardButton(false, "Cell text", TableLooks.of(table, range), fillLabel = "Cell colour", onChange = { f, live -> changeText(surface, range, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) }, context = true)
@@ -575,7 +574,7 @@ internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (
             val fill = look.fillArgb
             if (fill == null) NoneDot(false) { fillMenu = true } else ColorDot(Color(fill), selected = false, size = 32.dp) { fillMenu = true }
             androidx.compose.material3.DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
-                ColorRow(TableFills, fill, none = true) { c -> onChange({ it.copy(fillArgb = c) }, false); fillMenu = false }
+                ColorRow(LocalPalettes.current.colors(PaletteId.TABLE_FILL), fill, none = true) { c -> onChange({ it.copy(fillArgb = c) }, false); fillMenu = false }
             }
         }
     }

@@ -187,7 +187,7 @@ internal fun LaserSettingsContent(laser: LaserSettings, onLaser: (LaserSettings)
     }
     CardLabel("Colour")
     val current = Color(laser.colorArgb)
-    CardColours(LaserColors, current, onPick = { onLaser(laser.copy(colorArgb = it.toArgb())) }, onWheel = { pickingColor = true })
+    CardColours(LocalPalettes.current.colors(PaletteId.LASER), current, onPick = { onLaser(laser.copy(colorArgb = it.toArgb())) }, onWheel = { pickingColor = true }, edit = PaletteId.LASER)
     if (pickingColor) {
         ColorPickerDialog(
             initial = current,
