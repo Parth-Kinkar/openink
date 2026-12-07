@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 4 December 2026
+Last updated: 7 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -20,6 +20,9 @@ device. They leave it only in these cases:
 The clipboard panel keeps copies of the last 20 selections you copied in the app (with their
 pictures) in the same private storage, on this device only; they are never synced. Openink reads
 Android's clipboard only when you tap Paste after pressing and holding the page.
+
+Your settings, including colour palettes you edit, stay on this device too; they are not part of
+Google Drive sync.
 
 ## Google Drive sync (optional, off by default)
 

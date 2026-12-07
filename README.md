@@ -7,8 +7,9 @@ Low-latency pressure-sensitive ink, notebooks with pages or an infinite canvas, 
 annotation, and AI summaries that run on the tablet itself. No subscriptions, no account
 needed, and your notes stay on your device.
 
-> **Status: early versions (1.x).** It works day to day on the developer's tablet (Moto Pad 60 Pro),
-> the only device it has been tested on. Expect rough edges, and back up anything important.
+> **Status: version 2.0**, a redesign of the whole app. It works day to day on the developer's tablet
+> (Moto Pad 60 Pro), the only device it has been tested on. Expect rough edges, and back up anything
+> important.
 
 ## Install
 
@@ -19,10 +20,13 @@ From version 1.1.0, later updates can be installed from **Settings → About →
 Always install over the current version; uninstalling deletes the notes on the tablet.
 
 Needs Android 10 or newer on an ARM tablet (nearly all of them). A stylus is recommended. The app
-is about 44 MB; AI models are separate, optional downloads.
+is about 47 MB; AI models are separate, optional downloads.
 
 ## Features
 
+- **A new look in version 2.0**: the whole app was redesigned for tablets in landscape and
+  portrait, in dark and light mode, with a new app icon: the library, the notebook editor and its
+  toolbox, the notebook panels, the AI panel, Settings and every dialog
 - **Ink that keeps up with the pen**: front-buffered, low-latency drawing with motion prediction
   (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
 - **Pen, highlighter, eraser**: stroke widths you set as numbers, a partial or whole-stroke
@@ -125,6 +129,8 @@ is about 44 MB; AI models are separate, optional downloads.
 
 ## Planned
 
+- A to-do list inside Openink
+- A Pomodoro timer for focused study sessions
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
