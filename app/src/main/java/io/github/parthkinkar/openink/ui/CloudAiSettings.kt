@@ -43,7 +43,9 @@ import kotlinx.coroutines.launch
 /**
  * Settings → AI models → "Cloud AI with your own key": a key and a model for Claude and for Gemini,
  * and whether a picture of the page is sent along. Optional: everything works without it.
- * Emits its items straight into the caller's column ([AiModelsPage]).
+ * Emits its blocks straight into the caller's column ([AiModelsPage], blocks 20 dp apart): the
+ * header with the first provider's card, the other provider's card, then the picture switch and
+ * the keystore note (12 dp apart).
  */
 @Composable
 fun CloudAiSection(settings: AppSettings, repo: SettingsRepository, wide: Boolean) {
@@ -52,30 +54,36 @@ fun CloudAiSection(settings: AppSettings, repo: SettingsRepository, wide: Boolea
     // The models a key can use change now and then: fetched again when the page opens.
     LaunchedEffect(Unit) { state.keys.forEach { cloud.refreshModels(it) } }
 
-    AiCapsHeader(
+    val providers = CloudProvider.entries
+    SettingsBlock(
         "Cloud AI with your own key",
         if (wide) "Optional. With your own API key, summaries and explanations can be written by Claude or Gemini instead of the model " +
             "on this tablet: better results, no download, but it needs the internet, and the text you summarise or explain is sent " +
             "to that company and billed to your account. Pick it under \"Use\" in the AI panel; \"This tablet\" keeps everything here."
         else "Optional. With your own API key, summaries and explanations can be written by Claude or Gemini instead of the model " +
             "on this tablet: better results, no download, needs internet, and billed to your account.",
-    )
-    CloudProvider.entries.forEach { provider ->
+    ) {
+        val first = providers.first()
+        ProviderCard(first, first in state.keys, state.models[first].orEmpty(), settings, repo, cloud, wide)
+    }
+    providers.drop(1).forEach { provider ->
         ProviderCard(provider, provider in state.keys, state.models[provider].orEmpty(), settings, repo, cloud, wide)
     }
-    if (state.keys.isNotEmpty()) {
-        AiSwitchCard(
-            "Send a picture of the page too",
-            "The model then sees your handwriting, formulas and drawings, not only the recognised text. Only for one page or a selection.",
-            settings.cloudSendPicture,
-            repo::setCloudSendPicture,
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (state.keys.isNotEmpty()) {
+            AiSwitchCard(
+                "Send a picture of the page too",
+                "The model then sees your handwriting, formulas and drawings, not only the recognised text. Only for one page or a selection.",
+                settings.cloudSendPicture,
+                repo::setCloudSendPicture,
+            )
+        }
+        Text(
+            "Keys are stored encrypted on this tablet (Android Keystore): never synced to Google Drive and left out of Android's backup. " +
+                "Nothing is sent unless you pick Claude or Gemini in the AI panel.",
+            style = aiText(11.5f, lineHeight = 15f), color = Oi.colors.textMuted,
         )
     }
-    Text(
-        "Keys are stored encrypted on this tablet (Android Keystore): never synced to Google Drive and left out of Android's backup. " +
-            "Nothing is sent unless you pick Claude or Gemini in the AI panel.",
-        style = aiText(11.5f, lineHeight = 15f), color = Oi.colors.textMuted,
-    )
 }
 
 @Composable
@@ -132,12 +140,12 @@ private fun ProviderCard(
             )
             val field: @Composable (Modifier) -> Unit = { m ->
                 AiTextField(
-                    key, { key = it; error = null }, "${provider.title} API key", modifier = m,
+                    key, { key = it; error = null }, "${provider.title} API key", modifier = m, height = if (wide) 46.dp else 44.dp,
                     enabled = !checking, error = error != null, password = true,
                 )
             }
             val button = AiPill(
-                "Check and save", ::save, AiPillKind.Primary, height = if (wide) 38.dp else 46.dp, fontSize = 13.5f, padH = 18.dp,
+                "Check and save", ::save, AiPillKind.Primary, height = if (wide) 38.dp else 44.dp, fontSize = 13.5f, padH = 18.dp,
                 enabled = key.isNotBlank() && !checking, render = false,
             )
             if (wide) {

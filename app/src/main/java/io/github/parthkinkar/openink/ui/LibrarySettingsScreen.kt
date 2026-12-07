@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.models.ModelTask
@@ -65,47 +66,78 @@ fun LibrarySettingsScreen(
 
 /**
  * 2.0 Settings (FigCraft "Settings · Main"): landscape has two columns (Appearance, Screen,
- * AI models, Handwriting | Google Drive, About); portrait one column in that order.
+ * Handwriting | AI models, Google Drive, About); portrait one column (Appearance, Screen,
+ * AI models, Handwriting, Google Drive, About).
  */
 @Composable
 private fun SettingsMainPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> Unit, onAiModels: () -> Unit) {
-    val c = Oi.colors
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+    SettingsPageFrame("Settings", "Theme, handwriting search, Google Drive backup and app updates", onBack) { wide ->
+        if (wide) {
+            SettingsColumns(
+                left = {
+                    AppearanceBlock(settings, repo)
+                    ScreenBlock(settings, repo)
+                    SettingsBlock("Handwriting") { HandwritingSettingsCard(settings) }
+                },
+                right = {
+                    SettingsBlock("AI models") { AiModelsRow(onAiModels) }
+                    SettingsBlock("Google Drive") { DriveSyncCard() }
+                    SettingsBlock("About") { AboutCard(settings, repo) }
+                },
+            )
+        } else {
+            AppearanceBlock(settings, repo)
+            ScreenBlock(settings, repo)
+            SettingsBlock("AI models") { AiModelsRow(onAiModels) }
+            SettingsBlock("Handwriting") { HandwritingSettingsCard(settings) }
+            SettingsBlock("Google Drive") { DriveSyncCard() }
+            SettingsBlock("About") { AboutCard(settings, repo) }
+        }
+    }
+}
+
+/**
+ * The frame of both settings pages: `bg`, scrolling, 32 dp padding (28 dp at the sides in
+ * portrait), the top bar, then 24 dp to the content, whose blocks are 20 dp apart.
+ * [content] gets whether the page is wide (two columns).
+ */
+@Composable
+internal fun SettingsPageFrame(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.(wide: Boolean) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Oi.colors.bg)) {
         val wide = maxWidth >= 1000.dp
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(if (wide) PaddingValues(32.dp, 22.dp, 32.dp, 20.dp) else PaddingValues(26.dp, 24.dp, 26.dp, 24.dp)),
-            verticalArrangement = Arrangement.spacedBy(if (wide) 14.dp else 12.dp),
+                .padding(horizontal = if (wide) 32.dp else 28.dp, vertical = 32.dp),
         ) {
-            SettingsTopBar("Settings", "Theme, handwriting search, Google Drive backup and app updates", onBack)
-            if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LeftBlocks(settings, repo, onAiModels)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RightBlocks(settings, repo)
-                    }
-                }
-            } else {
-                LeftBlocks(settings, repo, onAiModels)
-                RightBlocks(settings, repo)
-            }
+            SettingsTopBar(title, subtitle, onBack, trailing)
+            Spacer(Modifier.height(24.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) { content(wide) }
         }
     }
 }
 
+/** Two equal columns 28 dp apart, each with its blocks 20 dp apart. */
 @Composable
-private fun LeftBlocks(settings: AppSettings, repo: SettingsRepository, onAiModels: () -> Unit) {
+internal fun SettingsColumns(left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp), content = left)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp), content = right)
+    }
+}
+
+@Composable
+private fun AppearanceBlock(settings: AppSettings, repo: SettingsRepository) {
     val c = Oi.colors
     SettingsBlock("Appearance") {
-        val shape = RoundedCornerShape(18.dp)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        AiCard(gap = 12.dp) {
             Text("Theme", style = aiText(14.5f, FontWeight.Medium), color = c.text)
             SettingsSegmented(ThemeMode.entries.map { it.label }, ThemeMode.entries.indexOf(settings.theme), fontSize = 13.5f) {
                 repo.setTheme(ThemeMode.entries[it])
@@ -116,28 +148,30 @@ private fun LeftBlocks(settings: AppSettings, repo: SettingsRepository, onAiMode
             )
         }
     }
+}
+
+@Composable
+private fun ScreenBlock(settings: AppSettings, repo: SettingsRepository) {
     SettingsBlock("Screen") {
         AiSwitchCard(
             "Keep the screen awake",
             "While a notebook or canvas is open (view-only too), the tablet doesn't dim or lock by itself. The library behaves as usual. Uses more battery.",
-            settings.keepScreenOn, repo::setKeepScreenOn,
+            settings.keepScreenOn, repo::setKeepScreenOn, vertical = 16.dp,
         )
     }
-    SettingsBlock("AI models") { AiModelsRow(onAiModels) }
-    SettingsBlock("Handwriting") { HandwritingSettingsCard(settings) }
 }
 
+/**
+ * A section: the caps label in `primary` (with an optional muted explanation 4 dp under it),
+ * then its content 10 dp below.
+ */
 @Composable
-private fun RightBlocks(settings: AppSettings, repo: SettingsRepository) {
-    SettingsBlock("Google Drive") { DriveSyncCard() }
-    SettingsBlock("About") { AboutCard(settings, repo) }
-}
-
-/** A caps section label in `primary` with its card 6 dp under it. */
-@Composable
-private fun SettingsBlock(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title.uppercase(), style = OiType.Caps, color = Oi.colors.primary)
+internal fun SettingsBlock(title: String, hint: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title.uppercase(), style = OiType.Caps, color = Oi.colors.primary)
+            if (hint != null) Text(hint, style = aiText(12f, lineHeight = 16f), color = Oi.colors.textMuted)
+        }
         content()
     }
 }
@@ -158,7 +192,7 @@ private fun AiModelsRow(onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
+            .clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -211,12 +245,12 @@ internal fun SettingsSegmented(options: List<String>, selected: Int, fontSize: F
     }
 }
 
-/** A switch row inside a settings card (12 / 16 dp padding): title, explanation, the panel switch. */
+/** A switch row inside a settings card (20 dp at the sides): title, explanation, the panel switch. */
 @Composable
-internal fun SettingsSwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SettingsSwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit, vertical: Dp = 14.dp) {
     val c = Oi.colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

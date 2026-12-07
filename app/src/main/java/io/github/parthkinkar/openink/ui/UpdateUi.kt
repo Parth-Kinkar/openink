@@ -113,8 +113,8 @@ fun AboutCard(settings: AppSettings, repo: SettingsRepository) {
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 18.dp, vertical = 15.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Openink $version", style = aiText(15f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))

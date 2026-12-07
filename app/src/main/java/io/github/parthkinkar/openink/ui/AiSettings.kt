@@ -78,12 +78,12 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
             "Handwriting recognition and search",
             if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Read on-device; enabling downloads a ~20 MB Google model and sends ML Kit diagnostics. Typed text boxes can be searched without it."
             else "Find notes by what you wrote and turn writing into text. $AI_CONSENT Typed text boxes can be searched without it.",
-            settings.handwritingOn, app.ai::setHandwriting,
+            settings.handwritingOn, app.ai::setHandwriting, vertical = 16.dp,
         )
         if (settings.handwritingOn) {
             SettingsRule()
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -103,7 +103,7 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
             val status = aiStatus(state, settings)
             if (status.failed) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -113,7 +113,7 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

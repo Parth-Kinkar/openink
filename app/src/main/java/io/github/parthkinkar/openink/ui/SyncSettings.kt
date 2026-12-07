@@ -142,7 +142,7 @@ fun DriveSyncCard() {
     if (!status.enabled) {
         // Off (and Connecting…, while Google's sheet is up): badge, explanation, Connect.
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -171,8 +171,8 @@ fun DriveSyncCard() {
     val settings by app.settings.state.collectAsState()
     val failed = status.needsReconnect || status.error != null
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 18.dp, vertical = 15.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when {

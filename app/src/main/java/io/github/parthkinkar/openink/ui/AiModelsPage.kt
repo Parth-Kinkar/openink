@@ -13,25 +13,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -99,49 +94,31 @@ fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> 
             device = models.device()
         }
     }
-    val c = Oi.colors
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
-        val wide = maxWidth >= 1000.dp
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(if (wide) PaddingValues(32.dp, 22.dp, 32.dp, 20.dp) else PaddingValues(26.dp, 22.dp, 26.dp, 22.dp)),
-            verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 10.dp),
-        ) {
-            AiTopBar(onBack)
-            if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OnDeviceModels(settings, repo, models, state, device, wide = true)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CloudAiSection(settings, repo, wide = true)
-                    }
-                }
-            } else {
-                OnDeviceModels(settings, repo, models, state, device, wide = false)
-                CloudAiSection(settings, repo, wide = false)
-            }
+    SettingsPageFrame("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack, trailing = { PrivacyBadge() }) { wide ->
+        if (wide) {
+            SettingsColumns(
+                left = { OnDeviceModels(settings, repo, models, state, device, wide = true) },
+                right = { CloudAiSection(settings, repo, wide = true) },
+            )
+        } else {
+            OnDeviceModels(settings, repo, models, state, device, wide = false)
+            CloudAiSection(settings, repo, wide = false)
         }
     }
 }
 
-/** Back button, "AI models" with its subtitle, and the privacy badge. */
+/** "Private · Never synced to Drive" at the end of the top bar. */
 @Composable
-private fun AiTopBar(onBack: () -> Unit) {
+private fun PrivacyBadge() {
     val c = Oi.colors
-    SettingsTopBar("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack) {
-        Row(
-            Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(16.dp))
-                .padding(start = 10.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            SymIcon(Sym.Lock, size = 15.dp, tint = c.primary)
-            Text("Private · Never synced to Drive", style = aiText(12f, FontWeight.Medium), color = c.textMuted)
-        }
+    Row(
+        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(16.dp))
+            .padding(start = 10.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SymIcon(Sym.Lock, size = 15.dp, tint = c.primary)
+        Text("Private · Never synced to Drive", style = aiText(12f, FontWeight.Medium), color = c.textMuted)
     }
 }
 
@@ -172,44 +149,51 @@ private fun OnDeviceModels(
     wide: Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    DeviceCard(device)
-    AiSwitchCard(
-        "Download over mobile data too",
-        "Off: models download only over Wi-Fi that isn't metered (they're large). A phone's hotspot counts as mobile data.",
-        settings.modelsMobileData,
-    ) {
-        repo.setModelsMobileData(it)
-        scope.launch {
-            // Wait for the setting to be saved, then re-queue waiting downloads with the new rule.
-            repo.state.first { s -> s.modelsMobileData == it }
-            models.networkRuleChanged()
+    SettingsBlock("Device") {
+        // The tablet and the mobile-data switch share one card (FigCraft "Device Card").
+        val c = Oi.colors
+        val shape = RoundedCornerShape(18.dp)
+        Column(Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)) {
+            DeviceRow(device)
+            SettingsRule()
+            SettingsSwitchRow(
+                "Download over mobile data too",
+                "Off: models download only over Wi-Fi that isn't metered (they're large). A phone's hotspot counts as mobile data.",
+                settings.modelsMobileData,
+                {
+                    repo.setModelsMobileData(it)
+                    scope.launch {
+                        // Wait for the setting to be saved, then re-queue waiting downloads with the new rule.
+                        repo.state.first { s -> s.modelsMobileData == it }
+                        models.networkRuleChanged()
+                    }
+                },
+                vertical = 12.dp,
+            )
         }
     }
     ModelTask.entries.forEach { task ->
-        AiCapsHeader(task.title, taskHint(task))
-        TaskCard(task, settings, repo, models, state, device)
+        SettingsBlock(task.title, taskHint(task)) { TaskCard(task, settings, repo, models, state, device) }
         ImportFooter(task, models, state, wide, onImported = repo::setSummaryModel)
     }
 }
 
 @Composable
-private fun DeviceCard(device: DeviceInfo) {
+private fun DeviceRow(device: DeviceInfo) {
     val c = Oi.colors
-    AiCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
-                SymIcon(Sym.Memory, size = 22.dp, tint = c.onPrimarySoft)
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(c.primarySoft), contentAlignment = Alignment.Center) {
+            SymIcon(Sym.Memory, size = 22.dp, tint = c.onPrimarySoft)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("This tablet", style = aiText(15f, FontWeight.SemiBold), color = c.text)
+                Text("· ${device.chip} · ${device.android}", style = aiText(13f, FontWeight.Medium), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("This tablet", style = aiText(15f, FontWeight.SemiBold), color = c.text)
-                    Text("· ${device.chip} · ${device.android}", style = aiText(13f, FontWeight.Medium), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(
-                    "Memory: ${formatBytes(device.totalRamBytes)} total, ${formatBytes(device.freeRamBytes)} free now   · Storage: ${formatBytes(device.freeStorageBytes)} free",
-                    style = aiText(12.5f), color = c.textMuted,
-                )
-            }
+            Text(
+                "Memory: ${formatBytes(device.totalRamBytes)} total, ${formatBytes(device.freeRamBytes)} free now   · Storage: ${formatBytes(device.freeStorageBytes)} free",
+                style = aiText(12.5f), color = c.textMuted,
+            )
         }
     }
 }
@@ -234,7 +218,7 @@ private fun TaskCard(
         val f = FitRules.fit(e.memoryMb, e.sizeBytes, models.isReady(e, state), device)
         return if (f == Fit.WORKS && e.catalog != null && e.catalog == recommended) Fit.RECOMMENDED else f
     }
-    AiCard(gap = 10.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+    AiCard {
         ModelPicker(task, entries, chosen, ::fitOf, { models.isReady(it, state) }, onPick = { repo.setSummaryModel(it.key) })
         Box(Modifier.fillMaxWidth().height(1.dp).background(Oi.colors.outline))
         ModelDetails(chosen, fitOf(chosen), models, state, settings)
@@ -588,8 +572,9 @@ private fun ImportFooter(task: ModelTask, models: ModelManager, state: ModelsSta
                 )
             }
         } else {
+            val h = if (wide) 38.dp else 36.dp
             Row(
-                Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(19.dp))
+                Modifier.height(h).clip(RoundedCornerShape(h / 2)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(19.dp))
                     .clickable(enabled = state.importing == null) { picker.launch(arrayOf("*/*")) }
                     .padding(start = 14.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -600,7 +585,7 @@ private fun ImportFooter(task: ModelTask, models: ModelManager, state: ModelsSta
             }
         }
     }
-    if (wide || importing != null) {
+    if (importing != null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             button()
             Text(
@@ -613,7 +598,12 @@ private fun ImportFooter(task: ModelTask, models: ModelManager, state: ModelsSta
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             button()
-            Text(
+            if (wide) Text(
+                "Models are downloaded from Hugging Face (huggingface.co) only when you tap Download; no account is needed. " +
+                    "They stay on this tablet: never synced to Google Drive and left out of Android's backup. Only one model is " +
+                    "loaded at a time, and it's closed again right after use.",
+                style = aiText(11.5f, lineHeight = 15f), color = c.textMuted, modifier = Modifier.weight(1f),
+            ) else Text(
                 "Models come from Hugging Face (huggingface.co) only when you tap Download; no account needed. Never synced to Drive; only one is loaded at a time.",
                 style = aiText(11.5f, lineHeight = 15f), color = c.textMuted, modifier = Modifier.weight(1f),
             )
@@ -678,7 +668,7 @@ internal fun aiText(size: Float, weight: FontWeight = FontWeight.Normal, lineHei
 internal fun AiCard(
     modifier: Modifier = Modifier.fillMaxWidth(),
     gap: Dp = 10.dp,
-    padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+    padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
     radius: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -690,22 +680,13 @@ internal fun AiCard(
     )
 }
 
-/** "SUMMARIES" in `primary` caps with its explanation under it. */
+/** A card holding one switch (16 dp corners, 20 dp at the sides): title, explanation, the panel switch. */
 @Composable
-internal fun AiCapsHeader(title: String, hint: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title.uppercase(), style = OiType.Caps, color = Oi.colors.primary)
-        Text(hint, style = aiText(12f, lineHeight = 16f), color = Oi.colors.textMuted)
-    }
-}
-
-/** A card holding one switch: title, explanation, the panel switch. */
-@Composable
-internal fun AiSwitchCard(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun AiSwitchCard(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit, vertical: Dp = 14.dp) {
     val c = Oi.colors
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card).border(1.dp, c.outline, RoundedCornerShape(16.dp))
-            .clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
