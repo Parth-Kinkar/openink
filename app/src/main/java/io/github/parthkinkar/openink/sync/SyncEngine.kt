@@ -59,7 +59,7 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         //    deleted: another device kept it (it still had notebooks changed there).
         val before = library.state.value
         val liveHere = before.folders.map { it.id }.toSet() + before.tags.map { it.id }
-        val deletedHere = st.syncedItems.orEmpty() - liveHere
+        val deletedHere = (st.syncedItems.orEmpty() - liveHere) + st.deletedItems.filter { it !in liveHere }
         st.tombstones += deletedHere
         remoteLib?.let { r -> (r.folders.map { it.id } + r.tags.map { it.id }).forEach { id -> if (id !in deletedHere) st.tombstones -= id } }
 
@@ -101,6 +101,14 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             if (folders.isNotEmpty() || tags.isNotEmpty()) withContext(Dispatchers.Main) { library.removeFromSync(folders, tags) }
             save()
         }
+
+        libraryFileId = remoteLibFile?.id
+        libraryJson = remoteLibJson?.toString()
+        libraryMd5 = remoteLibFile?.md5
+        // Deletes and the library go to Drive before the slow part (big notebooks can take long
+        // enough for Android to stop the run), so a stopped run doesn't bring them back.
+        sendDeletes(drive, remoteZips)
+        pushLibrary(drive)
 
         // 3. Notebooks added or changed on another device.
         for ((id, zip) in remoteZips) {
@@ -153,7 +161,16 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             save()
         }
 
-        // 5. Move notebooks deleted here to Drive's bin.
+        // 5 + 6 again, for what changed meanwhile.
+        sendDeletes(drive, remoteZips)
+        pushLibrary(drive)
+        st.lastSync = System.currentTimeMillis()
+        st.lastError = null
+        save()
+    }
+
+    /** 5. Moves notebooks deleted here to Drive's bin, and the PDF folders of deleted folders. */
+    private fun sendDeletes(drive: DriveApi, remoteZips: Map<String, DriveApi.DFile>) {
         for (id in st.pendingDeletes.toList()) {
             val known = st.notebooks[id]
             val zipId = known?.zipId ?: remoteZips[id]?.id
@@ -168,30 +185,42 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
             save()
         }
         // Folders removed here: remove their (now empty) PDF folders too.
-        val folderIds = lib.folders.map { it.id }.toSet()
+        val folderIds = library.state.value.folders.map { it.id }.toSet()
         for ((folderId, driveId) in st.pdfFolders.toMap()) if (folderId !in folderIds) {
             ignoreMissing { drive.trash(driveId) }
             st.pdfFolders.remove(folderId)
         }
+        save()
+    }
 
-        // 6. The library itself (folders, titles, deleted ids) for other devices.
+    /** Drive's library copy (this run): its file id and its text as last downloaded or uploaded. */
+    private var libraryFileId: String? = null
+    private var libraryJson: String? = null
+    private var libraryMd5: String? = null
+
+    /** 6. The library itself (folders, titles, deleted ids) for other devices. */
+    private fun pushLibrary(drive: DriveApi) {
         val current = library.state.value
+        val sent = st.tombstones.toSet()
         // Sorted and without this device's own revision counter, so identical libraries give identical files.
         val json = LibraryRepository.toJson(current.copy(folders = current.folders.sortedBy { it.id }, notebooks = current.notebooks.sortedBy { it.id }, tags = current.tags.sortedBy { it.id }))
             .apply { remove("rev") }
-            .put("deleted", JSONArray(st.tombstones.sorted()))
-        if (remoteLibFile == null || current.rev != st.pushedRev || remoteLibJson.toString() != json.toString()) {
-            val tmp = temp("library.json").apply { writeText(json.toString(2)) }
-            val uploaded = drive.upload(tmp, "library.json", "application/json", st.dataId!!, mapOf(KIND to "library"), remoteLibFile?.id)
+            .put("deleted", JSONArray(sent.sorted()))
+            .toString()
+        if (libraryFileId == null || current.rev != st.pushedRev || libraryJson != json) {
+            val tmp = temp("library.json").apply { writeText(json) }
+            val uploaded = drive.upload(tmp, "library.json", "application/json", st.dataId!!, mapOf(KIND to "library"), libraryFileId)
             tmp.delete()
-            st.libraryMd5 = uploaded.md5
+            libraryFileId = uploaded.id
+            libraryJson = json
+            libraryMd5 = uploaded.md5
             st.pushedRev = current.rev
-        } else {
-            st.libraryMd5 = remoteLibFile.md5
         }
-        st.syncedItems = current.folders.map { it.id }.toSet() + current.tags.map { it.id }
-        st.lastSync = System.currentTimeMillis()
-        st.lastError = null
+        st.libraryMd5 = libraryMd5
+        // Drive now knows these folders and tags, and that the missing ones were deleted.
+        val live = current.folders.map { it.id }.toSet() + current.tags.map { it.id }
+        st.syncedItems = live
+        st.deletedItems.removeAll { it in sent && it !in live }
         save()
     }
 

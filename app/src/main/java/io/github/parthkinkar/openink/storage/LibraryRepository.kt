@@ -113,6 +113,8 @@ class LibraryRepository(
     var onChanged: ((content: Boolean) -> Unit)? = null
     /** Called when the user deletes notebooks (directly or with their folder). */
     var onNotebooksDeleted: ((List<String>) -> Unit)? = null
+    /** Called when the user deletes folders (with their subfolders) or tags: their ids. */
+    var onItemsDeleted: ((Collection<String>) -> Unit)? = null
 
     // ---- Folders -----------------------------------------------------------------------------
 
@@ -182,6 +184,7 @@ class LibraryRepository(
         }
         scope.launch(DiskDispatcher) { doomedNotebooks.forEach(notebookStore::deleteNotebook) }
         if (doomedNotebooks.isNotEmpty()) onNotebooksDeleted?.invoke(doomedNotebooks)
+        if (doomedFolders.isNotEmpty()) onItemsDeleted?.invoke(doomedFolders)
     }
 
     /** Deletes a folder and everything inside it: subfolders and notebooks, including their ink. */
@@ -197,6 +200,7 @@ class LibraryRepository(
         }
         scope.launch(DiskDispatcher) { doomedNotebooks.forEach(notebookStore::deleteNotebook) }
         if (doomedNotebooks.isNotEmpty()) onNotebooksDeleted?.invoke(doomedNotebooks)
+        if (doomedFolders.isNotEmpty()) onItemsDeleted?.invoke(doomedFolders)
     }
 
     // ---- Tags --------------------------------------------------------------------------------
@@ -213,12 +217,15 @@ class LibraryRepository(
     }
 
     /** Deletes a tag; the folders and notebooks that had it just lose it. */
-    fun deleteTag(id: String) = change { s ->
-        s.copy(
-            tags = s.tags.filter { it.id != id },
-            folders = s.folders.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
-            notebooks = s.notebooks.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
-        )
+    fun deleteTag(id: String) {
+        change { s ->
+            s.copy(
+                tags = s.tags.filter { it.id != id },
+                folders = s.folders.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
+                notebooks = s.notebooks.map { if (id in it.tags) it.copy(tags = it.tags - id) else it },
+            )
+        }
+        onItemsDeleted?.invoke(listOf(id))
     }
 
     /** Replaces the tags of one folder or notebook ([tagIds] in order: the first coloured one gives the colour). */

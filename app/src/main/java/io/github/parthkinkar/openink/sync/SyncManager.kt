@@ -153,6 +153,15 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
         requestSync(EDIT_DELAY_MS)
     }
 
+    /** The user deleted folders or tags: other devices and Drive's library copy drop them too. */
+    fun itemsDeleted(ids: Collection<String>) {
+        val st = current ?: return
+        st.deletedItems += ids
+        st.tombstones += ids
+        persist(st)
+        requestSync(EDIT_DELAY_MS)
+    }
+
     // ---- Running ---------------------------------------------------------------------------
 
     enum class Outcome { DONE, RETRY_LATER }

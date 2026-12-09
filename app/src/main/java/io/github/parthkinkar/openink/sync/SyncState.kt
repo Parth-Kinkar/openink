@@ -34,6 +34,8 @@ class SyncState(
      * records it (older versions didn't).
      */
     var syncedItems: Set<String>? = null,
+    /** Folders and tags the user deleted here that Drive's library copy doesn't know about yet. */
+    val deletedItems: MutableSet<String> = ConcurrentHashMap.newKeySet(),
 ) {
     /** One notebook as last synced. */
     class Synced(
@@ -58,6 +60,7 @@ class SyncState(
         .put("tombstones", JSONArray(tombstones.toList()))
         .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
         .put("syncedItems", syncedItems?.let { JSONArray(it.toList()) })
+        .put("deletedItems", JSONArray(deletedItems.toList()))
         .put("notebooks", JSONObject().apply {
             for ((id, n) in notebooks) put(id, JSONObject()
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
@@ -82,6 +85,7 @@ class SyncState(
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }
                 ?: ConcurrentHashMap(),
+            deletedItems = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("deletedItems")) },
             syncedItems = if (o.has("syncedItems") && !o.isNull("syncedItems")) o.strings("syncedItems").toSet() else null,
         )
 
