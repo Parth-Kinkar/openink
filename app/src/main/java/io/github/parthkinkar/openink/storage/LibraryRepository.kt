@@ -335,15 +335,28 @@ class LibraryRepository(
     }
 
     /**
-     * Merges the library from Drive: folders missing here are always added. With [adoptRemote]
+     * Removes folders and tags deleted on another device. The folders' notebooks were deleted
+     * before; folders and notebooks that just lose a deleted tag keep everything else.
+     */
+    fun removeFromSync(folderIds: Set<String>, tagIds: Set<String>) = change(structural = false, fromSync = true) { s ->
+        s.copy(
+            folders = s.folders.filter { it.id !in folderIds }.map { f -> if (f.tags.any { it in tagIds }) f.copy(tags = f.tags - tagIds) else f },
+            notebooks = s.notebooks.map { n -> if (n.tags.any { it in tagIds }) n.copy(tags = n.tags - tagIds) else n },
+            tags = s.tags.filter { it.id !in tagIds },
+        )
+    }
+
+    /**
+     * Merges the library from Drive: folders and tags missing here are added, except [deleted] ones
+     * (deleted here or on another device). With [adoptRemote]
      * (only the other device changed things since the last sync), names, parents, titles and
      * folders of existing items follow the other device too.
      */
-    fun mergeFromSync(remote: State, adoptRemote: Boolean) = change(structural = false, fromSync = true) { s ->
+    fun mergeFromSync(remote: State, adoptRemote: Boolean, deleted: Set<String>) = change(structural = false, fromSync = true) { s ->
         val remoteFolders = remote.folders.associateBy { it.id }
         val localIds = s.folders.map { it.id }.toSet()
         val folders = s.folders.map { f -> if (adoptRemote) remoteFolders[f.id] ?: f else f } +
-            remote.folders.filter { it.id !in localIds }
+            remote.folders.filter { it.id !in localIds && it.id !in deleted }
         val remoteNotebooks = remote.notebooks.associateBy { it.id }
         val notebooks = if (!adoptRemote) s.notebooks else s.notebooks.map { n ->
             remoteNotebooks[n.id]?.let { r -> n.copy(title = r.title, folderId = r.folderId, viewOnly = r.viewOnly, nightMode = r.nightMode, favorite = r.favorite, position = r.position, tags = r.tags) } ?: n
@@ -351,7 +364,7 @@ class LibraryRepository(
         // Tags: like folders, new ones are always added; existing ones follow the other device with adoptRemote.
         val remoteTags = remote.tags.associateBy { it.id }
         val localTagIds = s.tags.map { it.id }.toSet()
-        val tags = s.tags.map { t -> if (adoptRemote) remoteTags[t.id] ?: t else t } + remote.tags.filter { it.id !in localTagIds }
+        val tags = s.tags.map { t -> if (adoptRemote) remoteTags[t.id] ?: t else t } + remote.tags.filter { it.id !in localTagIds && it.id !in deleted }
         s.copy(folders = folders, notebooks = notebooks, tags = tags)
     }
 

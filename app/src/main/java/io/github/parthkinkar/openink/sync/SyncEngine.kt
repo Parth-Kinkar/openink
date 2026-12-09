@@ -54,11 +54,21 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         val remoteLib = remoteLibJson?.let { LibraryRepository.parse(it) }
         remoteLibJson?.optJSONArray("deleted")?.let { a -> for (i in 0 until a.length()) st.tombstones += a.getString(i) }
 
+        // 0. Folders and tags deleted here since the last run (in the last synced library, missing now).
+        //    A folder or tag Drive still lists as live and that wasn't deleted here is no longer
+        //    deleted: another device kept it (it still had notebooks changed there).
+        val before = library.state.value
+        val liveHere = before.folders.map { it.id }.toSet() + before.tags.map { it.id }
+        val deletedHere = st.syncedItems.orEmpty() - liveHere
+        st.tombstones += deletedHere
+        remoteLib?.let { r -> (r.folders.map { it.id } + r.tags.map { it.id }).forEach { id -> if (id !in deletedHere) st.tombstones -= id } }
+
         // 1. Folders and titles from other devices.
         if (remoteLib != null) {
             val remoteChanged = remoteLibFile.md5 != st.libraryMd5
             val localChanged = library.state.value.rev != st.pushedRev
-            withContext(Dispatchers.Main) { library.mergeFromSync(remoteLib, adoptRemote = remoteChanged && !localChanged) }
+            val deleted = st.tombstones.toSet()
+            withContext(Dispatchers.Main) { library.mergeFromSync(remoteLib, adoptRemote = remoteChanged && !localChanged, deleted = deleted) }
         }
 
         // 2. Notebooks deleted on another device.
@@ -74,6 +84,22 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
                 st.tombstones.remove(id) // changed here since: keep it, and upload it again below
                 known?.zipId = null
             }
+        }
+
+        // 2b. Folders and tags deleted on another device. A folder that still holds something
+        //     (a notebook changed here, a folder made here) stays, and goes back to Drive.
+        run {
+            val now = library.state.value
+            val doomed = now.folders.filter { it.id in st.tombstones }
+            val keep = doomed.filter { f ->
+                val sub = now.subtreeIds(f.id)
+                now.notebooks.any { it.folderId in sub } || sub.any { it !in st.tombstones }
+            }.map { it.id }.toSet()
+            st.tombstones -= keep
+            val folders = doomed.map { it.id }.toSet() - keep
+            val tags = now.tags.map { it.id }.filter { it in st.tombstones }.toSet()
+            if (folders.isNotEmpty() || tags.isNotEmpty()) withContext(Dispatchers.Main) { library.removeFromSync(folders, tags) }
+            save()
         }
 
         // 3. Notebooks added or changed on another device.
@@ -163,6 +189,7 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         } else {
             st.libraryMd5 = remoteLibFile.md5
         }
+        st.syncedItems = current.folders.map { it.id }.toSet() + current.tags.map { it.id }
         st.lastSync = System.currentTimeMillis()
         st.lastError = null
         save()

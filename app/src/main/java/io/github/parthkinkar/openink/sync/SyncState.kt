@@ -28,6 +28,12 @@ class SyncState(
     val notebooks: MutableMap<String, Synced> = ConcurrentHashMap(),
     /** Library folder id → Drive folder id, for the folders of PDF copies. */
     val pdfFolders: MutableMap<String, String> = ConcurrentHashMap(),
+    /**
+     * Folder and tag ids in the library as last synced, so a folder or tag missing here at the next
+     * run is known to be deleted here (not new on another device). Null until the first run that
+     * records it (older versions didn't).
+     */
+    var syncedItems: Set<String>? = null,
 ) {
     /** One notebook as last synced. */
     class Synced(
@@ -51,6 +57,7 @@ class SyncState(
         .put("pendingDeletes", JSONArray(pendingDeletes.toList()))
         .put("tombstones", JSONArray(tombstones.toList()))
         .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
+        .put("syncedItems", syncedItems?.let { JSONArray(it.toList()) })
         .put("notebooks", JSONObject().apply {
             for ((id, n) in notebooks) put(id, JSONObject()
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
@@ -75,6 +82,7 @@ class SyncState(
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }
                 ?: ConcurrentHashMap(),
+            syncedItems = if (o.has("syncedItems") && !o.isNull("syncedItems")) o.strings("syncedItems").toSet() else null,
         )
 
         private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
