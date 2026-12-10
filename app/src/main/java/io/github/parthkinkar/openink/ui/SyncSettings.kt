@@ -184,7 +184,13 @@ fun DriveSyncCard() {
                 Text(status.account.orEmpty(), style = aiText(15f, FontWeight.SemiBold), color = c.text, maxLines = 1)
                 val folder = "Notebooks and PDF copies are in the \"Openink\" folder in your Drive."
                 when {
-                    status.running -> Text("Syncing…", style = aiText(12f, FontWeight.Medium), color = c.primary)
+                    status.running -> Text(
+                        if (status.total > 0) {
+                            val percent = (status.done * 100 / status.total).coerceIn(0, 99)
+                            "Syncing… $percent% · ${status.done} of ${status.total} notebooks"
+                        } else "Syncing…",
+                        style = aiText(12f, FontWeight.Medium), color = c.primary,
+                    )
                     status.needsReconnect -> Text(
                         "Google Drive access expired. Tap Connect again to continue syncing.",
                         style = aiText(12f, FontWeight.Medium, 16f), color = c.danger,

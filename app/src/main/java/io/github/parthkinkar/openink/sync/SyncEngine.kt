@@ -30,7 +30,13 @@ import java.util.zip.ZipOutputStream
  * other devices delete it when it's unchanged there. A notebook open in the editor is never
  * replaced or deleted underneath the user; that waits for the next run.
  */
-class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private val save: () -> Unit) {
+class SyncEngine(
+    private val app: OpeninkApp,
+    private val st: SyncState,
+    private val save: () -> Unit,
+    /** Notebooks downloaded or uploaded so far, of how many this run (for the Settings card). */
+    private val progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+) {
 
     private val store get() = app.notebookStore
     private val library get() = app.library
@@ -110,6 +116,26 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
         sendDeletes(drive, remoteZips)
         pushLibrary(drive)
 
+        // How many notebooks this run downloads and uploads, for the progress shown in Settings.
+        val downloads = remoteZips.count { (id, zip) ->
+            if (id in st.pendingDeletes || id in st.tombstones || id in OpenNotebooks.ids) return@count false
+            val stamp = zip.props["stamp"] ?: zip.md5
+            val local = library.state.value.notebook(id)
+            val known = st.notebooks[id]
+            when {
+                local == null -> known == null
+                known == null -> stamp != local.modifiedAt.toString()
+                else -> stamp != known.remoteStamp
+            }
+        }
+        fun uploadsLeft() = library.state.value.notebooks.count { meta ->
+            val known = st.notebooks[meta.id]
+            meta.id !in st.tombstones &&
+                (known == null || known.zipId == null || meta.modifiedAt != known.localModifiedAt || known.pdfPlain != plainPdf)
+        }
+        var total = downloads + uploadsLeft()
+        progress(moved, total)
+
         // 3. Notebooks added or changed on another device.
         for ((id, zip) in remoteZips) {
             if (id in st.pendingDeletes || id in st.tombstones) continue
@@ -141,24 +167,30 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
                 }
             }
             save()
+            progress(moved, total)
         }
         // Drive's copy disappeared without a delete record (e.g. removed by hand): upload it again.
         for ((id, known) in st.notebooks) if (known.zipId != null && id !in remoteZips) known.zipId = null
 
         // 4. Upload what changed here.
+        total = moved + uploadsLeft()
+        progress(moved, total)
         val lib = library.state.value
         for (meta in lib.notebooks) {
             if (meta.id in st.tombstones) continue
             val known = st.notebooks[meta.id]
             if (known == null || known.zipId == null || meta.modifiedAt != known.localModifiedAt) {
                 upload(drive, meta, known)
+                moved++
             } else if (known.pdfPlain != plainPdf) {
                 // The PDF setting changed since: draw this notebook's PDF copy again.
                 uploadPdf(drive, meta, known)
+                moved++
             } else {
                 placePdf(drive, meta, known)
             }
             save()
+            progress(moved, maxOf(total, moved))
         }
 
         // 5 + 6 again, for what changed meanwhile.
@@ -341,7 +373,15 @@ class SyncEngine(private val app: OpeninkApp, private val st: SyncState, private
      * Brings Drive's copy of notebook [id] here: as the notebook itself, or with [asCopy] as a new
      * notebook "… (other device)" so nothing is lost when both sides changed.
      */
+    /** Notebooks downloaded or uploaded so far this run. */
+    private var moved = 0
+
     private suspend fun download(drive: DriveApi, id: String, zip: DriveApi.DFile, stamp: String?, remoteMeta: NotebookMeta?, asCopy: Boolean) {
+        downloadNotebook(drive, id, zip, stamp, remoteMeta, asCopy)
+        moved++
+    }
+
+    private suspend fun downloadNotebook(drive: DriveApi, id: String, zip: DriveApi.DFile, stamp: String?, remoteMeta: NotebookMeta?, asCopy: Boolean) {
         val targetId = if (asCopy) newId() else id
         val assetsDir = store.assetsDir(targetId).apply { mkdirs() }
         val remoteAssets = drive.list("'${st.assetsId}' in parents and appProperties has { key='notebookId' and value=${DriveApi.q(id)} }")
