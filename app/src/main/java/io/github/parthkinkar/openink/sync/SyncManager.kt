@@ -58,9 +58,9 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
         val error: String? = null,
         /** Google access was withdrawn or expired: the user has to connect again. */
         val needsReconnect: Boolean = false,
-        /** While running: notebooks downloaded or uploaded so far, of [total] this run (0 = still looking). */
-        val done: Int = 0,
-        val total: Int = 0,
+        /** While running: bytes sent to and received from Drive so far, of about [totalBytes] this run (0 = still looking). */
+        val doneBytes: Long = 0,
+        val totalBytes: Long = 0,
     )
 
     private val file = File(app.filesDir, "sync.json")
@@ -177,7 +177,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
             var token = GoogleAuth.silentToken(app, st.account) ?: throw NeedsReconnect()
             val drive = DriveApi { token }
             val engine = SyncEngine(app, st, save = { persist(st) }) { done, total ->
-                _status.value = statusOf(st, running = true).copy(done = done, total = total)
+                _status.value = statusOf(st, running = true).copy(doneBytes = done, totalBytes = total)
             }
             try {
                 engine.run(drive)

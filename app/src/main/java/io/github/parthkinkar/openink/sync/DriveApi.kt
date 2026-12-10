@@ -27,7 +27,22 @@ class DriveApi(private val token: () -> String) {
         val parents: List<String>,
         val props: Map<String, String>,
         val md5: String?,
+        /** Bytes (0 for folders). */
+        val size: Long = 0,
     )
+
+    /** Called with each chunk of file content sent or received (uploads and downloads of files). */
+    @Volatile var onBytes: ((Long) -> Unit)? = null
+
+    private fun copyCounting(input: java.io.InputStream, output: java.io.OutputStream) {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            output.write(buffer, 0, n)
+            onBytes?.invoke(n.toLong())
+        }
+    }
 
     // ---- Queries ---------------------------------------------------------------------------
 
@@ -95,7 +110,7 @@ class DriveApi(private val token: () -> String) {
     fun download(id: String, to: File) {
         val c = open("GET", "$API/files/$id?alt=media")
         check(c)
-        c.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } }
+        c.inputStream.use { input -> to.outputStream().use { copyCounting(input, it) } }
         c.disconnect()
     }
 
@@ -143,7 +158,7 @@ class DriveApi(private val token: () -> String) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", contentType ?: "application/octet-stream")
                 c.setFixedLengthStreamingMode(body.length())
-                c.outputStream.use { out -> body.inputStream().use { it.copyTo(out) } }
+                c.outputStream.use { out -> body.inputStream().use { copyCounting(it, out) } }
             }
             method == "POST" -> {
                 c.doOutput = true
@@ -171,13 +186,14 @@ class DriveApi(private val token: () -> String) {
         parents = o.optJSONArray("parents")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         props = o.optJSONObject("appProperties")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty(),
         md5 = o.optString("md5Checksum").ifEmpty { null },
+        size = o.optLong("size", 0),
     )
 
     companion object {
         const val FOLDER = "application/vnd.google-apps.folder"
         private const val API = "https://www.googleapis.com/drive/v3"
         private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
-        private const val FIELDS = "id,name,mimeType,parents,appProperties,md5Checksum"
+        private const val FIELDS = "id,name,mimeType,parents,appProperties,md5Checksum,size"
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
         /** Quotes a value for a Drive query. */

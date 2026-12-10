@@ -185,9 +185,9 @@ fun DriveSyncCard() {
                 val folder = "Notebooks and PDF copies are in the \"Openink\" folder in your Drive."
                 when {
                     status.running -> Text(
-                        if (status.total > 0) {
-                            val percent = (status.done * 100 / status.total).coerceIn(0, 99)
-                            "Syncing… $percent% · ${status.done} of ${status.total} notebooks"
+                        if (status.totalBytes > 0) {
+                            val percent = (status.doneBytes * 100 / status.totalBytes).toInt().coerceIn(0, 99)
+                            "Syncing… $percent% · ${megabytes(status.doneBytes)} of ${megabytes(status.totalBytes)} MB"
                         } else "Syncing…",
                         style = aiText(12f, FontWeight.Medium), color = c.primary,
                     )
@@ -266,4 +266,10 @@ private fun DriveBadge(sym: String, bg: Color, tint: Color, filled: Boolean = fa
     Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
         SymIcon(sym, size = 20.dp, tint = tint, filled = filled)
     }
+}
+
+/** Bytes as megabytes for the sync progress: one decimal below 10 MB, whole numbers above. */
+private fun megabytes(bytes: Long): String {
+    val mb = bytes / 1_048_576.0
+    return if (mb < 10) "%.1f".format(mb) else "%.0f".format(mb)
 }
