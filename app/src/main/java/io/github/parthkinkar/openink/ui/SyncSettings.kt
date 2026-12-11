@@ -56,6 +56,8 @@ import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.sync.DriveApi
 import io.github.parthkinkar.openink.sync.DriveAuthException
 import io.github.parthkinkar.openink.sync.GoogleAuth
+import io.github.parthkinkar.openink.sync.UploadEstimate
+import io.github.parthkinkar.openink.settings.DrivePdfQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -221,6 +223,33 @@ fun DriveSyncCard() {
         }
         Text(
             "With page template: paper colour and lines, grid or dots, as in the app. Plain: ink, text and pictures on white pages. Changing it redraws every PDF copy on the next sync.",
+            style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+        )
+        Text("Quality of imported PDF pages", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+        // About how much the whole library uploads at each level (measured in the background).
+        var estimate by remember { mutableStateOf<UploadEstimate.Result?>(null) }
+        LaunchedEffect(Unit) { estimate = withContext(Dispatchers.IO) { runCatching { UploadEstimate.compute(app) }.getOrNull() } }
+        val levels = DrivePdfQuality.entries
+        SettingsSegmented(
+            options = levels.map { q -> estimate?.let { "${q.label} · ${megabytes(it.total(q))} MB" } ?: q.label },
+            selected = levels.indexOf(settings.drivePdfQuality),
+            fontSize = 13f,
+        ) { i ->
+            val quality = levels[i]
+            if (settings.drivePdfQuality == quality) return@SettingsSegmented
+            app.settings.setDrivePdfQuality(quality)
+            // Redraw the PDF copies of imported PDFs once the choice is saved.
+            scope.launch {
+                app.settings.state.first { it.drivePdfQuality == quality }
+                app.sync.requestSync(0)
+            }
+        }
+        Text(
+            (estimate?.let { "Sizes are about what your whole library uploads, including your notes' own data and the imported PDFs themselves (${megabytes(it.baseBytes)} MB at every level). " }
+                ?: "Working out the upload size… ") +
+                "Full: ${DrivePdfQuality.FULL.dpi} dpi, as sharp as on the tablet. Smaller: ${DrivePdfQuality.SMALLER.dpi} dpi, easy to read on a laptop. " +
+                "Smallest: ${DrivePdfQuality.SMALLEST.dpi} dpi, small print gets soft when zoomed in. Your handwriting stays sharp at every level. " +
+                "Changing it redraws the PDF copies of imported PDFs on the next sync.",
             style = aiText(12f, lineHeight = 16f), color = c.textMuted,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -28,6 +28,16 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK
 /** How the library shows folders and notebooks. */
 enum class LibraryView { GRID, LIST }
 
+/**
+ * How sharp imported PDF pages are in Drive's PDF copies (they're embedded as pictures: Android
+ * can't copy another PDF's pages as they are). Ink, text and shapes stay sharp at every level.
+ */
+enum class DrivePdfQuality(val label: String, val dpi: Int) {
+    FULL("Full", 216), SMALLER("Smaller", 150), SMALLEST("Smallest", 110);
+    /** Pixels per PDF point (72 points = 1 inch). */
+    val pxPerPt get() = dpi / 72f
+}
+
 /** Library sort order (folders and notebooks are sorted separately, folders first). */
 enum class LibrarySort(val label: String) {
     MODIFIED("Date modified"),
@@ -108,6 +118,8 @@ data class AppSettings(
     val cloudConsent: Set<String> = emptySet(),
     /** Drive's PDF copies show the page template (paper colour, lines, grid, dots); off = plain white pages. */
     val drivePdfTemplate: Boolean = true,
+    /** Sharpness of imported PDF pages in Drive's PDF copies. */
+    val drivePdfQuality: DrivePdfQuality = DrivePdfQuality.FULL,
     /**
      * Colour palettes the user edited (pencil button beside a palette), by palette name, as ARGB
      * colours in order. A palette that isn't here shows its default colours. This tablet only.
@@ -163,6 +175,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyCloudPicture = booleanPreferencesKey("ai_cloud_picture")
     private val keyCloudConsent = stringPreferencesKey("ai_cloud_consent")
     private val keyDrivePdfTemplate = booleanPreferencesKey("drive_pdf_template")
+    private val keyDrivePdfQuality = stringPreferencesKey("drive_pdf_quality")
     private val keyPalettes = stringPreferencesKey("palettes")
 
     private fun readPalettes(json: String?): Map<String, List<Int>> = runCatching {
@@ -205,6 +218,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             cloudSendPicture = this[keyCloudPicture] ?: false,
             cloudConsent = this[keyCloudConsent].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
             drivePdfTemplate = this[keyDrivePdfTemplate] ?: true,
+            drivePdfQuality = DrivePdfQuality.entries.firstOrNull { it.name == this[keyDrivePdfQuality] } ?: DrivePdfQuality.FULL,
             palettes = readPalettes(this[keyPalettes]),
         )
     }
@@ -303,6 +317,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setCloudSendPicture(on: Boolean) = save { it[keyCloudPicture] = on }
     fun setDrivePdfTemplate(on: Boolean) = save { it[keyDrivePdfTemplate] = on }
+
+    fun setDrivePdfQuality(quality: DrivePdfQuality) = save { it[keyDrivePdfQuality] = quality.name }
 
     /** Saves an edited palette ([colors] as ARGB, in order); null goes back to its default colours. */
     fun setPalette(name: String, colors: List<Int>?) = save {

@@ -48,6 +48,8 @@ object PdfExporter {
         val canvasLayout: CanvasLayout = CanvasLayout.SPLIT_PAGES,
         /** Page notebooks: export only these pages (in notebook order); null = all pages. */
         val pageIds: Set<String>? = null,
+        /** Resolution of imported PDF pages, pixels per point (default ~216 dpi). */
+        val pdfPagePxPerPt: Float = PDF_PAGE_PX_PER_PT,
     )
 
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
@@ -76,6 +78,33 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Bytes one imported PDF page takes in an exported PDF at [pxPerPt] (the page alone, on white).
+     * For the upload estimate in Settings → Google Drive.
+     */
+    fun pdfPageBytes(store: NotebookStore, notebookId: String, page: io.github.parthkinkar.openink.model.Page, pxPerPt: Float): Long {
+        val bg = page.pdf ?: return 0
+        val doc = PdfDocument()
+        try {
+            PdfPageSource(store.assetsDir(notebookId)).use { source ->
+                val style = page.style
+                val out = doc.startPage(PdfDocument.PageInfo.Builder(style.width.toInt(), style.height.toInt(), 1).create())
+                out.canvas.drawColor(Color.WHITE)
+                PdfPageSource.drawBlocking(out.canvas, source, bg, style.width, style.height, pxPerPt)
+                doc.finishPage(out)
+            }
+            val counter = object : OutputStream() {
+                var n = 0L
+                override fun write(b: Int) { n++ }
+                override fun write(b: ByteArray, off: Int, len: Int) { n += len }
+            }
+            doc.writeTo(counter)
+            return counter.n
+        } finally {
+            doc.close()
+        }
+    }
+
     private fun exportPages(
         doc: PdfDocument, store: NotebookStore, id: String, info: NotebookStore.Info,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
@@ -90,7 +119,7 @@ object PdfExporter {
             // An imported PDF page is part of the document, so it's always included (as a picture).
             val bg = page.pdf
             val pdfPage: ((Canvas) -> Unit)? = bg?.let {
-                { c -> PdfPageSource.drawBlocking(c, pdfPages, it, style.width, style.height, PDF_PAGE_PX_PER_PT) }
+                { c -> PdfPageSource.drawBlocking(c, pdfPages, it, style.width, style.height, options.pdfPagePxPerPt) }
             }
             if (options.includeBackground) {
                 PagePainter.drawPaper(canvas, style, background = pdfPage)

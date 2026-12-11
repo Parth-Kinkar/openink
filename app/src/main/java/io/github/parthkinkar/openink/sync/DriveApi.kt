@@ -60,6 +60,16 @@ class DriveApi(private val token: () -> String) {
         return out
     }
 
+    /** One file by id; null if it's gone or in the bin. */
+    fun get(id: String): DFile? {
+        val c = open("GET", "$API/files/$id?fields=${enc("$FIELDS,trashed")}")
+        if (c.responseCode == 404) { c.disconnect(); return null }
+        check(c)
+        val o = JSONObject(c.inputStream.use { it.readBytes().decodeToString() })
+        c.disconnect()
+        return if (o.optBoolean("trashed")) null else parse(o)
+    }
+
     /** Files in [folderId]. */
     fun children(folderId: String) = list("'$folderId' in parents")
 
@@ -81,14 +91,73 @@ class DriveApi(private val token: () -> String) {
      * Uploads [file] as a new file in [parent], or as new content of [existingId]. Uses Drive's
      * resumable upload (two requests), which works for files of any size.
      */
-    fun upload(file: File, name: String, mime: String, parent: String, props: Map<String, String>, existingId: String?): DFile {
+    fun upload(file: File, name: String, mime: String, parent: String, props: Map<String, String>, existingId: String?): DFile =
+        sendFrom(startUpload(name, mime, parent, props, existingId), file, mime, 0)
+
+    /**
+     * Opens a resumable upload session and returns its address. Drive keeps a session for about a
+     * week, so an upload cut off part-way (the run was stopped) can carry on from where it got to.
+     */
+    fun startUpload(name: String, mime: String, parent: String, props: Map<String, String>, existingId: String?): String {
         val meta = JSONObject().put("name", name).put("appProperties", JSONObject(props))
         if (existingId == null) meta.put("parents", JSONArray(listOf(parent))).put("mimeType", mime)
         val start = if (existingId == null) "$UPLOAD/files?uploadType=resumable" else "$UPLOAD/files/$existingId?uploadType=resumable"
         val session = call(if (existingId == null) "POST" else "PATCH", start, json = meta, headers = mapOf("X-Upload-Content-Type" to mime))
-        val location = session.header("Location") ?: throw DriveException(session.status, "No upload location")
-        val done = call("PUT", "$location&fields=${enc(FIELDS)}", body = file, contentType = mime)
-        return parse(JSONObject(done.text()))
+        return session.header("Location") ?: throw DriveException(session.status, "No upload location")
+    }
+
+    /** Where an upload session stands. */
+    sealed interface UploadStatus {
+        /** Drive has the first [received] bytes. */
+        data class Partial(val received: Long) : UploadStatus
+        /** Drive already has the whole file. */
+        data class Done(val file: DFile) : UploadStatus
+        /** The session expired or was never valid: start again. */
+        data object Gone : UploadStatus
+    }
+
+    /** Asks Drive how much of a [size]-byte upload at [location] arrived. */
+    fun uploadStatus(location: String, size: Long): UploadStatus {
+        val c = open("PUT", "$location&fields=${enc(FIELDS)}")
+        c.instanceFollowRedirects = false
+        c.doOutput = true
+        c.setRequestProperty("Content-Range", "bytes */$size")
+        c.setFixedLengthStreamingMode(0)
+        c.outputStream.close()
+        val status = c.responseCode
+        return when {
+            status in 200..299 -> UploadStatus.Done(parse(JSONObject(c.inputStream.use { it.readBytes().decodeToString() }))).also { c.disconnect() }
+            status == 308 -> {
+                // "Range: bytes=0-N" = bytes 0…N arrived; no header = nothing yet.
+                val range = c.getHeaderField("Range")
+                c.disconnect()
+                UploadStatus.Partial(range?.substringAfterLast('-')?.toLongOrNull()?.plus(1) ?: 0)
+            }
+            status == 404 || status == 410 -> { c.disconnect(); UploadStatus.Gone }
+            else -> { check(c); UploadStatus.Gone }
+        }
+    }
+
+    /** Sends [file] to upload session [location], starting at byte [offset] (what Drive already has). */
+    fun sendFrom(location: String, file: File, mime: String, offset: Long): DFile {
+        val size = file.length()
+        val c = open("PUT", "$location&fields=${enc(FIELDS)}")
+        c.instanceFollowRedirects = false
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", mime)
+        if (offset > 0) c.setRequestProperty("Content-Range", "bytes $offset-${size - 1}/$size")
+        c.setFixedLengthStreamingMode(size - offset)
+        c.outputStream.use { out ->
+            file.inputStream().use { input ->
+                var skip = offset
+                while (skip > 0) { val n = input.skip(skip); if (n <= 0) throw IOException("File shorter than expected"); skip -= n }
+                copyCounting(input, out)
+            }
+        }
+        check(c)
+        val text = c.inputStream.use { it.readBytes().decodeToString() }
+        c.disconnect()
+        return parse(JSONObject(text))
     }
 
     /** Renames and/or moves a file or folder. */

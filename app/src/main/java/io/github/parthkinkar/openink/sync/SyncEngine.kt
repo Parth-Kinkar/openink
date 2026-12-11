@@ -50,10 +50,24 @@ class SyncEngine(
 
     /** Drive's PDF copies are drawn plain (no paper colour or lines): Settings → Google Drive. */
     private val plainPdf = !app.settings.state.value.drivePdfTemplate
+    /** How sharp imported PDF pages are in them: Settings → Google Drive. */
+    private val quality = app.settings.state.value.drivePdfQuality
+
+    /** The PDF copy has to be drawn again (setting changed, or the last run stopped before it was up). */
+    private fun pdfStale(id: String, known: SyncState.Synced): Boolean {
+        if (known.pdfPlain != plainPdf || known.pdfOf != known.localModifiedAt) return true
+        if (known.pdfQuality == quality.name) return false
+        // Only imported PDF pages change with the quality: other notebooks just take the new setting.
+        if (store.assetsDir(id).listFiles()?.any { it.name.endsWith(".pdf", ignoreCase = true) } == true) return true
+        known.pdfQuality = quality.name
+        return false
+    }
 
     suspend fun run(drive: DriveApi) = withContext(Dispatchers.IO) {
         bytesDone = 0; bytesTotal = 0; estimated.clear()
         drive.onBytes = { n -> bytesDone += n; report() }
+        // Files left from earlier runs, except the one an unfinished upload is still sending.
+        File(app.cacheDir, "sync").listFiles()?.forEach { if (it.path != st.upload?.file) it.delete() }
         ensureFolders(drive)
         val dataFiles = drive.children(st.dataId!!)
         val remoteZips = dataFiles.filter { it.props[KIND] == "notebook" }.mapNotNull { f -> f.props["notebookId"]?.let { it to f } }.toMap()
@@ -179,8 +193,7 @@ class SyncEngine(
             val known = st.notebooks[meta.id]
             if (known == null || known.zipId == null || meta.modifiedAt != known.localModifiedAt) {
                 upload(drive, meta, known)
-            } else if (known.pdfPlain != plainPdf) {
-                // The PDF setting changed since: draw this notebook's PDF copy again.
+            } else if (pdfStale(meta.id, known)) {
                 uploadPdf(drive, meta, known)
             } else {
                 placePdf(drive, meta, known)
@@ -293,35 +306,48 @@ class SyncEngine(
         // Imported PDFs and pictures: once each (they never change).
         val assetFiles = store.assetsDir(id).listFiles()?.filter { it.isFile }.orEmpty()
         for (file in assetFiles) if (file.name !in known.assets) {
-            drive.upload(file, "$id-${file.name}", mimeOf(file.name), st.assetsId!!,
-                mapOf(KIND to "asset", "notebookId" to id, "name" to file.name), null)
+            val mime = mimeOf(file.name)
+            sendResumable(drive, "asset:$id/${file.name}", "${file.length()}-${file.lastModified()}", file, mime) {
+                drive.startUpload("$id-${file.name}", mime, st.assetsId!!, mapOf(KIND to "asset", "notebookId" to id, "name" to file.name), null)
+            }
             known.assets += file.name
             save()
         }
 
-        // The notebook's own files, zipped (read on the disk thread, after any pending save).
-        val zip = temp("$id.openink")
-        withContext(DiskDispatcher) { zipNotebook(store.notebookDir(id), zip) }
-        // The progress total counted the unzipped files: use the zip's real size instead.
-        val dir = store.notebookDir(id)
-        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && !it.relativeTo(dir).invariantSeparatorsPath.startsWith("assets/") }.sumOf { it.length() }
+        // The notebook's own files, zipped (read on the disk thread, after any pending save). A zip
+        // of this same version whose upload was cut off last run is sent on, not made again.
         val stamp = meta.modifiedAt.toString()
+        val zip = temp("$id-$stamp.openink")
+        val dir = store.notebookDir(id)
+        if (!resuming("zip:$id", stamp, zip)) withContext(DiskDispatcher) { zipNotebook(dir, zip) }
+        // The progress total counted the unzipped files: use the zip's real size instead.
+        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && !it.relativeTo(dir).invariantSeparatorsPath.startsWith("assets/") }.sumOf { it.length() }
         val props = mapOf(KIND to "notebook", "notebookId" to id, "stamp" to stamp, "title" to meta.title.take(60))
-        val uploaded = uploadOrCreate(known.zipId) { existing -> drive.upload(zip, "$id.openink", "application/zip", st.dataId!!, props, existing) }
+        val uploaded = uploadOrCreate(known.zipId) { existing ->
+            sendResumable(drive, "zip:$id", stamp, zip, "application/zip") {
+                drive.startUpload("$id.openink", "application/zip", st.dataId!!, props, existing)
+            }
+        }
         zip.delete()
         known.zipId = uploaded.id
         known.remoteStamp = stamp
-
-        uploadPdf(drive, meta, known)
+        // The notebook itself is in Drive now; if the run stops during its PDF copy, the next run
+        // only does the PDF copy.
         known.localModifiedAt = meta.modifiedAt
+        save()
+
+        // Only the zip was missing in Drive (the PDF copy of this version is there): just place it.
+        if (pdfStale(id, known)) uploadPdf(drive, meta, known) else placePdf(drive, meta, known)
     }
 
     /** The PDF copy, next to its folder-mates. A notebook that can't be exported still syncs. */
     private suspend fun uploadPdf(drive: DriveApi, meta: NotebookMeta, known: SyncState.Synced) {
         val id = meta.id
-        val pdf = temp("$id.pdf")
-        val options = PdfExporter.Options(includeBackground = !plainPdf)
-        val exported = withContext(DiskDispatcher) {
+        // Drawn from the files on this device, which are the version uploaded last (localModifiedAt).
+        val version = "${known.localModifiedAt}-${if (plainPdf) "plain" else "template"}-${quality.name.lowercase()}"
+        val pdf = temp("$id-$version.pdf")
+        val options = PdfExporter.Options(includeBackground = !plainPdf, pdfPagePxPerPt = quality.pxPerPt)
+        val exported = resuming("pdf:$id", version, pdf) || withContext(DiskDispatcher) {
             runCatching { pdf.outputStream().use { PdfExporter.export(store, id, options, it) } }.isSuccess
         }
         if (exported) {
@@ -329,20 +355,26 @@ class SyncEngine(
             val parent = pdfFolder(drive, meta.folderId)
             val existingPdf = known.pdfId ?: pdfCopies(drive)[id]?.id
             val pdfFile = uploadOrCreate(existingPdf) { existing ->
-                drive.upload(pdf, pdfName(meta), "application/pdf", parent, mapOf(KIND to "pdf", "notebookId" to id), existing)
+                sendResumable(drive, "pdf:$id", version, pdf, "application/pdf") {
+                    drive.startUpload(pdfName(meta), "application/pdf", parent, mapOf(KIND to "pdf", "notebookId" to id), existing)
+                }
             }
             known.pdfId = pdfFile.id
             if (parent !in pdfFile.parents) drive.update(pdfFile.id, addParent = parent, removeParent = pdfFile.parents.firstOrNull())
             known.pdfPlain = plainPdf
         }
+        known.pdfQuality = quality.name
+        // Can't be exported: it still syncs, just without a PDF copy (and isn't tried every run).
+        known.pdfOf = known.localModifiedAt
         pdf.delete()
     }
 
     /** Only the title or folder changed: rename/move the PDF copy. */
     private fun placePdf(drive: DriveApi, meta: NotebookMeta, known: SyncState.Synced) {
-        val current = pdfCopies(drive)[meta.id] ?: run {
+        // Drive's search can lag behind a file made moments ago: ask for the one we know by id too.
+        val current = pdfCopies(drive)[meta.id] ?: known.pdfId?.let { drive.get(it) } ?: run {
             known.pdfId = null
-            known.zipId = null // no PDF copy in Drive (e.g. deleted by hand): next run uploads everything
+            known.pdfOf = -1 // no PDF copy in Drive (e.g. deleted by hand): the next run makes it again
             return
         }
         known.pdfId = current.id
@@ -355,6 +387,40 @@ class SyncEngine(
     }
 
     private fun findPdf(drive: DriveApi, id: String): String? = pdfCopies(drive)[id]?.id
+
+    /** True when the last run stopped while sending this very file ([key], [version]), and it's still here. */
+    private fun resuming(key: String, version: String, file: File): Boolean {
+        val p = st.upload ?: return false
+        return p.key == key && p.version == version && p.file == file.path && file.exists() && file.length() == p.size
+    }
+
+    /**
+     * Uploads [file] in a resumable session that outlives this run ([start] opens one). Android
+     * stops long runs (time limits, a warm tablet); the next run asks Drive how much arrived and
+     * sends only the rest, so a big file never starts over and over.
+     */
+    private fun sendResumable(drive: DriveApi, key: String, version: String, file: File, mime: String, start: () -> String): DriveApi.DFile {
+        val size = file.length()
+        var session: String? = null
+        var offset = 0L
+        st.upload?.takeIf { it.key == key && it.version == version && it.file == file.path && it.size == size }?.let { p ->
+            when (val s = drive.uploadStatus(p.session, size)) {
+                is DriveApi.UploadStatus.Done -> { bytesDone += size; uploadFinished(); return s.file }
+                is DriveApi.UploadStatus.Partial -> { session = p.session; offset = s.received }
+                DriveApi.UploadStatus.Gone -> Unit
+            }
+        }
+        val url = session ?: start().also { st.upload = SyncState.PendingUpload(key, it, file.path, size, version); save() }
+        bytesDone += offset
+        val done = drive.sendFrom(url, file, mime, offset)
+        uploadFinished()
+        return done
+    }
+
+    private fun uploadFinished() {
+        st.upload = null
+        save()
+    }
 
     /** Updates [existingId], or creates a new file when it was deleted from Drive by hand. */
     private inline fun uploadOrCreate(existingId: String?, upload: (String?) -> DriveApi.DFile): DriveApi.DFile {
@@ -438,6 +504,8 @@ class SyncEngine(
             val known = st.notebooks.getOrPut(id) { SyncState.Synced(zip.id, null, modifiedAt, stamp) }
             known.zipId = zip.id
             known.localModifiedAt = modifiedAt
+            known.pdfOf = modifiedAt // Drive's PDF copy is the other device's, of this version
+            known.pdfQuality = quality.name
             known.remoteStamp = stamp
             known.assets += remoteAssets.mapNotNull { it.props["name"] }
         }

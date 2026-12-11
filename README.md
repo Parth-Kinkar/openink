@@ -74,7 +74,9 @@ is about 47 MB; AI models are separate, optional downloads.
   background; PNGs can be transparent), to share, save, copy or put in the Gallery
 - **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
   an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere (with the
-  page template, or plain ink on white).
+  page template, or plain ink on white). Imported PDF pages in those copies can be Full,
+  Smaller or Smallest quality, with an estimate of the upload size for each.
+  Interrupted uploads carry on where they stopped instead of starting over.
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
 - **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a

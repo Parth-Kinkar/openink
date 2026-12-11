@@ -36,7 +36,16 @@ class SyncState(
     var syncedItems: Set<String>? = null,
     /** Folders and tags the user deleted here that Drive's library copy doesn't know about yet. */
     val deletedItems: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    /** The upload under way when the last run stopped, so the next run carries on from there. */
+    var upload: PendingUpload? = null,
 ) {
+    /**
+     * An upload that may have been cut off: [key] says what it is (e.g. "pdf:<notebookId>"),
+     * [session] is Drive's upload address, [file] the local file being sent (kept until done),
+     * [version] which version of it (a notebook's modifiedAt, or an asset's size and date).
+     */
+    class PendingUpload(val key: String, val session: String, val file: String, val size: Long, val version: String)
+
     /** One notebook as last synced. */
     class Synced(
         var zipId: String?,
@@ -49,6 +58,10 @@ class SyncState(
         val assets: MutableSet<String> = ConcurrentHashMap.newKeySet(),
         /** How Drive's PDF copy was drawn: with the page template, or plain (older records: template). */
         var pdfPlain: Boolean = false,
+        /** The [localModifiedAt] Drive's PDF copy shows (behind it = the PDF copy still has to go up). */
+        var pdfOf: Long = localModifiedAt,
+        /** [io.github.parthkinkar.openink.settings.DrivePdfQuality] of the PDF copy (older records: FULL). */
+        var pdfQuality: String = "FULL",
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -61,11 +74,12 @@ class SyncState(
         .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
         .put("syncedItems", syncedItems?.let { JSONArray(it.toList()) })
         .put("deletedItems", JSONArray(deletedItems.toList()))
+        .put("upload", upload?.let { JSONObject().put("key", it.key).put("session", it.session).put("file", it.file).put("size", it.size).put("version", it.version) })
         .put("notebooks", JSONObject().apply {
             for ((id, n) in notebooks) put(id, JSONObject()
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
                 .put("localModifiedAt", n.localModifiedAt).put("remoteStamp", n.remoteStamp)
-                .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain))
+                .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain).put("pdfOf", n.pdfOf).put("pdfQuality", n.pdfQuality))
         })
 
     companion object {
@@ -79,13 +93,19 @@ class SyncState(
             notebooks = o.optJSONObject("notebooks")?.let { all ->
                 all.keys().asSequence().associateWith { id ->
                     val n = all.getJSONObject(id)
-                    Synced(n.str("zipId"), n.str("pdfId"), n.optLong("localModifiedAt"), n.str("remoteStamp"),
-                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) }, n.optBoolean("pdfPlain"))
+                    val modified = n.optLong("localModifiedAt")
+                    Synced(n.str("zipId"), n.str("pdfId"), modified, n.str("remoteStamp"),
+                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) }, n.optBoolean("pdfPlain"),
+                        // Older records only finished a notebook once its PDF copy was up too.
+                        n.optLong("pdfOf", modified), n.optString("pdfQuality", "FULL"))
                 }.let { ConcurrentHashMap(it) }
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }
                 ?: ConcurrentHashMap(),
             deletedItems = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("deletedItems")) },
+            upload = o.optJSONObject("upload")?.let { u ->
+                PendingUpload(u.getString("key"), u.getString("session"), u.getString("file"), u.getLong("size"), u.getString("version"))
+            },
             syncedItems = if (o.has("syncedItems") && !o.isNull("syncedItems")) o.strings("syncedItems").toSet() else null,
         )
 
