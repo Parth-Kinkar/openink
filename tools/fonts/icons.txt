@@ -116,6 +116,8 @@ vertical_align_center
 vertical_align_top
 view_agenda
 visibility
+visibility_off
+account_circle
 widgets
 crop_portrait
 crop_landscape

@@ -5,6 +5,7 @@ package io.github.parthkinkar.openink.ui
 
 /** Material Symbols Rounded icons in res/font/material_symbols_rounded.ttf, drawn with [SymIcon]. */
 object Sym {
+    const val AccountCircle = "\uE853"
     const val Add = "\uE145"
     const val AddCircleOutline = "\uE147"
     const val AddPhotoAlternate = "\uE43E"
@@ -136,5 +137,6 @@ object Sym {
     const val VerticalAlignTop = "\uE25A"
     const val ViewAgenda = "\uE8E9"
     const val Visibility = "\uE417"
+    const val VisibilityOff = "\uE8F5"
     const val Widgets = "\uE1BD"
 }
