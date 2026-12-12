@@ -121,6 +121,11 @@ is about 47 MB; AI models are separate, optional downloads.
   (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
   and are checked before use; a speed test shows how fast a model really is. You can also import
   your own model file
+- **To-do list**: a Tasks page in the library (Inbox, Today, Upcoming, Completed and your own
+  coloured lists), due dates and times with reminders, repeats, subtasks and notes. Circle
+  handwriting with the lasso → **Make task**: a tick appears beside the writing, ticking it fades
+  the ink, and the task links back to its page. A Tasks panel in every notebook, a Today card on
+  Home, and checkbox lines in text boxes. Synced through Google Drive with your notes
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
@@ -131,7 +136,7 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- A to-do list inside Openink
+- To-do sync with Todoist or Google Tasks (optional)
 - A Pomodoro timer for focused study sessions
 - A graph view of your library
 

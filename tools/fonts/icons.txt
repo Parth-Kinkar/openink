@@ -120,3 +120,14 @@ widgets
 crop_portrait
 crop_landscape
 memory
+calendar_today
+event_upcoming
+repeat
+add_task
+play_arrow
+task_alt
+alarm
+link_off
+notifications
+circle
+check_box

@@ -197,6 +197,25 @@ class NotebookStore(root: File) {
     fun writePageElements(id: String, pageId: String, elements: List<Element>) =
         writeElementsFile(File(dir(id), "pages/$pageId$OBJECTS"), elements)
 
+    /**
+     * Where each of [ids] (objects such as to-do ticks) is now: object id → page or tile key, from
+     * the saved files. Ids not found anywhere are left out.
+     */
+    fun findElements(id: String, ids: Set<String>): Map<String, String> {
+        if (ids.isEmpty()) return emptyMap()
+        val found = HashMap<String, String>()
+        for (folder in listOf("pages", "tiles")) {
+            for (f in File(dir(id), folder).listFiles().orEmpty()) {
+                if (!f.name.endsWith(OBJECTS)) continue
+                val text = runCatching { f.readText() }.getOrNull() ?: continue
+                if (ids.none { text.contains(it) }) continue
+                val key = f.name.removeSuffix(OBJECTS)
+                runCatching { ElementCodec.decode(text) }.getOrDefault(emptyList()).forEach { e -> if (e.id in ids) found[e.id] = key }
+            }
+        }
+        return found
+    }
+
     private fun readElementsFile(file: File): List<Element> =
         if (file.exists()) runCatching { ElementCodec.decode(file.readText()) }.getOrDefault(emptyList()) else emptyList()
 

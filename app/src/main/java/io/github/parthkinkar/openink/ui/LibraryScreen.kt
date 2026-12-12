@@ -184,6 +184,23 @@ fun LibraryScreen(
     val page = LibraryPage.valueOf(pageName)
 
     var query by rememberSaveable { mutableStateOf("") }
+    val taskState by app.tasks.state.collectAsState()
+    var tasksView by rememberSaveable { mutableStateOf(TaskViews.TODAY) }
+    // Home's "See all", a task on Home, or a reminder: open the Tasks page.
+    val askedTasks = TaskJump.openPage
+    LaunchedEffect(askedTasks) {
+        if (askedTasks != null) {
+            tasksView = askedTasks
+            pageName = LibraryPage.TASKS.name
+            if (folderId != null) onOpenFolder(null)
+            TaskJump.openPage = null
+        }
+    }
+    fun openTaskLink(link: io.github.parthkinkar.openink.model.TaskLink) {
+        if (state.notebook(link.notebookId) == null) return
+        TaskJump.pending = link
+        onOpenNotebook(link.notebookId)
+    }
     val scrollSpots = rememberSaveable(saver = ScrollSpotsSaver) { mutableMapOf<String, IntArray>() }
     var tagFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
@@ -278,6 +295,7 @@ fun LibraryScreen(
                     folderCount = topFolderCount,
                     notebookCount = state.notebooks.size,
                     favouriteCount = state.notebooks.count { it.favorite },
+                    taskCount = taskState.open.size,
                     tags = state.sortedTags,
                     tagCounts = state.tags.associate { it.id to state.tagUseCount(it.id) },
                     selectedTags = selectedTags,
@@ -564,6 +582,10 @@ fun LibraryScreen(
                 fun LazyGridScope.spacer(key: String, h: androidx.compose.ui.unit.Dp) = full(key) { Spacer(Modifier.height(h)) }
 
                 Column(Modifier.fillMaxSize()) {
+                    if (folder == null && page == LibraryPage.TASKS && !tagged) {
+                        TasksPage(wide, pad, tasksView, TasksPageActions(openLink = ::openTaskLink))
+                        return@Column
+                    }
                     // ---- Top bar --------------------------------------------------------
                     TopBar(
                         wide = wide, pad = pad,
@@ -621,7 +643,8 @@ fun LibraryScreen(
                     )
 
                     val onHome = folder == null && page == LibraryPage.HOME && !searching && !tagged
-                    val libraryEmpty = state.folders.isEmpty() && state.notebooks.isEmpty()
+                    // The welcome screen only while there's nothing at all (tasks due today show on Home).
+                    val libraryEmpty = state.folders.isEmpty() && state.notebooks.isEmpty() && taskState.dueToday().isEmpty()
                     if (onHome && libraryEmpty) {
                         WelcomeEmpty(
                             Modifier.weight(1f),
@@ -662,6 +685,16 @@ fun LibraryScreen(
                                         }
                                     }
                                     spacer("s1", 10.dp)
+                                }
+                                if (taskState.dueToday().isNotEmpty()) {
+                                    full("today") {
+                                        HomeTodayTasks(
+                                            onSeeAll = { TaskJump.openPage = TaskViews.TODAY },
+                                            onOpenLink = ::openTaskLink,
+                                            onOpenTask = { t -> TaskJump.openTask = t.id; TaskJump.openPage = TaskViews.TODAY },
+                                        )
+                                    }
+                                    spacer("s1b", 10.dp)
                                 }
                                 val folders = sortFolders(state.foldersIn(null), sort, state)
                                 full("h:folders") {

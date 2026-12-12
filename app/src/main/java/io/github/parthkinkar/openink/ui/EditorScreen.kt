@@ -344,6 +344,10 @@ fun EditorScreen(
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
+    // To-do list: Make task (lasso), the Tasks panel, and a task's page to show once loaded.
+    var makeTaskInk by remember { mutableStateOf<List<io.github.parthkinkar.openink.ai.PlacedStroke>?>(null) }
+    var tasksPanel by remember(notebookId) { mutableStateOf(false) }
+    val taskJump = remember(notebookId) { TaskJump.take(notebookId) }
     /** AI panel (summarize / explain): null = closed, else where it was opened from. */
     var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
@@ -398,6 +402,7 @@ fun EditorScreen(
     val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
     // A finger tap on a PDF's own link (Android 15+) offers to open it.
     var pdfLink by remember { mutableStateOf<String?>(null) }
+
     SideEffect {
         surface.onFingerTap = { snap, x, y ->
             val pdf = snap.pdf
@@ -648,9 +653,10 @@ fun EditorScreen(
         if (saved != null) {
             zoomLocked = saved.zoomLocked
             // Reopen where the notebook was left, unless a search result says where to go.
-            if (searchJump == null) surface.restoreView(saved)
+            if (searchJump == null && taskJump == null) surface.restoreView(saved)
         }
         loaded = true
+        taskJump?.regionKey?.let { key -> surface.post { surface.showTaskPlace(key, taskJump.markId) } }
     }
 
     /** Remembers the position, zoom and zoom lock (this tablet only), for reopening the notebook. */
@@ -660,6 +666,38 @@ fun EditorScreen(
         app.appScope.launch(DiskDispatcher) { app.viewStates.put(notebookId, view) }
     }
     val saveViewNow by rememberUpdatedState(::saveView)
+
+    /**
+     * After editing: page numbers of this notebook's tasks, and ticks that were deleted (the task
+     * stays, unlinked from the tick) or moved to another page. Read from the saved files.
+     */
+    fun checkTaskLinks() {
+        app.tasks.refreshPageNumbers(notebookId) { surface.regionNumber(it) }
+        val marks = app.tasks.state.value.ofNotebook(notebookId).mapNotNull { it.link?.markId }.toSet()
+        if (marks.isEmpty()) return
+        app.appScope.launch(DiskDispatcher) {
+            val where = app.notebookStore.findElements(notebookId, marks)
+            withContext(kotlinx.coroutines.Dispatchers.Main) { app.tasks.checkMarks(notebookId, where) }
+        }
+    }
+    val checkTaskLinksNow by rememberUpdatedState(::checkTaskLinks)
+
+    // Ticks on the page follow the to-do list (ticked here, in the Tasks panel or on another device).
+    LaunchedEffect(surface) {
+        app.tasks.state.collect { surface.refreshMarks() }
+    }
+    SideEffect {
+        surface.onTaskMarkTap = { _, mark ->
+            val t = app.tasks.state.value.task(mark.taskId)
+            if (t == null) Toast.makeText(context, "This task was deleted", Toast.LENGTH_SHORT).show()
+            else {
+                app.tasks.setDone(t.id, !t.done)
+                if (!t.done && t.repeat != io.github.parthkinkar.openink.model.TaskRepeat.NONE) {
+                    app.tasks.state.value.task(t.id)?.dueDate?.let { Toast.makeText(context, "Next: " + io.github.parthkinkar.openink.tasks.TaskFormat.day(it), Toast.LENGTH_SHORT).show() }
+                }
+            }
+        }
+    }
 
     // Save when the app goes to the background, and when this screen closes.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -673,6 +711,7 @@ fun EditorScreen(
             commitTextNow()
             session.flush()
             saveViewNow()
+            checkTaskLinksNow()
         }
     }
 
@@ -928,6 +967,11 @@ fun EditorScreen(
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
+        onTextChecklist = if (textEditing == null) null else ({
+            val t = io.github.parthkinkar.openink.tasks.Checklist.toggle(textValue.text)
+            textValue = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
+        }),
+        textChecklist = textValue.text.lines().filter { it.isNotBlank() }.let { it.isNotEmpty() && it.all(io.github.parthkinkar.openink.tasks.Checklist::isItem) } && textEditing != null,
         textColor = textColor,
         laser = laser, onLaser = { laser = it },
         sticky = sticky,
@@ -984,6 +1028,8 @@ fun EditorScreen(
             },
             layoutMenu = layoutMenu,
             compact = compactClusters,
+            tasksOpen = tasksPanel,
+            onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) aiPanel = null },
             menuRow = if (surface is InfiniteCanvasView) Triple("Canvas options", "Zoom to fit, export, template…", Sym.AllInclusive)
             else Triple("Page options", "Export, template, clear…", Sym.Description),
         )
@@ -1077,6 +1123,7 @@ fun EditorScreen(
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso },
+                    onMakeTask = { makeTaskInk = surface.selectedInk() },
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1095,7 +1142,42 @@ fun EditorScreen(
         if (showConvert) {
             ConvertDialog(surface, onDismiss = { showConvert = false })
         }
-        aiPanel?.let { source ->
+        makeTaskInk?.let { ink ->
+            MakeTaskDialog(ink, onDismiss = { makeTaskInk = null }, onAdd = { title, listId, due ->
+                makeTaskInk = null
+                val task = app.tasks.add(title, due?.toEpochDay(), null, listId)
+                val placed = surface.addTaskMarkForSelection(task.id)
+                if (placed != null) app.tasks.update(task.id) {
+                    it.copy(link = io.github.parthkinkar.openink.model.TaskLink(notebookId, placed.first, placed.second, surface.regionNumber(placed.first) ?: 0))
+                }
+                Toast.makeText(context, "Task added", Toast.LENGTH_SHORT).show()
+            })
+        }
+        if (tasksPanel && !searching) {
+            EditorTasksPanel(
+                notebookId = notebookId,
+                notebookTitle = title,
+                currentRegion = { surface.centerRegionKey() },
+                regionNumber = { surface.regionNumber(it) },
+                onJump = { l -> l.regionKey?.let { surface.showTaskPlace(it, l.markId) } },
+                onOpenOther = { l ->
+                    if (app.library.state.value.notebook(l.notebookId) != null) {
+                        commitTyping()
+                        TaskJump.pending = l
+                        onOpenNotebook(l.notebookId)
+                    }
+                },
+                onClose = { tasksPanel = false },
+                modifier = Modifier
+                    .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
+                    .padding(
+                        top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
+                        bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                        start = 6.dp, end = 6.dp,
+                    ),
+            )
+        }
+        aiPanel?.takeIf { !tasksPanel }?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
             key(source) {
                 SummaryPanel(
@@ -1196,7 +1278,11 @@ fun EditorScreen(
 
         // The text box being typed into, right on the page (above the canvas, below the bars).
         textEditing?.let { ed ->
-            TextEditOverlay(surface, ed, textValue, { textValue = it }, viewportTick)
+            TextEditOverlay(surface, ed, textValue, { v ->
+                // Enter in a checklist starts the next checkbox line.
+                textValue = io.github.parthkinkar.openink.tasks.Checklist.continueOnEnter(textValue.text, v.text, v.selection.start)
+                    ?.let { (t, cur) -> TextFieldValue(t, androidx.compose.ui.text.TextRange(cur)) } ?: v
+            }, viewportTick)
             // Keep it above the on-screen keyboard.
             val imeBottom = WindowInsets.ime.getBottom(density)
             LaunchedEffect(imeBottom, ed.element.id) {

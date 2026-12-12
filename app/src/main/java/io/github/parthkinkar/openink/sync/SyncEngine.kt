@@ -7,6 +7,7 @@ import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
+import io.github.parthkinkar.openink.storage.TaskStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -131,6 +132,7 @@ class SyncEngine(
         // enough for Android to stop the run), so a stopped run doesn't bring them back.
         sendDeletes(drive, remoteZips)
         pushLibrary(drive)
+        syncTasks(drive, dataFiles.firstOrNull { it.props[KIND] == "tasks" })
 
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
@@ -262,6 +264,34 @@ class SyncEngine(
         st.syncedItems = live
         st.deletedItems.removeAll { it in sent && it !in live }
         save()
+    }
+
+    // ---- Tasks -----------------------------------------------------------------------------
+
+    /**
+     * The to-do list: one `tasks.json` in the data folder. Drive's copy is merged in when it changed
+     * (newer change per task wins), then ours goes up when it differs.
+     */
+    private suspend fun syncTasks(drive: DriveApi, remote: DriveApi.DFile?) {
+        val tasks = app.tasks
+        if (remote != null && remote.md5 != st.tasksMd5) {
+            val parsed = TaskStore.parse(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { tasks.merge(parsed) }
+            st.tasksMd5 = remote.md5
+            // Drive's copy is in ours now; upload only if ours has more.
+            if (TaskStore.toJson(tasks.state.value).toString() == TaskStore.toJson(parsed).toString()) st.pushedTasksRev = tasks.state.value.rev
+            save()
+        }
+        val current = tasks.state.value
+        if (remote == null && current.tasks.isEmpty() && current.lists.isEmpty() && current.deleted.isEmpty()) return
+        if (remote == null || current.rev != st.pushedTasksRev) {
+            val tmp = temp("tasks.json").apply { writeText(TaskStore.toJson(current).toString()) }
+            val uploaded = drive.upload(tmp, "tasks.json", "application/json", st.dataId!!, mapOf(KIND to "tasks"), remote?.id)
+            tmp.delete()
+            st.tasksMd5 = uploaded.md5
+            st.pushedTasksRev = current.rev
+            save()
+        }
     }
 
     // ---- Folders ---------------------------------------------------------------------------

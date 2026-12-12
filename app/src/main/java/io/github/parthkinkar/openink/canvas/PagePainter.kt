@@ -165,7 +165,8 @@ object PagePainter {
             drawPattern(canvas, style, visible, scale)
         }
         NightMode.drawElements(canvas, elements, night, invertPictures) { ElementPainter.draw(canvas, it, assets) }
-        NightMode.draw(canvas, night) { for (stroke in strokes) renderer.draw(canvas, stroke, matrix) }
+        val dim = TaskMarks.dimmer(elements)
+        NightMode.draw(canvas, night) { for (stroke in strokes) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, matrix) }
         return bitmap
     }
 
@@ -189,7 +190,8 @@ object PagePainter {
         }
         drawPaper(canvas, style, pxPerPt = scale, background = background) // pxPerPt keeps lines visible when small
         for (e in elements) ElementPainter.draw(canvas, e, assets)
-        for (stroke in strokes) renderer.draw(canvas, stroke, matrix)
+        val dim = TaskMarks.dimmer(elements)
+        for (stroke in strokes) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, matrix)
         return bitmap
     }
 }

@@ -178,6 +178,9 @@ internal fun TextOptions(
     onStyle: (TextStyleChoice) -> Unit,
     colours: @Composable () -> Unit,
     vertical: Boolean,
+    /** Checkbox lines in the box being typed in (null: no box open). */
+    onChecklist: (() -> Unit)? = null,
+    checklist: Boolean = false,
 ) {
     var fontMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
@@ -231,6 +234,7 @@ internal fun TextOptions(
     BarSymChoice(alignSym, "Alignment: ${style.align.lowercase()}", false) {
         onStyle(style.copy(align = aligns[(aligns.indexOf(style.align) + 1) % aligns.size]))
     }
+    BarSymChoice(Sym.CheckBox, if (onChecklist == null) "Checklist: tap into a text box first" else "Checklist", checklist) { onChecklist?.invoke() }
     BarDivider(vertical)
 
     colours()

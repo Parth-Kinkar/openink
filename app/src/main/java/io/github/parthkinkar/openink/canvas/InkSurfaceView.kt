@@ -683,6 +683,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (crop != null) { handleCropTouch(event); return true }
         if (handleRulerTouch(event)) return true
+        if (handleTaskMarkTouch(event)) return true
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
         watchLongPress(event)
         when (event.actionMasked) {
@@ -2906,6 +2907,66 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         setSelection(listOf(Selected(to.key, element = placed)))
     }
 
+    // ---- To-do list --------------------------------------------------------------------------------
+
+    /**
+     * Puts a to-do tick for [taskId] at the left of the selected ink (one undo step) and clears the
+     * selection. Returns the region and the tick's id, or null with nothing selected.
+     */
+    fun addTaskMarkForSelection(taskId: String): Pair<String, String>? {
+        if (selection.isEmpty()) return null
+        val ink = selection.mapNotNull { item -> item.stroke?.let { s -> region(item.key, create = false)?.let { PlacedStroke(s, it.originX, it.originY) } } }
+        val area = RectF()
+        ink.forEach { s -> InkLines.boundsOf(s)?.let { if (area.isEmpty) area.set(it) else area.union(it) } }
+        if (area.isEmpty) area.set(selectionBounds)
+        val lines = InkLines.group(ink.filter { !Brushes.isHighlighter(it.stroke.brush.family) }).map { it.box.height() }.sorted()
+        val lineH = lines.getOrElse(lines.size / 2) { minOf(area.height(), 24f) }
+        val markSize = (lineH * 0.62f).coerceIn(9f, 20f)
+        val left = area.left - markSize * 1.6f
+        val height = maxOf(area.height(), markSize)
+        val docCx = (left + area.right) / 2
+        val docCy = area.centerY()
+        val to = regionForNewStroke(area.left, docCy) ?: region(selection.first().key, create = false) ?: return null
+        val mark = io.github.parthkinkar.openink.model.TaskMarkElement(newId(), docCx - to.originX, docCy - to.originY, area.right - left, height, 0f, taskId, markSize)
+        to.elements.add(mark)
+        clearSelection()
+        ChangeSet().apply { addElement(to.key, mark) }.commit()
+        return to.key to mark.id
+    }
+
+    /** The page in the middle of the screen (null on the infinite canvas). */
+    fun centerRegionKey(): String? = viewAnchorKey(toDocX((width + padLeft - padRight) / 2f), toDocY((height + padTop - padBottom) / 2f))
+
+    /** Page number (1-based) of region [key] for labels; null on the infinite canvas. */
+    open fun regionNumber(key: String): Int? = null
+
+    /** Scrolls to a task's page and its tick (centred), if they're here. */
+    fun showTaskPlace(key: String, markId: String?): Boolean {
+        val r = region(key, create = false) ?: return false
+        val mark = markId?.let { id -> r.elements.firstOrNull { it.id == id } }
+        if (mark != null) { centerOn(r.originX + mark.cx, r.originY + mark.cy); return true }
+        showRegionStart(key)
+        return true
+    }
+
+    /** Shows the start of region [key] (pages: its top; canvas tiles: the tile's middle). */
+    protected open fun showRegionStart(key: String) {
+        val r = region(key, create = false) ?: return
+        centerOn(r.originX + 256f, r.originY + 256f)
+    }
+
+    /** Whether region [key] (loaded) has an object with this id. */
+    fun regionHasElement(key: String, id: String): Boolean? = region(key, create = false)?.elements?.any { it.id == id }
+
+    /** Every tick on the loaded pages / tiles, by its id → task id. */
+    fun taskMarkIds(): Set<String> = allRegionKeys().flatMap { k -> region(k, create = false)?.elements.orEmpty().filterIsInstance<io.github.parthkinkar.openink.model.TaskMarkElement>().map { it.id } }.toSet()
+
+    /** Keys of every page / tile that is loaded. */
+    protected abstract fun allRegionKeys(): List<String>
+
+    /** Redraws the page (e.g. after a task was ticked elsewhere). */
+    fun refreshMarks() = redraw()
+
     // ---- Summaries --------------------------------------------------------------------------------
 
     /** Text of the selected text boxes. */
@@ -2966,6 +3027,111 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onLongPressEmpty: () -> Unit = {}
     /** Where the last long press was: screen px and document points. */
     val lastLongPress = FloatArray(4)
+
+    // ---- To-do ticks ------------------------------------------------------------------------
+    // A tap on a tick's circle (pen, or a finger while fingers scroll) toggles its task, in any
+    // tool but the lasso (which selects and moves ticks like other objects), view-only too.
+
+    /** A tick was tapped (the editor ticks or unticks its task). */
+    var onTaskMarkTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.TaskMarkElement) -> Unit = { _, _ -> }
+    private var markTap: (() -> Unit)? = null
+    private var markDownX = 0f
+    private var markDownY = 0f
+
+    /** The tick under a screen point, with its region. */
+    private fun taskMarkAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.TaskMarkElement>? {
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val slop = 10f * density / scale
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
+            val hit = TaskMarks.hit(region.elements, x - region.originX, y - region.originY, slop) ?: continue
+            if (!isHidden(hit)) return region.key to hit
+        }
+        return null
+    }
+
+    /**
+     * A text box line's checkbox ("☐" / "☑" starting a paragraph) under a screen point: its region,
+     * the box and where the paragraph starts.
+     */
+    private fun checklistAt(sx: Float, sy: Float): Triple<String, TextElement, Int>? {
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val box = RectF()
+        for (region in regionsIn(x - 1, y - 1, x + 1, y + 1)) {
+            val lx = x - region.originX
+            val ly = y - region.originY
+            for (e in region.elements.asReversed()) {
+                if (e !is TextElement || isHidden(e) || e.id == editingElementId) continue
+                if (e.text.indexOf(io.github.parthkinkar.openink.tasks.Checklist.OPEN) < 0 && e.text.indexOf(io.github.parthkinkar.openink.tasks.Checklist.DONE) < 0) continue
+                ElementGeometry.bounds(e, 0f, 0f, box)
+                if (!box.contains(lx, ly)) continue
+                // The point in the box's own (unrotated) coordinates, from its text's top-left.
+                val a = Math.toRadians(-e.rotation.toDouble())
+                val dx = lx - e.cx
+                val dy = ly - e.cy
+                val tx = (dx * kotlin.math.cos(a) - dy * kotlin.math.sin(a)).toFloat() + e.width / 2 - TextMeasure.PAD
+                val ty = (dx * kotlin.math.sin(a) + dy * kotlin.math.cos(a)).toFloat() + e.height / 2 - TextMeasure.PAD
+                val layout = TextMeasure.layout(e, e.width)
+                if (ty < 0 || ty > layout.height) continue
+                val line = layout.getLineForVertical(ty.toInt())
+                val start = layout.getLineStart(line)
+                if (start > 0 && e.text[start - 1] != '\n') continue // a wrapped part of a longer line
+                val c = e.text.getOrNull(start)
+                if (c != io.github.parthkinkar.openink.tasks.Checklist.OPEN && c != io.github.parthkinkar.openink.tasks.Checklist.DONE) continue
+                val x0 = layout.getPrimaryHorizontal(start)
+                val x1 = layout.getPrimaryHorizontal(minOf(start + 1, e.text.length)).let { if (it <= x0) x0 + e.fontSize else it }
+                val slop = maxOf(e.fontSize * 0.4f, 6f * density / scale)
+                if (tx >= x0 - slop && tx <= x1 + slop) return Triple(region.key, e, start)
+            }
+        }
+        return null
+    }
+
+    /** Ticks or unticks a checklist line (one undo step). */
+    private fun flipChecklist(key: String, box: TextElement, start: Int) {
+        val flipped = io.github.parthkinkar.openink.tasks.Checklist.flipAt(box.text, start) ?: return
+        replaceObject(key, box, box.copy(text = flipped))
+    }
+
+    /**
+     * The pen (or a finger that draws) on a tick or a checklist box: no ink; a still tap toggles it.
+     * Not with the lasso (it selects them) or the text tool (a tap opens the box for typing).
+     */
+    private fun handleTaskMarkTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val stylus = isStylus(event.getToolType(0))
+                if (!stylus && (stylusOnly || viewOnly)) return false // fingers scroll: taps come through watchLongPress
+                if (!viewOnly && (tool == Tool.LASSO || tool == Tool.TEXT)) return false
+                val mark = taskMarkAt(event.x, event.y)
+                markTap = when {
+                    mark != null -> ({ onTaskMarkTap(mark.first, mark.second) })
+                    !viewOnly -> checklistAt(event.x, event.y)?.let { (key, box, start) -> { flipChecklist(key, box, start) } }
+                    else -> null
+                } ?: return false
+                markDownX = event.x; markDownY = event.y
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (markTap == null) return markGone
+                if (hypot(event.x - markDownX, event.y - markDownY) > ViewConfiguration.get(context).scaledTouchSlop * 2) markTap = null.also { markGone = true }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val hit = markTap
+                markTap = null
+                if (markGone) { markGone = false; return true }
+                if (hit == null) return false
+                hit()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> { val was = markTap != null || markGone; markTap = null; markGone = false; return was }
+            else -> return markTap != null || markGone
+        }
+    }
+    /** The pen moved off a tick it started on: the rest of that touch does nothing. */
+    private var markGone = false
 
     /** Selects one object (the tool must be the lasso). */
     fun selectObject(regionKey: String, element: Element) {
@@ -3052,6 +3218,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 ) {
                     tableFingerTap(event.x, event.y)
                 } else if (mode == Mode.PAN && quick && hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop) {
+                    // A still finger tap on a to-do tick toggles it.
+                    taskMarkAt(event.x, event.y)?.let { (key, mark) -> onTaskMarkTap(key, mark); return }
+                    if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     // A still finger tap (fingers scroll): the editor checks for a PDF link there.
                     val docX = toDocX(event.x)
                     val docY = toDocY(event.y)
@@ -3527,6 +3696,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         is StickyElement -> copy(id = newId())
         is TableElement -> copy(id = newId())
         is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
+        // A pasted tick still belongs to the same task (both copies show its state).
+        is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId())
     }
 
     private companion object {

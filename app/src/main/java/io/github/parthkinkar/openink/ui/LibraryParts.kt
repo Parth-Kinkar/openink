@@ -469,6 +469,7 @@ internal enum class LibraryPage(val label: String, val sym: String) {
     NOTEBOOKS("All notebooks", Sym.MenuBook),
     RECENT("Recent", Sym.Schedule),
     FAVOURITES("Favourites", Sym.Star),
+    TASKS("Tasks", Sym.Checklist),
 }
 
 @Composable
@@ -543,6 +544,7 @@ internal fun LibrarySidebar(
     folderCount: Int,
     notebookCount: Int,
     favouriteCount: Int,
+    taskCount: Int,
     tags: List<Tag>,
     tagCounts: Map<String, Int>,
     selectedTags: Set<String>,
@@ -577,6 +579,7 @@ internal fun LibrarySidebar(
                     LibraryPage.FOLDERS -> folderCount
                     LibraryPage.NOTEBOOKS -> notebookCount
                     LibraryPage.FAVOURITES -> favouriteCount
+                    LibraryPage.TASKS -> taskCount
                     else -> null
                 }
                 NavItem(p.sym, p.label, page == p, count?.takeIf { it > 0 }, onClick = { onPage(p) })

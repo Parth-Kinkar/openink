@@ -64,6 +64,7 @@ object ElementCodec {
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb)
                 .put("font", e.font)
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
+            is io.github.parthkinkar.openink.model.TaskMarkElement -> o.put("type", "taskMark").put("task", e.taskId).put("mark", e.markSize.toDouble())
         }
         return o
     }
@@ -135,6 +136,7 @@ object ElementCodec {
                 )
             }
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))
+            "taskMark" -> io.github.parthkinkar.openink.model.TaskMarkElement(id, cx, cy, w, h, rot, o.getString("task"), o.optDouble("mark", 14.0).toFloat())
             else -> null
         }
     }

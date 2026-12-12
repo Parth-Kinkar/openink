@@ -252,6 +252,9 @@ internal fun RightCluster(
     compact: Boolean = false,
     /** Title, subtitle and icon of the menu's row in the portrait panel. */
     menuRow: Triple<String, String, String> = Triple("Page options", "Export, template, clear…", Sym.Description),
+    /** The to-do panel: whether it's open, and its button. */
+    tasksOpen: Boolean = false,
+    onTasks: (() -> Unit)? = null,
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
@@ -271,6 +274,10 @@ internal fun RightCluster(
                 }
             } else {
                 BarLine(vertical = false, dock = true) {
+                    if (onTasks != null) {
+                        ClusterButton(Sym.Checklist, if (tasksOpen) "Close tasks" else "Tasks", on = tasksOpen, onClick = onTasks)
+                        BarDivider(vertical = false, dock = true)
+                    }
                     // Night mode: the document is shown dark. Also there in view-only (reading at night).
                     ClusterButton(Sym.DarkMode, if (night) "Night mode is on: tap to turn it off" else "Night mode", on = night) { onNight(!night) }
                     // View-only: highlighted while on; tapping it again brings the toolbar back.
@@ -284,6 +291,10 @@ internal fun RightCluster(
         }
         if (compact && !viewOnly && panel) {
             ClusterPanel(alignEnd = true, width = 264.dp, onDismiss = { panel = false }) {
+                if (onTasks != null) {
+                    PanelRow(Sym.Checklist, "Tasks", "To-dos of this notebook", chevron = true) { panel = false; onTasks() }
+                    CardDivider()
+                }
                 PanelSwitchRow(Sym.DarkMode, "Night mode", "Dark paper & ink", night, onNight)
                 PanelSwitchRow(Sym.Visibility, "View only", "Lock edits & tools", viewOnly, onViewOnly)
                 if (!viewOnly) {
@@ -487,6 +498,8 @@ internal class ToolbarState(
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
+    /** Checkbox lines for the text box being typed in (null when none is open). */
+    val onTextChecklist: (() -> Unit)? = null, val textChecklist: Boolean = false,
     /** Text has its own colour, so typing in red doesn't turn the pen red. */
     val textColor: Color, val onTextColor: (Color) -> Unit,
     /** The laser pointer's mode, size and colour (its own colour, not the pen's). */
@@ -798,7 +811,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     }
                 }
                 Tool.TEXT -> {
-                    TextOptions(textStyle, onTextStyle, colours = { colours(limit = 3) }, vertical = vertical)
+                    TextOptions(textStyle, onTextStyle, colours = { colours(limit = 3) }, vertical = vertical, onChecklist = onTextChecklist, checklist = textChecklist)
                     BarDivider(vertical)
                     tune("Text box", Sym.TextFields) { TextCardContent(textStyle, onTextStyle, textColor, night, palette, paletteId, onTextColor) }
                 }

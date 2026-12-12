@@ -120,6 +120,7 @@ object ElementPainter {
             is ShapeElement -> drawShape(canvas, box, e)
             is StickyElement -> drawSticky(canvas, box, e)
             is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
+            is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
         }
         canvas.restoreToCount(save)
     }
@@ -349,7 +350,14 @@ object TextMeasure {
      * line. [hidden] character ranges are laid out but drawn invisible (words being erased).
      */
     fun layout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList()): StaticLayout {
-        val text: CharSequence = if (hidden.isEmpty()) e.text.ifEmpty { " " } else android.text.SpannableString(e.text).apply {
+        val done = io.github.parthkinkar.openink.tasks.Checklist.doneRanges(e.text)
+        val text: CharSequence = if (hidden.isEmpty() && done.isEmpty()) e.text.ifEmpty { " " } else android.text.SpannableString(e.text).apply {
+            // Ticked checklist lines: faded and struck through.
+            val faded = (e.colorArgb and 0xFFFFFF) or (((e.colorArgb ushr 24) * 0.45f).toInt() shl 24)
+            for (r in done) {
+                setSpan(android.text.style.ForegroundColorSpan(faded), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.StrikethroughSpan(), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             for (r in hidden) if (r.last < length) setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.TRANSPARENT), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val inner = (boxWidth - 2 * PAD).toInt().coerceAtLeast(1)

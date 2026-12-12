@@ -27,6 +27,10 @@ class OpeninkApp : Application() {
         private set
     lateinit var settings: SettingsRepository
         private set
+    /** The to-do list (Openink's own; synced through Drive with the notes). */
+    lateinit var tasks: io.github.parthkinkar.openink.storage.TaskStore
+        private set
+
     /** Optional Google Drive sync (off until the user connects it in Settings). */
     lateinit var sync: SyncManager
         private set
@@ -63,6 +67,8 @@ class OpeninkApp : Application() {
         notebookStore = NotebookStore(root)
         library = LibraryRepository(root, notebookStore, appScope)
         settings = SettingsRepository(this, appScope)
+        tasks = io.github.parthkinkar.openink.storage.TaskStore(File(filesDir, "tasks.json"), appScope)
+        io.github.parthkinkar.openink.canvas.TaskMarks.isDone = { id -> tasks.state.value.task(id)?.done == true }
         sync = SyncManager(this, appScope)
         updates = UpdateManager(this, settings, appScope)
         ai = AiManager(this, settings, library, notebookStore, appScope)
@@ -72,9 +78,15 @@ class OpeninkApp : Application() {
         viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { clipboard.load() }
+        tasks.onChanged = {
+            sync.requestSync(SyncManager.EDIT_DELAY_MS)
+            io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
+        }
+        io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         library.onItemsDeleted = { ids -> sync.itemsDeleted(ids) }
         library.onNotebooksDeleted = { ids ->
             sync.notebooksDeleted(ids)
+            tasks.unlinkNotebooks(ids)
             appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids) }
         }
     }

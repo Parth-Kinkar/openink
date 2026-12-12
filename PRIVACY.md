@@ -1,13 +1,13 @@
 # Openink privacy policy
 
-Last updated: 7 December 2026
+Last updated: 13 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
 
 ## Your notes
 
-Notes, imported PDFs, pictures and settings are stored in the app's private storage on your
+Notes, tasks, imported PDFs, pictures and settings are stored in the app's private storage on your
 device. They leave it only in these cases:
 
 - **You export, share or copy something.** It goes where you send it.
@@ -30,7 +30,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 - Openink asks only for the `drive.file` permission: it can see and change only the files it
   created itself, not the rest of your Drive.
-- It stores your notebooks, their imported files and a PDF copy of each in an "Openink" folder in
+- It stores your notebooks, your to-do list, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not
@@ -106,7 +106,7 @@ GitHub sees what any web request shows, such as your IP address, under
 
 Internet and network state (Drive sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), and showing notifications (only the progress of a model download; Android asks you first). Pictures
+WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date), and exact alarms (so a task reminder comes at its time; set again after a restart). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data

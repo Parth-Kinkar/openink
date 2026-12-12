@@ -220,6 +220,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             if (b.right < left || b.left > right || b.bottom < top || b.top > bottom) null else access(key, tile)
         }
 
+    override fun allRegionKeys(): List<String> = tiles.keys.toList()
+
     override fun region(key: String, create: Boolean): RegionAccess? {
         val tile = if (create) tiles.getOrPut(key) { Tile(mutableListOf()) } else tiles[key]
         return tile?.let { access(key, it) }
@@ -261,10 +263,13 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         drawElements(canvas, shown.flatMap { it.elements }, night)
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
         if (shown.any { it.strokes.isNotEmpty() }) NightMode.draw(canvas, night) {
-            for (tile in shown) for (stroke in tile.strokes) {
+            for (tile in shown) {
+              val dim = TaskMarks.dimmer(tile.elements)
+              for (stroke in tile.strokes) {
                 val sb = stroke.shape.computeBoundingBox() ?: continue
                 strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
-                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) renderer.draw(canvas, stroke, docToScreen)
+                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, docToScreen)
+              }
             }
         }
         canvas.restoreToCount(save)

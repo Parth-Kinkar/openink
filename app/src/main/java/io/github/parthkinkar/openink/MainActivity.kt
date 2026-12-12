@@ -53,9 +53,20 @@ class MainActivity : ComponentActivity() {
         if (uris.isNotEmpty()) incomingPdfs = uris.distinct()
     }
 
+    /** A task reminder was tapped: show the Tasks page. */
+    private var openTasks by mutableStateOf(false)
+
+    private fun takeTaskIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(io.github.parthkinkar.openink.tasks.TaskReminders.EXTRA_OPEN_TASKS, false) == true) {
+            intent.removeExtra(io.github.parthkinkar.openink.tasks.TaskReminders.EXTRA_OPEN_TASKS)
+            openTasks = true
+        }
+    }
+
     // Drive sync (if switched on): fetch other devices' changes on return, send ours on leaving.
     override fun onStart() {
         super.onStart()
+        io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).updates.autoCheckIfDue()
     }
@@ -69,6 +80,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         takePdfs(intent)
+        takeTaskIntent(intent)
     }
 
     /**
@@ -114,7 +126,7 @@ class MainActivity : ComponentActivity() {
         }
         enterFullScreen()
         // Only on a fresh start: after a restart Android re-delivers the same intent.
-        if (savedInstanceState == null) takePdfs(intent)
+        if (savedInstanceState == null) { takePdfs(intent); takeTaskIntent(intent) }
         setContent {
             val app = application as OpeninkApp
             val settings by app.settings.state.collectAsState()
@@ -139,6 +151,17 @@ class MainActivity : ComponentActivity() {
                     if (shared.isNotEmpty()) {
                         importRequest = PdfImportRequest(shared, folderId)
                         incomingPdfs = emptyList()
+                    }
+                }
+
+                // From a task reminder: close what's open and show the Tasks page.
+                LaunchedEffect(openTasks) {
+                    if (openTasks) {
+                        openNotebookId = null
+                        showSettings = false
+                        folderId = null
+                        io.github.parthkinkar.openink.ui.TaskJump.openPage = io.github.parthkinkar.openink.ui.TaskViews.TODAY
+                        openTasks = false
                     }
                 }
 

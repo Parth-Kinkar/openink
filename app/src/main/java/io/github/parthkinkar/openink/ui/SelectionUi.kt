@@ -133,6 +133,8 @@ fun SelectionActionBar(
     onScreenshot: () -> Unit,
     onConvert: () -> Unit,
     onSummarize: () -> Unit,
+    /** Lasso → Make task (null hides the button). */
+    onMakeTask: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
     onTable: (() -> Unit)? = null,
 ) {
@@ -250,6 +252,9 @@ fun SelectionActionBar(
             }
             if (revision >= 0 && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.TextFields, "Convert to text") { closeSlider(); onConvert() }
+            }
+            if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
+                ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
             }
             if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
                 ContextSymButton(Sym.AutoAwesome, "Summarize or explain selection") { closeSlider(); onSummarize() }

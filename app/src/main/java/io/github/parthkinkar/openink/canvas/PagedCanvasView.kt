@@ -430,6 +430,12 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return (pageIndexAt(top)..pageIndexAt(bottom)).mapNotNull(::access)
     }
 
+    override fun allRegionKeys(): List<String> = pages.map { it.page.id }
+
+    override fun regionNumber(key: String): Int? = pages.indexOfFirst { it.page.id == key }.takeIf { it >= 0 }?.plus(1)
+
+    override fun showRegionStart(key: String) = goToPage(pages.indexOfFirst { it.page.id == key })
+
     override fun region(key: String, create: Boolean): RegionAccess? {
         val index = pages.indexOfFirst { it.page.id == key }
         return if (index < 0) null else access(index)
@@ -694,7 +700,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             }
             drawElements(canvas, state.elements, night)
             if (state.strokes.isNotEmpty()) NightMode.draw(canvas, night) {
-                for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, stroke, pageToScreen)
+                val dim = TaskMarks.dimmer(state.elements)
+                for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, pageToScreen)
             }
             canvas.restoreToCount(save)
         }

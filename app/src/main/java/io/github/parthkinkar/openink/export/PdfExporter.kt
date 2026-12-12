@@ -202,10 +202,11 @@ object PdfExporter {
         canvas.concat(m)
         for (e in elements) ElementPainter.draw(canvas, e, pictures)
         canvas.restoreToCount(save)
+        val dim = io.github.parthkinkar.openink.canvas.TaskMarks.dimmer(elements)
         for (stroke in strokes) {
             val s = canvas.save()
             canvas.concat(m)
-            renderer.draw(canvas, stroke, m)
+            renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, m)
             canvas.restoreToCount(s)
         }
     }
