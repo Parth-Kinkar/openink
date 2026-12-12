@@ -94,6 +94,23 @@ company's terms and privacy policy ([Anthropic](https://www.anthropic.com/legal/
 [Google](https://policies.google.com/privacy)) and billed to your account there. The developer
 receives nothing. Choose "This tablet" to keep everything on the device.
 
+## Todoist sync (optional, off by default)
+
+Nothing is sent to Todoist unless you paste your own Todoist API token in Settings → To-do.
+
+- The token is checked with Todoist and then stored encrypted on the device (with a key kept in the
+  Android Keystore). It is never synced to Google Drive and is left out of Android's backup.
+- Your to-do list is then synced with the Todoist project you choose: task titles, notes, due dates
+  and times, repeats, done state, subtasks and the names of your lists (as sections). Tasks linked to
+  a notebook get a line naming the notebook and page. Openink reads that project's tasks, your
+  projects' names and your Todoist account name to show them in Settings.
+- When you connect, you choose whether your existing tasks are copied to Todoist.
+- Data goes directly between your device and Todoist (api.todoist.com) under
+  [Todoist's privacy policy](https://www.todoist.com/privacy). The developer receives nothing.
+
+Settings → To-do → Disconnect deletes the token from the device and stops syncing. Your tasks stay in
+Openink and in Todoist.
+
 ## Update checks (on request)
 
 When you tap **Check for updates** in Settings, or after you switch on **Check automatically** (off
@@ -104,9 +121,9 @@ GitHub sees what any web request shows, such as your IP address, under
 
 ## Permissions
 
-Internet and network state (Drive sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to
+Internet and network state (Drive sync, Todoist sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date), and exact alarms (so a task reminder comes at its time; set again after a restart). Pictures
+WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date), and exact alarms (so a task reminder comes at its time; set again after a restart). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data

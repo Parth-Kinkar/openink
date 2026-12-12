@@ -87,6 +87,21 @@ page, go straight from your device to that company with your key. They are handl
 company's terms and privacy policy (<a href="https://www.anthropic.com/legal/privacy">Anthropic</a>,
 <a href="https://policies.google.com/privacy">Google</a>) and billed to your account there. The developer
 receives nothing. Choose "This tablet" to keep everything on the device.</p>
+<h2>Todoist sync (optional, off by default)</h2>
+<p>Nothing is sent to Todoist unless you paste your own Todoist API token in Settings → To-do.</p>
+<ul>
+<li>The token is checked with Todoist and then stored encrypted on the device (with a key kept in the
+Android Keystore). It is never synced to Google Drive and is left out of Android's backup.</li>
+<li>Your to-do list is then synced with the Todoist project you choose: task titles, notes, due dates
+and times, repeats, done state, subtasks and the names of your lists (as sections). Tasks linked to
+a notebook get a line naming the notebook and page. Openink reads that project's tasks, your
+projects' names and your Todoist account name to show them in Settings.</li>
+<li>When you connect, you choose whether your existing tasks are copied to Todoist.</li>
+<li>Data goes directly between your device and Todoist (api.todoist.com) under
+<a href="https://www.todoist.com/privacy">Todoist's privacy policy</a>. The developer receives nothing.</li>
+</ul>
+<p>Settings → To-do → Disconnect deletes the token from the device and stops syncing. Your tasks stay in
+Openink and in Todoist.</p>
 <h2>Update checks (on request)</h2>
 <p>When you tap <strong>Check for updates</strong> in Settings, or after you switch on <strong>Check
 automatically</strong> (off by default; at most once a day), Openink asks GitHub for the latest release.
@@ -94,9 +109,9 @@ If you tap <strong>Update</strong>, it downloads the new version from GitHub. No
 are sent; GitHub sees what any web request shows, such as your IP address, under
 <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
 <h2>Permissions</h2>
-<p>Internet and network state (Drive sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to open
+<p>Internet and network state (Drive sync, Todoist sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to open
 Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run that sync and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date), and exact alarms (so a task reminder comes at its time; set again after a restart). Pictures
+WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date), and exact alarms (so a task reminder comes at its time; set again after a restart). Pictures
 and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.</p>
 <h2>Removing your data</h2>
 <p>Uninstalling Openink deletes everything it stored on the device.</p>

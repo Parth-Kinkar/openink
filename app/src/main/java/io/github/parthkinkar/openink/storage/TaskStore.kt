@@ -48,6 +48,10 @@ class TaskStore(private val file: File, private val scope: CoroutineScope) {
     /** After every local change (sync, reminders). */
     var onChanged: () -> Unit = {}
 
+    /** True while [onChanged] runs for changes that came from Todoist (so they aren't sent back). */
+    var fromTodoist = false
+        private set
+
     init {
         _state.value = runCatching { if (file.exists()) parse(JSONObject(file.readText())) else State() }.getOrElse { State() }
     }
@@ -213,6 +217,12 @@ class TaskStore(private val file: File, private val scope: CoroutineScope) {
     }
 
     // ---- Sync ----------------------------------------------------------------------------------
+
+    /** Takes [next] (built from the current state with Todoist's changes). Main thread only. */
+    fun applyTodoist(next: State) {
+        fromTodoist = true
+        try { change { next } } finally { fromTodoist = false }
+    }
 
     /**
      * Merges another device's tasks into ours: per task and list, the newer change wins, and a

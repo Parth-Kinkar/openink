@@ -125,7 +125,9 @@ is about 47 MB; AI models are separate, optional downloads.
   coloured lists), due dates and times with reminders, repeats, subtasks and notes. Circle
   handwriting with the lasso → **Make task**: a tick appears beside the writing, ticking it fades
   the ink, and the task links back to its page. A Tasks panel in every notebook, a Today card on
-  Home, and checkbox lines in text boxes. Synced through Google Drive with your notes
+  Home, and checkbox lines in text boxes. Synced through Google Drive with your notes, and
+  optionally with **Todoist** (paste your own API token in Settings → To-do; one project, your
+  lists become its sections)
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
@@ -136,7 +138,6 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- To-do sync with Todoist or Google Tasks (optional)
 - A Pomodoro timer for focused study sessions
 - A graph view of your library
 
@@ -146,8 +147,8 @@ See the [issues](../../issues) for what's being worked on.
 
 Openink works fully offline and doesn't need an account. It has no ads, and no analytics or tracking
 of its own.
-Google features (Drive sync, handwriting recognition) are optional: off by default, and nothing is sent
-anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
+Google features (Drive sync, handwriting recognition) and Todoist sync are optional: off by default,
+and nothing is sent anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
 Drive. AI models are downloaded from Hugging Face only when you tap Download, and summaries and
 explanations are written on the tablet. Only if you add your own Claude or Gemini key and choose it is
 the text you summarise or explain sent to that company. Full details: [privacy policy](PRIVACY.md).

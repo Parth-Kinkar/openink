@@ -68,12 +68,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
         (application as OpeninkApp).sync.requestSync(0)
+        (application as OpeninkApp).todoist.onForeground()
         (application as OpeninkApp).updates.autoCheckIfDue()
     }
 
     override fun onStop() {
         super.onStop()
         (application as OpeninkApp).sync.requestSync(0)
+        (application as OpeninkApp).todoist.onBackground()
     }
 
     override fun onNewIntent(intent: Intent) {

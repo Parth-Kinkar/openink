@@ -20,9 +20,16 @@ import javax.crypto.spec.GCMParameterSpec
 class ApiKeyStore(context: Context) {
     private val file = File(context.noBackupFilesDir, "cloud_keys.json")
 
+    fun get(provider: CloudProvider): String? = getSecret(provider.name)
+
+    fun set(provider: CloudProvider, key: String) = setSecret(provider.name, key)
+
+    fun remove(provider: CloudProvider) = removeSecret(provider.name)
+
+    /** Any other secret by name (e.g. the Todoist token), kept the same way as the AI keys. */
     @Synchronized
-    fun get(provider: CloudProvider): String? = runCatching {
-        val stored = read().optString(provider.name).takeIf { it.isNotEmpty() } ?: return null
+    fun getSecret(name: String): String? = runCatching {
+        val stored = read().optString(name).takeIf { it.isNotEmpty() } ?: return null
         val bytes = Base64.decode(stored, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
@@ -30,16 +37,16 @@ class ApiKeyStore(context: Context) {
     }.getOrNull()
 
     @Synchronized
-    fun set(provider: CloudProvider, key: String) {
+    fun setSecret(name: String, key: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val sealed = cipher.iv + cipher.doFinal(key.toByteArray(Charsets.UTF_8))
-        write(read().put(provider.name, Base64.encodeToString(sealed, Base64.NO_WRAP)))
+        write(read().put(name, Base64.encodeToString(sealed, Base64.NO_WRAP)))
     }
 
     @Synchronized
-    fun remove(provider: CloudProvider) {
-        write(read().apply { remove(provider.name) })
+    fun removeSecret(name: String) {
+        write(read().apply { remove(name) })
     }
 
     @Synchronized

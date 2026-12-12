@@ -79,13 +79,16 @@ fun TodoSyncCard(
     val c = Oi.colors
     AiCard(gap = 12.dp) {
         Text("Sync tasks with", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+        // Google Tasks is left out (owner, 2026-12-13: it needs Google's app verification); its
+        // section below stays for a possible later return.
+        val shown = listOf(TodoSyncProvider.NONE, TodoSyncProvider.TODOIST)
         SettingsSegmented(
-            options = TodoSyncProvider.entries.map { it.label },
-            selected = TodoSyncProvider.entries.indexOf(state.provider),
+            options = shown.map { it.label },
+            selected = shown.indexOf(state.provider),
             fontSize = 13f,
             enabled = !state.checking && !state.syncing,
         ) { index ->
-            val picked = TodoSyncProvider.entries[index]
+            val picked = shown[index]
             if (picked != state.provider) onProvider(picked)
         }
         when (state.provider) {
@@ -377,17 +380,27 @@ fun CopyTasksDialog(
     }
 }
 
-/** Confirmation shown when turning off or disconnecting task sync. */
+/**
+ * Confirmation shown before turning off or disconnecting task sync. With [onCancel] it asks first
+ * (Cancel / Stop syncing); without, it's a note with OK.
+ */
 @Composable
 fun StopSyncDialog(
     service: String,
     onOk: () -> Unit,
+    onCancel: (() -> Unit)? = null,
 ) {
-    OiDialog(onDismiss = onOk) {
+    OiDialog(onDismiss = onCancel ?: onOk) {
         DlgTitle("Stop syncing with $service?")
         DlgText("Your tasks stay in Openink. They still sync across your devices with Google Drive when Drive backup is on.")
-        DlgActions {
-            DlgButton("OK", onOk, DlgKind.Primary)
+        if (onCancel != null) {
+            DlgActions(start = { DlgButton("Cancel", onCancel, DlgKind.Quiet) }) {
+                DlgButton("Stop syncing", onOk, DlgKind.Danger)
+            }
+        } else {
+            DlgActions {
+                DlgButton("OK", onOk, DlgKind.Primary)
+            }
         }
     }
 }

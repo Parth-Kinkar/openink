@@ -68,6 +68,9 @@ kotlin {
 }
 
 dependencies {
+    // Plain JVM tests (./gradlew testReleaseTestUnitTest); org.json is Android's, so the tests bring their own.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

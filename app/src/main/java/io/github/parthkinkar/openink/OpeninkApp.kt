@@ -35,6 +35,10 @@ class OpeninkApp : Application() {
     lateinit var sync: SyncManager
         private set
 
+    /** Optional Todoist sync of the to-do list. */
+    lateinit var todoist: io.github.parthkinkar.openink.tasks.TodoistManager
+        private set
+
     /** Handwriting recognition and search, on the tablet. */
     lateinit var ai: AiManager
         private set
@@ -78,8 +82,10 @@ class OpeninkApp : Application() {
         viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { clipboard.load() }
+        todoist = io.github.parthkinkar.openink.tasks.TodoistManager(this, appScope)
         tasks.onChanged = {
             sync.requestSync(SyncManager.EDIT_DELAY_MS)
+            if (!tasks.fromTodoist) todoist.request(io.github.parthkinkar.openink.tasks.TodoistManager.EDIT_DELAY_MS)
             io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         }
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
