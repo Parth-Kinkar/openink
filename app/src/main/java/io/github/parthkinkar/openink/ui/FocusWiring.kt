@@ -27,6 +27,7 @@ import io.github.parthkinkar.openink.focus.FocusManager
 import io.github.parthkinkar.openink.focus.FocusPhaseKind
 import io.github.parthkinkar.openink.focus.FocusRun
 import io.github.parthkinkar.openink.focus.FocusSettings
+import io.github.parthkinkar.openink.focus.FocusSound
 import io.github.parthkinkar.openink.focus.FocusState
 import io.github.parthkinkar.openink.storage.TaskStore
 import kotlinx.coroutines.delay
@@ -54,7 +55,26 @@ private fun FocusPhase.kind() = when (this) {
 private fun option(t: io.github.parthkinkar.openink.model.TaskItem, tasks: TaskStore.State) =
     FocusTaskOption(t.id, t.title, tasks.list(t.listId)?.colorArgb, t.done)
 
-internal fun focusUi(st: FocusState, s: FocusSettings, now: Long, tasks: TaskStore.State): FocusTimerUi {
+private fun FocusSound.ui() = when (this) {
+    FocusSound.OFF -> FocusSoundKind.OFF
+    FocusSound.BINAURAL -> FocusSoundKind.BINAURAL
+    FocusSound.WHITE -> FocusSoundKind.WHITE
+    FocusSound.PINK -> FocusSoundKind.PINK
+    FocusSound.BROWN -> FocusSoundKind.BROWN
+}
+
+private fun FocusSoundKind.sound() = when (this) {
+    FocusSoundKind.OFF -> FocusSound.OFF
+    FocusSoundKind.BINAURAL -> FocusSound.BINAURAL
+    FocusSoundKind.WHITE -> FocusSound.WHITE
+    FocusSoundKind.PINK -> FocusSound.PINK
+    FocusSoundKind.BROWN -> FocusSound.BROWN
+}
+
+internal fun focusUi(
+    st: FocusState, s: FocusSettings, now: Long, tasks: TaskStore.State,
+    soundPlaying: Boolean = false, soundPaused: Boolean = false,
+): FocusTimerUi {
     val every = s.longBreakEvery
     val running = st.run == FocusRun.RUNNING || st.run == FocusRun.PAUSED
     val len = s.minutes(st.phase) * 60
@@ -87,6 +107,14 @@ internal fun focusUi(st: FocusState, s: FocusSettings, now: Long, tasks: TaskSto
         linkTasksEnabled = s.linkTasks,
         linkedTask = if (s.linkTasks) st.taskId?.let { tasks.task(it) }?.let { option(it, tasks) } else null,
         availableTasks = if (s.linkTasks) tasks.open.take(80).map { option(it, tasks) } else emptyList(),
+        sound = FocusSoundUi(
+            sound = s.sound.ui(),
+            beat = BinauralBeat.entries.firstOrNull { it.hz == s.beatHz } ?: BinauralBeat.CALM_10,
+            volume = s.soundVolume,
+            expanded = s.soundOpen,
+            playing = soundPlaying,
+            paused = soundPaused && s.sound != FocusSound.OFF,
+        ),
     )
 }
 
@@ -97,6 +125,8 @@ fun rememberFocusUi(): FocusTimerUi {
     val st by app.focus.state.collectAsState()
     val s by app.focus.settings.collectAsState()
     val tasks by app.tasks.state.collectAsState()
+    val soundPlaying by app.focus.soundPlaying.collectAsState()
+    val soundPause by app.focus.soundPause.collectAsState()
     var now by remember { mutableLongStateOf(FocusManager.now()) }
     LaunchedEffect(st) {
         now = FocusManager.now()
@@ -107,7 +137,7 @@ fun rememberFocusUi(): FocusTimerUi {
             now = FocusManager.now()
         }
     }
-    return focusUi(st, s, now, tasks)
+    return focusUi(st, s, now, tasks, soundPlaying, soundPause != FocusManager.SoundPause.NONE)
 }
 
 /** Runs [content] with the live timer; only this scope recomposes each second. */
@@ -198,6 +228,10 @@ private fun WiredCard(ui: FocusTimerUi, onClose: () -> Unit) {
         onReset = { a.focus.reset() },
         onPickTask = { a.focus.linkTask(it) },
         onToggleTaskDone = { id -> a.app.tasks.state.value.task(id)?.let { a.app.tasks.setDone(id, !it.done) } },
+        onPickSound = { a.focus.pickSound(it.sound()) },
+        onPickBeat = { a.focus.pickBeat(it.hz) },
+        onSoundVolume = { a.focus.setSoundVolume(it) },
+        onSoundExpandedChange = { a.focus.setSoundOpen(it) },
     )
     ExactAlarmDialog(a)
 }
@@ -219,6 +253,10 @@ fun FocusCardPopup(open: Boolean, onDismiss: () -> Unit, ui: FocusTimerUi, align
         onReset = { a.focus.reset() },
         onPickTask = { a.focus.linkTask(it) },
         onToggleTaskDone = { id -> a.app.tasks.state.value.task(id)?.let { a.app.tasks.setDone(id, !it.done) } },
+        onPickSound = { a.focus.pickSound(it.sound()) },
+        onPickBeat = { a.focus.pickBeat(it.hz) },
+        onSoundVolume = { a.focus.setSoundVolume(it) },
+        onSoundExpandedChange = { a.focus.setSoundOpen(it) },
         alignEnd = alignEnd,
     )
     ExactAlarmDialog(a)

@@ -25,7 +25,15 @@ data class FocusSettings(
     val alertSound: Boolean = true,
     val alertVibrate: Boolean = true,
     val linkTasks: Boolean = false,
+    /** Focus sound (plays during focus sessions only), binaural beat in Hz, its volume 0–1. */
+    val sound: FocusSound = FocusSound.OFF,
+    val beatHz: Int = 10,
+    val soundVolume: Float = 0.6f,
+    /** Whether the timer card's Sound section is open. */
+    val soundOpen: Boolean = false,
 ) {
+    val soundSpec get() = FocusSoundSpec(sound, beatHz)
+
     fun minutes(phase: FocusPhaseKind) = when (phase) {
         FocusPhaseKind.FOCUS -> focusMinutes
         FocusPhaseKind.SHORT_BREAK -> shortBreakMinutes
@@ -38,6 +46,7 @@ data class FocusSettings(
         .put("focus", focusMinutes).put("short", shortBreakMinutes).put("long", longBreakMinutes).put("every", longBreakEvery)
         .put("autoBreaks", autoStartBreaks).put("autoFocus", autoStartFocus).put("screenOn", keepScreenOn)
         .put("sound", alertSound).put("vibrate", alertVibrate).put("linkTasks", linkTasks)
+        .put("focusSound", sound.name).put("beat", beatHz).put("soundVolume", soundVolume.toDouble()).put("soundOpen", soundOpen)
 
     companion object {
         fun from(o: JSONObject?): FocusSettings {
@@ -54,6 +63,10 @@ data class FocusSettings(
                 alertSound = o.optBoolean("sound", d.alertSound),
                 alertVibrate = o.optBoolean("vibrate", d.alertVibrate),
                 linkTasks = o.optBoolean("linkTasks", d.linkTasks),
+                sound = FocusSound.entries.firstOrNull { it.name == o.optString("focusSound") } ?: d.sound,
+                beatHz = o.optInt("beat", d.beatHz).coerceIn(1, 40),
+                soundVolume = o.optDouble("soundVolume", d.soundVolume.toDouble()).toFloat().coerceIn(0f, 1f),
+                soundOpen = o.optBoolean("soundOpen", d.soundOpen),
             )
         }
     }

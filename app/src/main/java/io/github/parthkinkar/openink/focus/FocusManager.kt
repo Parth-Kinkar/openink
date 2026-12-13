@@ -54,6 +54,22 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
 
     private var ticker: Job? = null
 
+    // ---- Focus sound state -----------------------------------------------------------------------
+
+    /** Why the focus sound is paused while it should play (another app's audio, unplugged headphones). */
+    enum class SoundPause { NONE, OTHER_APP, OTHER_APP_FOR_NOW, UNPLUGGED }
+
+    private val _soundPause = MutableStateFlow(SoundPause.NONE)
+    val soundPause: StateFlow<SoundPause> = _soundPause.asStateFlow()
+    private val _soundPlaying = MutableStateFlow(false)
+    /** The focus sound is playing for a running focus session (not just a preview). */
+    val soundPlaying: StateFlow<Boolean> = _soundPlaying.asStateFlow()
+    private val player = FocusSoundPlayer(app, ::onSoundEvent)
+    private var previewUntil = 0L
+    private var previewJob: Job? = null
+    private var pollJob: Job? = null
+    private var saveJob: Job? = null
+
     init {
         runCatching { JSONObject(file.readText()) }.getOrNull()?.let { o ->
             _state.value = FocusState.from(o.optJSONObject("state"))
@@ -66,21 +82,24 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
 
     // ---- Actions (card, notification, tasks) ---------------------------------------------------
 
-    fun start() = change { FocusTimer.start(it, _settings.value, now()) }
+    fun start() { clearSoundPause(); change { FocusTimer.start(it, _settings.value, now()) } }
     fun pause() = change { FocusTimer.pause(it, now()) }
-    fun resume() = change { FocusTimer.resume(it, now()) }
+    fun resume() { clearSoundPause(); change { FocusTimer.resume(it, now()) } }
     fun addFive() = change { FocusTimer.addFive(it) }
     fun skip() = change { FocusTimer.skip(it, _settings.value, now()) }
-    fun reset() = change { FocusTimer.reset(it) }
+    fun reset() { clearSoundPause(); change { FocusTimer.reset(it) } }
     fun pick(phase: FocusPhaseKind) = change { FocusTimer.pick(it, phase) }
     fun linkTask(id: String?) = change { it.copy(taskId = id) }
 
     /** "Focus on this" on a task: link it and, unless a phase is under way, start a focus. */
-    fun focusOn(taskId: String) = change {
-        val linked = it.copy(taskId = taskId)
-        when (linked.run) {
-            FocusRun.IDLE, FocusRun.BREAK_OVER -> FocusTimer.start(linked.copy(run = FocusRun.IDLE, phase = FocusPhaseKind.FOCUS), _settings.value, now())
-            else -> linked
+    fun focusOn(taskId: String) {
+        clearSoundPause()
+        change {
+            val linked = it.copy(taskId = taskId)
+            when (linked.run) {
+                FocusRun.IDLE, FocusRun.BREAK_OVER -> FocusTimer.start(linked.copy(run = FocusRun.IDLE, phase = FocusPhaseKind.FOCUS), _settings.value, now())
+                else -> linked
+            }
         }
     }
 
@@ -88,6 +107,129 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         _settings.value = f(_settings.value)
         save()
         // The screen-on and task flags only matter to the UI; lengths apply from the next phase.
+    }
+
+    // ---- Focus sound (card's Sound section) ----------------------------------------------------
+
+    /** Picks a sound; while it wouldn't play right now (no focus running), plays a 5-second preview. */
+    fun pickSound(sound: FocusSound) {
+        clearSoundPause()
+        _settings.value = _settings.value.copy(sound = sound)
+        save()
+        previewIfQuiet()
+        syncSound()
+        showOngoing(_state.value)
+    }
+
+    fun pickBeat(hz: Int) {
+        clearSoundPause()
+        _settings.value = _settings.value.copy(beatHz = hz)
+        save()
+        previewIfQuiet()
+        syncSound()
+    }
+
+    /** Live while the slider moves; saved shortly after it stops. */
+    fun setSoundVolume(v: Float) {
+        _settings.value = _settings.value.copy(soundVolume = v.coerceIn(0f, 1f))
+        player.setVolume(_settings.value.soundVolume)
+        previewIfQuiet()
+        syncSound()
+        saveJob?.cancel()
+        saveJob = scope.launch { delay(600); save() }
+    }
+
+    /** Opening the Sound section also resumes a sound that was paused by unplugged headphones etc. */
+    fun setSoundOpen(open: Boolean) {
+        _settings.value = _settings.value.copy(soundOpen = open)
+        save()
+        if (open && _soundPause.value != SoundPause.NONE) {
+            clearSoundPause()
+            syncSound()
+            showOngoing(_state.value)
+        }
+    }
+
+    /** The foreground service runs while a timer with a sound runs (breaks too, so the next focus can start its sound). */
+    fun soundServiceWanted() = _settings.value.sound != FocusSound.OFF && _state.value.run == FocusRun.RUNNING
+
+    /** The notification the sound service shows: the timer's own. */
+    fun serviceNotification(): android.app.Notification {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        channels(nm)
+        return buildOngoing(_state.value) ?: NotificationCompat.Builder(app, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_stat_timer).setContentTitle("Focus timer").setSilent(true).build()
+    }
+
+    private fun soundWanted() = _settings.value.sound != FocusSound.OFF &&
+        _state.value.run == FocusRun.RUNNING && _state.value.phase == FocusPhaseKind.FOCUS
+
+    private fun clearSoundPause() {
+        _soundPause.value = SoundPause.NONE
+        pollJob?.cancel()
+    }
+
+    private fun previewIfQuiet() {
+        if (soundWanted() || _settings.value.sound == FocusSound.OFF) return
+        previewUntil = now() + PREVIEW_MS
+        previewJob?.cancel()
+        previewJob = scope.launch { delay(PREVIEW_MS + 50); syncSound() }
+    }
+
+    /** Plays or stops the sound (and the service) to match the timer, the choice and interruptions. */
+    private fun syncSound() {
+        val s = _settings.value
+        val real = soundWanted() && _soundPause.value == SoundPause.NONE
+        val preview = !real && s.sound != FocusSound.OFF && now() < previewUntil
+        var audible = false
+        if (real || preview) {
+            if (player.play(s.soundSpec, s.soundVolume)) audible = true
+            else if (real) { _soundPause.value = SoundPause.OTHER_APP; pollForQuiet() }
+        } else if (_soundPause.value == SoundPause.OTHER_APP_FOR_NOW) player.fadeOut() else player.stop()
+        _soundPlaying.value = audible && real
+        val service = FocusSoundService.instance
+        if (soundServiceWanted()) {
+            if (service == null) runCatching {
+                ContextCompat.startForegroundService(app, Intent(app, FocusSoundService::class.java))
+            }.onFailure { Log.w(TAG, "Couldn't start the focus sound service", it) }
+        } else service?.halt()
+    }
+
+    private fun onSoundEvent(e: FocusSoundPlayer.Event) {
+        if (!soundWanted()) {
+            // Only a preview was playing: just end it.
+            if (e != FocusSoundPlayer.Event.REGAINED) previewUntil = 0
+            if (e == FocusSoundPlayer.Event.REGAINED && _soundPause.value == SoundPause.OTHER_APP_FOR_NOW) clearSoundPause()
+            syncSound()
+            return
+        }
+        when (e) {
+            FocusSoundPlayer.Event.LOST -> { _soundPause.value = SoundPause.OTHER_APP; pollForQuiet() }
+            FocusSoundPlayer.Event.LOST_FOR_NOW -> _soundPause.value = SoundPause.OTHER_APP_FOR_NOW
+            FocusSoundPlayer.Event.REGAINED -> if (_soundPause.value == SoundPause.OTHER_APP_FOR_NOW) clearSoundPause()
+            FocusSoundPlayer.Event.UNPLUGGED -> { pollJob?.cancel(); _soundPause.value = SoundPause.UNPLUGGED }
+        }
+        syncSound()
+        showOngoing(_state.value)
+    }
+
+    /** Another app took the audio for good: come back once nothing has played for a few seconds. */
+    private fun pollForQuiet() {
+        pollJob?.cancel()
+        val audio = app.getSystemService(AudioManager::class.java)
+        pollJob = scope.launch {
+            var quiet = 0
+            while (_soundPause.value == SoundPause.OTHER_APP) {
+                delay(2000)
+                quiet = if (audio.isMusicActive) 0 else quiet + 1
+                if (quiet >= 2) {
+                    _soundPause.value = SoundPause.NONE
+                    syncSound()
+                    showOngoing(_state.value)
+                    quiet = 0
+                }
+            }
+        }
     }
 
     /** Posts the notification again (after notifications were allowed, or on return to the app). */
@@ -142,6 +284,7 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
                 tick()
             }
         } else am.cancel(pi)
+        syncSound()
         showOngoing(st)
     }
 
@@ -164,16 +307,29 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         val nm = app.getSystemService(NotificationManager::class.java)
         if (st.run != FocusRun.RUNNING && st.run != FocusRun.PAUSED) {
             // Finished/over cards keep their alert notification; idle clears it.
+            nm.cancel(SOUND_NOTIFICATION_ID)
             if (st.run == FocusRun.IDLE) nm.cancel(NOTIFICATION_ID)
             return
         }
         if (!TaskReminders.allowed(app)) return
         channels(nm)
+        // While the sound service runs, the timer shows under the service's id (one notification, never two).
+        val id = if (soundServiceWanted()) SOUND_NOTIFICATION_ID else NOTIFICATION_ID
+        nm.cancel(if (id == NOTIFICATION_ID) SOUND_NOTIFICATION_ID else NOTIFICATION_ID)
+        buildOngoing(st)?.let { nm.notify(id, it) }
+    }
+
+    /** The ongoing timer notification (running or paused), else null. */
+    private fun buildOngoing(st: FocusState): android.app.Notification? {
+        if (st.run != FocusRun.RUNNING && st.run != FocusRun.PAUSED) return null
         val s = _settings.value
         val phase = label(st.phase)
         val sub = buildList {
             add(sessionLine(st, s))
             taskTitle(st)?.let { add(it) }
+            if (st.run == FocusRun.RUNNING && st.phase == FocusPhaseKind.FOCUS && s.sound != FocusSound.OFF) {
+                add(if (_soundPause.value != SoundPause.NONE) "${s.sound.label} paused" else s.sound.label)
+            }
         }.joinToString(" · ")
         val b = NotificationCompat.Builder(app, CH_TIMER)
             .setSmallIcon(R.drawable.ic_stat_timer)
@@ -194,7 +350,7 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
                 .addAction(0, "Resume", receiverIntent(FocusReceiver.ACTION_RESUME, 4))
                 .addAction(0, "Stop", receiverIntent(FocusReceiver.ACTION_STOP, 5))
         }
-        nm.notify(NOTIFICATION_ID, b.build())
+        return b.build()
     }
 
     /** A phase ended: the end notification (+ sound / vibration as set), then the ongoing one if the next started. */
@@ -261,7 +417,10 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         private const val TAG = "FocusManager"
         private const val CH_TIMER = "focus_timer"
         private const val CH_ALERT = "focus_alerts"
-        private const val NOTIFICATION_ID = 7100
+        const val NOTIFICATION_ID = 7100
+        /** The timer's notification while the focus sound service runs (it owns this id). */
+        const val SOUND_NOTIFICATION_ID = 7101
+        private const val PREVIEW_MS = 5000L
         private const val ALERT_LATE_MS = 5 * 60_000L
 
         fun now() = System.currentTimeMillis()

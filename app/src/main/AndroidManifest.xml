@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Task reminders and the focus timer's end: at the due time (exact when Android allows it), and set again after a restart. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -76,6 +77,12 @@
 
         <!-- Focus timer: the end-of-phase alarm and the notification's Pause / Skip / Start buttons. -->
         <receiver android:name=".focus.FocusReceiver" android:exported="false" />
+
+        <!-- Focus sounds: keeps the generated sound playing with the screen off while a timer runs. -->
+        <service
+            android:name=".focus.FocusSoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Lets the share sheet and clipboard read images we export (selection screenshots). -->
         <provider
