@@ -98,6 +98,7 @@ data class FocusSoundInfo(
     val headphonesNotice: String? = null,
     val whatItIs: String = "",
     val whenToUseIt: String = "",
+    val tryAnother: String = "",
     val how: String = "",
     val didYouKnow: String = "",
     val safetyNote: String? = null,
@@ -773,41 +774,52 @@ private fun FocusTimerUi.isSoundPlayingNow(): Boolean =
 
 private fun defaultSoundInfo(sound: FocusSoundKind, beat: BinauralBeat): FocusSoundInfo = when (sound) {
     FocusSoundKind.OFF -> FocusSoundInfo(
-        title = "About Focus sounds",
+        title = "Which sound when?",
         overviewRows = listOf(
-            "Binaural beats (headphones)" to "Focus 14 Hz, Calm 10 Hz, or Deep 6 Hz gentle stereo tones.",
-            "White · Pink · Brown noise" to "Bright masking hiss (White), soft balanced rain (Pink), or deep steady rumble (Brown). Works on speakers too.",
+            "PEOPLE TALKING NEARBY" to "White noise. Its bright hiss covers voices best: a café, an open office, a TV in the next room.",
+            "TRAFFIC, A FAN, A LOW HUM" to "Brown noise. Its deep rumble covers low sounds: traffic, an air conditioner, a bus or train.",
+            "A QUIET ROOM, A LONG SESSION" to "Pink noise. Soft and even, so it fades into the background during hours of reading or writing.",
+            "HEADPHONES ON, NOTHING TO COVER" to "Binaural beats. Focus 14 Hz for hard work, Calm 10 Hz to settle in when restless, Deep 6 Hz for brainstorming.",
         ),
+        safetyNote = "Everyone reacts differently: try each for one session and keep what works.",
     )
     FocusSoundKind.BINAURAL -> FocusSoundInfo(
         title = "Binaural · ${beat.label}",
-        headphonesNotice = "Headphones needed — each ear plays a slightly different tone.",
-        whatItIs = "Two gentle tones ${beat.hz} Hz apart that blend into a soft, steady pulse.",
-        whenToUseIt = "Many people find 14 Hz helpful for study, 10 Hz for calm reading, and 6 Hz for deeper quiet.",
-        how = "Wear stereo headphones at a low, comfortable volume for a session.",
-        didYouKnow = "Each ear gets its own tone, so speakers lose the pulse when they mix in air.",
+        headphonesNotice = "Headphones needed: each ear plays a slightly different tone.",
+        whatItIs = "Two quiet tones ${beat.hz} Hz apart, one in each ear, that you hear as one slow pulse.",
+        whenToUseIt = when (beat) {
+            BinauralBeat.FOCUS_14 -> "Studying, solving problems or reading something hard, when you want to stay alert."
+            BinauralBeat.CALM_10 -> "Settling in when you feel restless or tense, or calm work like reviewing notes."
+            BinauralBeat.DEEP_6 -> "Brainstorming, sketching or letting ideas wander. It can feel drowsy, so not for careful work."
+        },
+        tryAnother = "There's noise around you to cover: the tones are quiet and hide little, so use White (voices) or Brown (low noise). No headphones: use any noise instead.",
+        how = "Stereo headphones at a low, comfortable volume.",
+        didYouKnow = "The pulse is made by your brain, not the sound. On speakers both tones reach both ears, so it disappears.",
         safetyNote = "Don't use while driving; stop if it's uncomfortable.",
     )
     FocusSoundKind.WHITE -> FocusSoundInfo(
         title = "About White noise",
-        whatItIs = "An even, bright hiss with equal energy across frequencies, like soft static or a fan.",
-        whenToUseIt = "Many people find it useful for sharply masking sudden voices or hallway sounds.",
-        how = "Keep the volume low; it works on both speakers and headphones.",
-        didYouKnow = "Its name borrows from white light, which blends every visible colour evenly.",
+        whatItIs = "An even, bright hiss with the same energy at every pitch, like radio static or a strong fan.",
+        whenToUseIt = "People talking nearby: a café, an open office, a TV in the next room. Of the three noises it covers voices best.",
+        tryAnother = "It feels harsh after a while (Pink is softer), or the noise around you is low, like traffic or a hum (Brown covers it better).",
+        how = "Just loud enough that the voices fade; works on speakers and headphones.",
+        didYouKnow = "Its name comes from white light, which mixes every colour equally.",
     )
     FocusSoundKind.PINK -> FocusSoundInfo(
         title = "About Pink noise",
-        whatItIs = "A softer, balanced wash of sound with deeper lows than white noise, like steady rain or leaves.",
-        whenToUseIt = "Many people find it gentler than white noise for longer reading or writing sessions.",
-        how = "Keep the volume low; works cleanly on tablet speakers or headphones.",
-        didYouKnow = "Each octave carries the same energy, which matches how human ears hear loudness naturally.",
+        whatItIs = "A softer, rounder hiss than white noise, like steady rain or wind in leaves.",
+        whenToUseIt = "A fairly quiet room and a long session of reading or writing: it's easy to forget it's on.",
+        tryAnother = "Voices still get through (White covers them better), or there's a low rumble around you (Brown).",
+        how = "Low volume; works on speakers and headphones.",
+        didYouKnow = "Its energy halves each time the pitch doubles, so every octave gets the same share. That's why it sounds balanced, not hissy.",
     )
     FocusSoundKind.BROWN -> FocusSoundInfo(
         title = "About Brown noise",
-        whatItIs = "A deep, steady rumble, like a waterfall or distant thunder.",
-        whenToUseIt = "Blocking traffic, a low hum or a noisy room.",
-        how = "Keep the volume low; it works on speakers too.",
-        didYouKnow = "It's called brown after Brownian motion, not the colour.",
+        whatItIs = "A deep, steady rumble, like a waterfall or a plane cabin.",
+        whenToUseIt = "Low, steady noise around you: traffic, an air conditioner, a fan, a bus or train. Also good if hissing sounds tire you.",
+        tryAnother = "Voices are what distracts you: the rumble hides speech poorly, so use White.",
+        how = "Low volume; on small speakers the deepest part is lost, so headphones sound fuller.",
+        didYouKnow = "It's named after Brownian motion (and the botanist Robert Brown), not the colour.",
     )
 }
 
@@ -1081,7 +1093,7 @@ private fun FocusSoundInfoSheet(
 
             if (info.overviewRows.isNotEmpty()) {
                 Text(
-                    "Generated right on this tablet while Focus runs — offline, zero files needed. Pick one at a time:",
+                    "Pick the sound by what's around you. All of them are made on this tablet, offline.",
                     style = OiType.Body.copy(fontSize = 13.sp, lineHeight = 19.sp),
                     color = c.textMuted,
                 )
@@ -1090,7 +1102,8 @@ private fun FocusSoundInfoSheet(
                 }
             } else {
                 if (info.whatItIs.isNotBlank()) SoundInfoBlock("WHAT IT IS", info.whatItIs)
-                if (info.whenToUseIt.isNotBlank()) SoundInfoBlock("WHEN TO USE IT", info.whenToUseIt)
+                if (info.whenToUseIt.isNotBlank()) SoundInfoBlock("BEST FOR", info.whenToUseIt)
+                if (info.tryAnother.isNotBlank()) SoundInfoBlock("TRY ANOTHER IF", info.tryAnother)
                 if (info.how.isNotBlank()) SoundInfoBlock("HOW", info.how)
                 if (info.didYouKnow.isNotBlank()) SoundInfoBlock("DID YOU KNOW", info.didYouKnow, mutedBody = true)
             }
