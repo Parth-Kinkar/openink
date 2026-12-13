@@ -39,6 +39,10 @@ class OpeninkApp : Application() {
     lateinit var todoist: io.github.parthkinkar.openink.tasks.TodoistManager
         private set
 
+    /** The focus timer (runs on with the app closed: alarm + notification). */
+    lateinit var focus: io.github.parthkinkar.openink.focus.FocusManager
+        private set
+
     /** Handwriting recognition and search, on the tablet. */
     lateinit var ai: AiManager
         private set
@@ -89,6 +93,7 @@ class OpeninkApp : Application() {
             io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         }
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
+        focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
         library.onItemsDeleted = { ids -> sync.itemsDeleted(ids) }
         library.onNotebooksDeleted = { ids ->
             sync.notebooksDeleted(ids)

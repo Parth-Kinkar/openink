@@ -128,6 +128,10 @@ is about 47 MB; AI models are separate, optional downloads.
   Home, and checkbox lines in text boxes. Synced through Google Drive with your notes, and
   optionally with **Todoist** (paste your own API token in Settings → To-do; one project, your
   lists become its sections)
+- **Focus timer**: focus sessions and short / long breaks (25 / 5 / 15 min, a long break every
+  4 sessions, all adjustable in Settings → Focus). Start it from Home or any notebook; it keeps
+  exact time with the app closed, shows a countdown in a notification and tells you when a phase
+  ends. Optionally link a session to a task and count focus sessions per task
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
@@ -138,7 +142,7 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- A Pomodoro timer for focused study sessions
+- Focus sounds (generated noise and binaural tones) for the timer
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.

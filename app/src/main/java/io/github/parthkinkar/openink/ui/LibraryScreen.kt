@@ -274,6 +274,7 @@ fun LibraryScreen(
 
     // ---- New menu -----------------------------------------------------------------------
     var newMenu by remember { mutableStateOf(false) }
+    var focusCard by remember { mutableStateOf(false) }
     val newMenuContent: @Composable () -> Unit = {
         NewMenuItems(
             onNotebook = { newMenu = false; dialog = DialogState.NewNotebook(currentId, NotebookKind.PAGES) },
@@ -290,6 +291,7 @@ fun LibraryScreen(
         val topFolderCount = state.folders.count { it.parentId == null }
         Row(Modifier.fillMaxSize()) {
             if (sidebar) {
+              FocusScope { focus -> Box {
                 LibrarySidebar(
                     page = if (tagged) null else navPage,
                     folderCount = topFolderCount,
@@ -322,8 +324,15 @@ fun LibraryScreen(
                             OiMenu(newMenu, { newMenu = false }, width = 300.dp) { newMenuContent() }
                         }
                     },
+                    focus = focus,
+                    onFocusOpen = { focusCard = !focusCard },
+                    onFocusPauseResume = { if (focus.status == FocusStatus.PAUSED) app.focus.resume() else app.focus.pause() },
+                    onFocusSkip = { app.focus.skip() },
                 )
+                FocusSideCardPopup(focusCard, { focusCard = false }, focus, 264.dp)
+              } }
             } else {
+              FocusScope { focus -> Box {
                 LibraryRail(
                     page = if (tagged) null else navPage,
                     showExpand = wide,
@@ -342,7 +351,11 @@ fun LibraryScreen(
                             OiMenu(newMenu, { newMenu = false }, offset = DpOffset(66.dp, (-56).dp), width = 300.dp) { newMenuContent() }
                         }
                     },
+                    focus = focus,
+                    onFocusOpen = { focusCard = !focusCard },
                 )
+                FocusSideCardPopup(focusCard, { focusCard = false }, focus, 88.dp)
+              } }
             }
 
             // ---- Main area ---------------------------------------------------------------
@@ -623,6 +636,7 @@ fun LibraryScreen(
                         },
                         showSearch = true,
                         onCancelSearch = if (searching) ({ clearSearch() }) else null,
+                        focusAction = if (folder == null && page == LibraryPage.HOME && !tagged && !searching) ({ FocusTopButtonWired(compact = !wide) }) else null,
                         sortMenu = if (page == LibraryPage.RECENT && folder == null || searching) null else ({ open, close ->
                             SortMenuContent(sort, byFolder = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged) settings.notebooksByFolder else null,
                                 onSort = { close(); chooseSort(it); if (folder == null && page == LibraryPage.NOTEBOOKS) app.settings.setNotebooksByFolder(false) },

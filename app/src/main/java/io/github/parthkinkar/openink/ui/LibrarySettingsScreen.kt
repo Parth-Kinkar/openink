@@ -83,6 +83,7 @@ private fun SettingsMainPage(settings: AppSettings, repo: SettingsRepository, on
                     SettingsBlock("AI models") { AiModelsRow(onAiModels) }
                     SettingsBlock("Google Drive") { DriveSyncCard() }
                     SettingsBlock("To-do") { TodoSyncSettings() }
+                    FocusSettingsWired()
                     SettingsBlock("About") { AboutCard(settings, repo) }
                 },
             )
@@ -93,6 +94,7 @@ private fun SettingsMainPage(settings: AppSettings, repo: SettingsRepository, on
             SettingsBlock("Handwriting") { HandwritingSettingsCard(settings) }
             SettingsBlock("Google Drive") { DriveSyncCard() }
             SettingsBlock("To-do") { TodoSyncSettings() }
+            FocusSettingsWired()
             SettingsBlock("About") { AboutCard(settings, repo) }
         }
     }

@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Task reminders: at the due time (exact when Android allows it), and set again after a restart. -->
+    <!-- Task reminders and the focus timer's end: at the due time (exact when Android allows it), and set again after a restart. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -73,6 +73,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Focus timer: the end-of-phase alarm and the notification's Pause / Skip / Start buttons. -->
+        <receiver android:name=".focus.FocusReceiver" android:exported="false" />
 
         <!-- Lets the share sheet and clipboard read images we export (selection screenshots). -->
         <provider

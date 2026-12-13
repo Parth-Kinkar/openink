@@ -347,6 +347,8 @@ fun EditorScreen(
     // To-do list: Make task (lasso), the Tasks panel, and a task's page to show once loaded.
     var makeTaskInk by remember { mutableStateOf<List<io.github.parthkinkar.openink.ai.PlacedStroke>?>(null) }
     var tasksPanel by remember(notebookId) { mutableStateOf(false) }
+    /** The focus timer card under its chip / button. */
+    var focusCard by remember { mutableStateOf(false) }
     val taskJump = remember(notebookId) { TaskJump.take(notebookId) }
     /** AI panel (summarize / explain): null = closed, else where it was opened from. */
     var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
@@ -1015,6 +1017,8 @@ fun EditorScreen(
     // toolbar fit in one row.
     val compactClusters = LocalConfiguration.current.screenWidthDp < 1100
     val rightCluster: @Composable () -> Unit = {
+      FocusScope { focus ->
+       Box {
         RightCluster(
             viewOnly = viewOnly,
             onViewOnly = {
@@ -1032,7 +1036,13 @@ fun EditorScreen(
             onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) aiPanel = null },
             menuRow = if (surface is InfiniteCanvasView) Triple("Canvas options", "Zoom to fit, export, template…", Sym.AllInclusive)
             else Triple("Page options", "Export, template, clear…", Sym.Description),
+            focus = focus,
+            focusOpen = focusCard,
+            onFocus = { commitTyping(); focusCard = !focusCard },
         )
+        FocusCardPopup(focusCard, { focusCard = false }, focus)
+       }
+      }
     }
     val sideCluster: @Composable () -> Unit = {
         SideCluster(

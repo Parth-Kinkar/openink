@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).todoist.onForeground()
+        (application as OpeninkApp).focus.repost()
         (application as OpeninkApp).updates.autoCheckIfDue()
     }
 
@@ -134,7 +135,13 @@ class MainActivity : ComponentActivity() {
             val settings by app.settings.state.collectAsState()
             // Colour palettes as the user edited them (pencil beside the swatches), for every screen.
             val palettes = remember { io.github.parthkinkar.openink.ui.Palettes(app.settings) }
-            androidx.compose.runtime.CompositionLocalProvider(io.github.parthkinkar.openink.ui.LocalPalettes provides palettes) {
+            // Focus timer: "3 ×" on task rows, and the screen kept on while a timer runs (if set).
+            io.github.parthkinkar.openink.ui.FocusKeepScreenOn()
+            val focusCounts = io.github.parthkinkar.openink.ui.focusCounts()
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.parthkinkar.openink.ui.LocalPalettes provides palettes,
+                io.github.parthkinkar.openink.ui.LocalFocusCounts provides focusCounts,
+            ) {
             OpeninkTheme(dark = isDarkUi(settings.theme)) {
                 // The settings panel floats over whichever screen is open.
                 var showSettings by rememberSaveable { mutableStateOf(false) }

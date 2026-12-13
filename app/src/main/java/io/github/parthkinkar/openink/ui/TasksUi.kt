@@ -222,7 +222,7 @@ internal fun TaskRow(
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     compact: Boolean = false,
     dragHandle: Boolean = false,
-    focusCount: Int = 0,
+    focusCount: Int = LocalFocusCounts.current[task.id] ?: 0,
     modifier: Modifier = Modifier,
 ) {
     val c = Oi.colors
@@ -448,6 +448,7 @@ internal fun TasksPage(wide: Boolean, pad: Dp, initialView: String, actions: Tas
     var moveTask by remember { mutableStateOf<TaskItem?>(null) }
     val undo = remember { TaskUndo() }
     val askPermission = rememberNotificationAsk()
+    val taskFocus = rememberTaskFocus()
     val lists = s.sortedLists
     BackHandler(enabled = query.isNotEmpty() || searchOpen) { query = ""; searchOpen = false }
 
@@ -514,6 +515,9 @@ internal fun TasksPage(wide: Boolean, pad: Dp, initialView: String, actions: Tas
                 onDelete = { openId = null; delete(t) },
                 onClose = { openId = null },
                 onDueSet = { askPermission() },
+                focusSessions = taskFocus?.sessions(t.id) ?: 0,
+                focusMinutes = taskFocus?.minutes(t.id) ?: 0,
+                onFocusOnThis = taskFocus?.let { h -> { h.focusOn(t.id) } },
             )
         }
     }

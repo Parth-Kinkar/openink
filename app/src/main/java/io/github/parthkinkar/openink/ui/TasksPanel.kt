@@ -77,6 +77,7 @@ internal fun EditorTasksPanel(
     var showDone by remember { mutableStateOf(false) }
     val undo = remember { TaskUndo() }
     val askPermission = rememberNotificationAsk()
+    val taskFocus = rememberTaskFocus()
     BackHandler(onBack = onClose)
 
     val mine = s.tasks.filter { all || it.link?.notebookId == notebookId }
@@ -170,6 +171,9 @@ internal fun EditorTasksPanel(
             onDelete = { openId = null; store.delete(t.id); undo.deleted(t, scope) },
             onClose = { openId = null },
             onDueSet = { askPermission() },
+            focusSessions = taskFocus?.sessions(t.id) ?: 0,
+            focusMinutes = taskFocus?.minutes(t.id) ?: 0,
+            onFocusOnThis = taskFocus?.let { h -> { h.focusOn(t.id) } },
         )
     }
 }
