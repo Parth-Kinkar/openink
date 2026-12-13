@@ -133,3 +133,8 @@ link_off
 notifications
 circle
 check_box
+timer
+pause
+skip_next
+coffee
+self_improvement

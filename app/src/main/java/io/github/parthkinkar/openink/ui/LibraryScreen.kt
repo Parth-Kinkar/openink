@@ -887,6 +887,7 @@ private fun TopBar(
     onEditTags: () -> Unit,
     /** Wide screens on the Tagged page: the picked tags as chips under the title (tap = remove) + Clear. */
     pickedTags: List<io.github.parthkinkar.openink.model.Tag> = emptyList(),
+    focusAction: (@Composable () -> Unit)? = null,
 ) {
     val c = Oi.colors
     @Composable
@@ -946,10 +947,14 @@ private fun TopBar(
                 }
             }
             if (wide) {
+                focusAction?.invoke()
                 if (showSearch) Search(Modifier.width(if (onCancelSearch != null) 420.dp else 320.dp))
                 if (onCancelSearch != null) OiButton("Cancel", onCancelSearch, kind = OiButtonKind.Text)
                 else { Sort(); Controls() }
-            } else if (onCancelSearch == null) Controls()
+            } else if (onCancelSearch == null) {
+                focusAction?.invoke()
+                Controls()
+            }
         }
         if (!wide && showSearch) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

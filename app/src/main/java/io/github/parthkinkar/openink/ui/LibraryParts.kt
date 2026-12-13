@@ -554,6 +554,10 @@ internal fun LibrarySidebar(
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
     newButton: @Composable () -> Unit,
+    focus: FocusTimerUi? = null,
+    onFocusOpen: (() -> Unit)? = null,
+    onFocusPauseResume: (() -> Unit)? = null,
+    onFocusSkip: (() -> Unit)? = null,
 ) {
     val c = Oi.colors
     Column(
@@ -607,6 +611,10 @@ internal fun LibrarySidebar(
                 }
             }
         }
+        if (focus != null && focus.status != FocusStatus.IDLE && onFocusOpen != null) {
+            SidebarFocusBar(focus, onFocusOpen, onFocusPauseResume ?: {}, onFocusSkip ?: {})
+            Spacer(Modifier.height(6.dp))
+        }
         val sync = syncLook()
         val err = sync.state == SyncCardState.ERROR
         Row(
@@ -645,6 +653,8 @@ internal fun LibraryRail(
     onSettings: () -> Unit,
     newButton: @Composable () -> Unit,
     tagsSelected: Boolean = false,
+    focus: FocusTimerUi? = null,
+    onFocusOpen: (() -> Unit)? = null,
 ) {
     val c = Oi.colors
     Column(
@@ -661,6 +671,9 @@ internal fun LibraryRail(
             val labels = mapOf(LibraryPage.FOLDERS to "Folders", LibraryPage.NOTEBOOKS to "Notebooks")
             LibraryPage.entries.forEach { p -> RailItem(p.sym, labels[p] ?: p.label, page == p) { onPage(p) } }
             RailItem(Sym.Sell, "Tags", tagsSelected, onTags)
+        }
+        if (focus != null && focus.status != FocusStatus.IDLE && onFocusOpen != null) {
+            RailFocusBadge(focus, onFocusOpen)
         }
         val sync = syncLook()
         Box {

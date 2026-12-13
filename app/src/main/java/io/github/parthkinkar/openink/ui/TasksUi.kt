@@ -188,7 +188,7 @@ private fun MetaItem(sym: String?, text: String, color: Color, dot: Color? = nul
 
 /** Due date, repeat, subtasks and (outside its own list) the list, under a task's title. */
 @Composable
-internal fun TaskMetaLine(task: TaskItem, list: TaskList?, showList: Boolean, extra: String? = null) {
+internal fun TaskMetaLine(task: TaskItem, list: TaskList?, showList: Boolean, extra: String? = null, focusCount: Int = 0) {
     val c = Oi.colors
     val today = LocalDate.now()
     val due = TaskFormat.due(task, today)
@@ -204,6 +204,7 @@ internal fun TaskMetaLine(task: TaskItem, list: TaskList?, showList: Boolean, ex
     if (task.subtasks.isNotEmpty()) items += { MetaItem(Sym.Checklist, "${task.subtasks.count { it.done }}/${task.subtasks.size}", c.textMuted) }
     if (showList && list != null) items += { MetaItem(null, list.name, c.textMuted, dot = Color(list.colorArgb)) }
     if (extra != null) items += { MetaItem(null, extra, c.textMuted) }
+    if (focusCount > 0) items += { TaskFocusCountBadge(focusCount) }
     if (items.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) { items.forEach { it() } }
 }
@@ -221,6 +222,7 @@ internal fun TaskRow(
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     compact: Boolean = false,
     dragHandle: Boolean = false,
+    focusCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val c = Oi.colors
@@ -239,7 +241,7 @@ internal fun TaskRow(
                 style = OiType.Label.copy(fontSize = if (compact) OiType.Label.fontSize else OiType.Label.fontSize * 1.07f, textDecoration = if (task.done) TextDecoration.LineThrough else null),
                 color = if (task.done) c.textFaint else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            TaskMetaLine(task, list, showList)
+            TaskMetaLine(task, list, showList, focusCount = focusCount)
         }
         if (linkLabel != null) Box(Modifier.padding(start = 8.dp)) { TaskLinkPill(linkLabel, onLink) }
         if (menu != null) Box {
@@ -809,6 +811,9 @@ internal fun TaskDetailSheet(
     onDelete: () -> Unit,
     onClose: () -> Unit,
     onDueSet: () -> Unit,
+    focusSessions: Int = 0,
+    focusMinutes: Int = 0,
+    onFocusOnThis: (() -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val store = app.tasks
@@ -930,6 +935,12 @@ internal fun TaskDetailSheet(
                             Text("Open page", style = OiType.Button, color = c.onPrimarySoft)
                             SymIcon(Sym.ArrowForward, size = 18.dp, tint = c.onPrimarySoft)
                         }
+                    }
+                }
+                if (onFocusOnThis != null) {
+                    TaskDetailFocusSection(focusSessions, focusMinutes) {
+                        closeSaving()
+                        onFocusOnThis()
                     }
                 }
             }

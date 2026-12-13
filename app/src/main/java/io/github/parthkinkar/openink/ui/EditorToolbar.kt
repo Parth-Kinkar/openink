@@ -160,7 +160,7 @@ internal fun FloatingBar(dock: Boolean = false, content: @Composable () -> Unit)
 
 /** A cluster button: a Material Symbol; while [on], filled on `primarySoft` with a `primary` ring. */
 @Composable
-private fun ClusterButton(sym: String, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ClusterButton(sym: String, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Oi.colors
     BarButton(onClick = onClick, enabled = enabled, modifier = if (on) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier) {
         SymIcon(sym, size = 20.dp, tint = when { on -> c.onPrimarySoft; enabled -> c.textMuted; else -> c.textFaint }, filled = on, contentDescription = label)
@@ -255,6 +255,10 @@ internal fun RightCluster(
     /** The to-do panel: whether it's open, and its button. */
     tasksOpen: Boolean = false,
     onTasks: (() -> Unit)? = null,
+    /** Focus timer chip/button and portrait panel row. */
+    focus: FocusTimerUi? = null,
+    focusOpen: Boolean = false,
+    onFocus: (() -> Unit)? = null,
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
@@ -269,11 +273,23 @@ internal fun RightCluster(
             // In view-only the moon and the eye stay out of the ⋯ panel, even in portrait, so
             // leaving view-only is one tap (FigCraft "View-Only · Portrait").
             if (compact && !viewOnly) {
-                Box(Modifier.padding(6.dp)) {
-                    PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
+                if (focus != null && focus.status != FocusStatus.IDLE && onFocus != null) {
+                    BarLine(vertical = false, dock = true) {
+                        EditorFocusChip(focus, onClick = onFocus)
+                        BarDivider(vertical = false, dock = true)
+                        PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
+                    }
+                } else {
+                    Box(Modifier.padding(6.dp)) {
+                        PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
+                    }
                 }
             } else {
                 BarLine(vertical = false, dock = true) {
+                    if (onFocus != null) {
+                        EditorFocusTrigger(focus ?: FocusTimerUi(), open = focusOpen, onClick = onFocus)
+                        BarDivider(vertical = false, dock = true)
+                    }
                     if (onTasks != null) {
                         ClusterButton(Sym.Checklist, if (tasksOpen) "Close tasks" else "Tasks", on = tasksOpen, onClick = onTasks)
                         BarDivider(vertical = false, dock = true)
@@ -291,6 +307,15 @@ internal fun RightCluster(
         }
         if (compact && !viewOnly && panel) {
             ClusterPanel(alignEnd = true, width = 264.dp, onDismiss = { panel = false }) {
+                if (onFocus != null) {
+                    val fSub = if (focus != null && focus.status != FocusStatus.IDLE) {
+                        "${formatFocusClock(focus.remainingSeconds)} left · ${focus.phase.label}"
+                    } else {
+                        "Start ${focus?.focusMinutes ?: 25}-min session"
+                    }
+                    PanelRow(Sym.Timer, "Focus timer", fSub, chevron = true) { panel = false; onFocus() }
+                    CardDivider()
+                }
                 if (onTasks != null) {
                     PanelRow(Sym.Checklist, "Tasks", "To-dos of this notebook", chevron = true) { panel = false; onTasks() }
                     CardDivider()
