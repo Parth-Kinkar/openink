@@ -143,3 +143,17 @@ volume_up
 volume_mute
 info
 graphic_eq
+rainy
+thunderstorm
+waves
+forest
+water
+fireplace
+local_cafe
+nights_stay
+air
+train
+music_note
+download
+download_done
+library_music

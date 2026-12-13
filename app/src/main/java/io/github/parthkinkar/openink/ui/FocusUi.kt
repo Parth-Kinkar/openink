@@ -1,9 +1,11 @@
 package io.github.parthkinkar.openink.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -42,8 +45,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +108,42 @@ data class FocusSoundInfo(
     val didYouKnow: String = "",
     val safetyNote: String? = null,
     val overviewRows: List<Pair<String, String>> = emptyList(),
+    val credit: String? = null,
+)
+
+enum class FocusLibraryCategory { GENERATED, NATURE, OWN }
+
+enum class FocusDownloadState { AVAILABLE, NOT_DOWNLOADED, DOWNLOADING, DOWNLOADED, FAILED }
+
+@Immutable
+data class FocusSoundLibraryItem(
+    val id: String,
+    val name: String,
+    val sym: String,
+    val category: FocusLibraryCategory,
+    val sizeLabel: String = "",
+    val downloadState: FocusDownloadState = FocusDownloadState.AVAILABLE,
+    val downloadProgress: Float = 0f,
+    val inMix: Boolean = false,
+    val volume: Float = 0.7f,
+    val isBinaural: Boolean = false,
+    val info: FocusSoundInfo? = null,
+)
+
+@Immutable
+data class FocusDownloadAllUi(
+    val totalLabel: String = "18 MB",
+    val downloading: Boolean = false,
+    val completedCount: Int = 0,
+    val totalCount: Int = 10,
+    val progressLabel: String = "",
+    val allDownloaded: Boolean = false,
+)
+
+@Immutable
+data class FocusOwnImportUi(
+    val addingFileName: String? = null,
+    val errorMessage: String? = null,
 )
 
 @Immutable
@@ -114,6 +155,12 @@ data class FocusSoundUi(
     val playing: Boolean = false,
     val paused: Boolean = false,
     val info: FocusSoundInfo? = null,
+    val libraryItems: List<FocusSoundLibraryItem> = emptyList(),
+    val mixSummary: String? = null,
+    val maxMixSounds: Int = 3,
+    val showMaxMixHint: Boolean = false,
+    val downloadAll: FocusDownloadAllUi = FocusDownloadAllUi(),
+    val ownImport: FocusOwnImportUi = FocusOwnImportUi(),
 )
 
 @Immutable
@@ -247,6 +294,17 @@ fun FocusTimerPopup(
     onPickBeat: (BinauralBeat) -> Unit = {},
     onSoundVolume: (Float) -> Unit = {},
     onSoundExpandedChange: (Boolean) -> Unit = {},
+    onToggleLibrarySound: (String) -> Unit = {},
+    onSoundMixVolume: (String, Float) -> Unit = { _, _ -> },
+    onClearMix: () -> Unit = {},
+    onDownloadSound: (String) -> Unit = {},
+    onDownloadAllSounds: () -> Unit = {},
+    onCancelDownload: (String?) -> Unit = {},
+    onDeleteSound: (String) -> Unit = {},
+    onRenameSound: (String, String) -> Unit = { _, _ -> },
+    onAddOwnSound: () -> Unit = {},
+    onDismissImportError: () -> Unit = {},
+    onDismissMaxMixHint: () -> Unit = {},
     alignEnd: Boolean = true,
 ) {
     if (!expanded) return
@@ -278,6 +336,17 @@ fun FocusTimerPopup(
                 onPickBeat = onPickBeat,
                 onSoundVolume = onSoundVolume,
                 onSoundExpandedChange = onSoundExpandedChange,
+                onToggleLibrarySound = onToggleLibrarySound,
+                onSoundMixVolume = onSoundMixVolume,
+                onClearMix = onClearMix,
+                onDownloadSound = onDownloadSound,
+                onDownloadAllSounds = onDownloadAllSounds,
+                onCancelDownload = onCancelDownload,
+                onDeleteSound = onDeleteSound,
+                onRenameSound = onRenameSound,
+                onAddOwnSound = onAddOwnSound,
+                onDismissImportError = onDismissImportError,
+                onDismissMaxMixHint = onDismissMaxMixHint,
             )
         }
     }
@@ -319,6 +388,17 @@ fun FocusTimerCard(
     onPickBeat: (BinauralBeat) -> Unit = {},
     onSoundVolume: (Float) -> Unit = {},
     onSoundExpandedChange: (Boolean) -> Unit = {},
+    onToggleLibrarySound: (String) -> Unit = {},
+    onSoundMixVolume: (String, Float) -> Unit = { _, _ -> },
+    onClearMix: () -> Unit = {},
+    onDownloadSound: (String) -> Unit = {},
+    onDownloadAllSounds: () -> Unit = {},
+    onCancelDownload: (String?) -> Unit = {},
+    onDeleteSound: (String) -> Unit = {},
+    onRenameSound: (String, String) -> Unit = { _, _ -> },
+    onAddOwnSound: () -> Unit = {},
+    onDismissImportError: () -> Unit = {},
+    onDismissMaxMixHint: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = Oi.colors
@@ -326,6 +406,10 @@ fun FocusTimerCard(
     val pal = phasePalette(state.phase, state.status)
     var pickingTask by remember { mutableStateOf(false) }
     var showingSoundInfo by remember { mutableStateOf(false) }
+    var showingSoundLibrary by remember { mutableStateOf(false) }
+    var activeItemInfo by remember { mutableStateOf<FocusSoundInfo?>(null) }
+    var infoReturnToLibrary by remember { mutableStateOf(false) }
+    var renamingItem by remember { mutableStateOf<FocusSoundLibraryItem?>(null) }
     var soundExpanded by remember(state.sound.expanded) { mutableStateOf(state.sound.expanded) }
 
     Column(
@@ -338,10 +422,53 @@ fun FocusTimerCard(
     ) {
         if (showingSoundInfo) {
             FocusSoundInfoSheet(
-                info = state.sound.info ?: defaultSoundInfo(state.sound.sound, state.sound.beat),
-                onBack = { showingSoundInfo = false },
+                info = activeItemInfo ?: state.sound.info ?: defaultSoundInfo(state.sound.sound, state.sound.beat, state.sound.hasActiveSounds()),
+                onBack = {
+                    showingSoundInfo = false
+                    activeItemInfo = null
+                    if (infoReturnToLibrary) showingSoundLibrary = true
+                },
                 onClose = onClose,
             )
+            return@Column
+        }
+        if (showingSoundLibrary) {
+            FocusSoundLibrarySheet(
+                sound = state.sound,
+                onBack = { showingSoundLibrary = false },
+                onClose = onClose,
+                onPickBeat = onPickBeat,
+                onToggleLibrarySound = onToggleLibrarySound,
+                onSoundMixVolume = onSoundMixVolume,
+                onClearMix = {
+                    onClearMix()
+                    onPickSound(FocusSoundKind.OFF)
+                },
+                onDownloadSound = onDownloadSound,
+                onDownloadAllSounds = onDownloadAllSounds,
+                onCancelDownload = onCancelDownload,
+                onDeleteSound = onDeleteSound,
+                onOpenRename = { renamingItem = it },
+                onAddOwnSound = onAddOwnSound,
+                onDismissImportError = onDismissImportError,
+                onDismissMaxMixHint = onDismissMaxMixHint,
+                onOpenItemInfo = { item ->
+                    activeItemInfo = item.info ?: defaultItemInfo(item, state.sound.beat)
+                    infoReturnToLibrary = true
+                    showingSoundLibrary = false
+                    showingSoundInfo = true
+                },
+            )
+            renamingItem?.let { item ->
+                FocusRenameSoundDialog(
+                    initialName = item.name,
+                    onDismiss = { renamingItem = null },
+                    onSave = { newName ->
+                        onRenameSound(item.id, newName)
+                        renamingItem = null
+                    },
+                )
+            }
             return@Column
         }
 
@@ -480,10 +607,21 @@ fun FocusTimerCard(
                     soundExpanded = next
                     onSoundExpandedChange(next)
                 },
-                onOpenInfo = { showingSoundInfo = true },
+                onOpenInfo = {
+                    activeItemInfo = null
+                    infoReturnToLibrary = false
+                    showingSoundInfo = true
+                },
+                onOpenLibrary = { showingSoundLibrary = true },
                 onPickSound = onPickSound,
                 onPickBeat = onPickBeat,
                 onSoundVolume = onSoundVolume,
+                onToggleLibrarySound = onToggleLibrarySound,
+                onClearMix = {
+                    onClearMix()
+                    onPickSound(FocusSoundKind.OFF)
+                },
+                onDismissMaxMixHint = onDismissMaxMixHint,
             )
         }
     }
@@ -753,73 +891,111 @@ private fun FocusCardActions(
 
 // ---- Sound Drawer & Info Sheet -----------------------------------------------------------------
 
-private fun FocusSoundUi.summaryLabel(): String = when (sound) {
-    FocusSoundKind.OFF -> "Off"
-    FocusSoundKind.BINAURAL -> "Binaural · ${beat.label}"
-    FocusSoundKind.WHITE -> "White noise"
-    FocusSoundKind.PINK -> "Pink noise"
-    FocusSoundKind.BROWN -> "Brown noise"
+private fun FocusSoundUi.activeMixItems(): List<FocusSoundLibraryItem> =
+    libraryItems.filter { it.inMix }
+
+private fun FocusSoundUi.hasActiveSounds(): Boolean =
+    activeMixItems().isNotEmpty() || sound != FocusSoundKind.OFF
+
+private fun FocusSoundUi.summaryLabel(): String {
+    mixSummary?.takeIf { it.isNotBlank() }?.let { return it }
+    val mix = activeMixItems()
+    if (mix.isNotEmpty()) {
+        return if (mix.size == 1 && mix[0].isBinaural) "Binaural · ${beat.label}"
+        else mix.joinToString(" + ") { it.name }
+    }
+    return when (sound) {
+        FocusSoundKind.OFF -> "Off"
+        FocusSoundKind.BINAURAL -> "Binaural · ${beat.label}"
+        FocusSoundKind.WHITE -> "White noise"
+        FocusSoundKind.PINK -> "Pink noise"
+        FocusSoundKind.BROWN -> "Brown noise"
+    }
 }
 
-private fun FocusSoundUi.compactLabel(): String = when (sound) {
-    FocusSoundKind.OFF -> "Off"
-    FocusSoundKind.BINAURAL -> beat.label
-    FocusSoundKind.WHITE -> "White noise"
-    FocusSoundKind.PINK -> "Pink noise"
-    FocusSoundKind.BROWN -> "Brown noise"
+private fun FocusSoundUi.compactLabel(): String {
+    mixSummary?.takeIf { it.isNotBlank() }?.let { return it }
+    val mix = activeMixItems()
+    if (mix.isNotEmpty()) {
+        return if (mix.size == 1 && mix[0].isBinaural) beat.label
+        else mix.joinToString(" + ") { it.name }
+    }
+    return when (sound) {
+        FocusSoundKind.OFF -> "Off"
+        FocusSoundKind.BINAURAL -> beat.label
+        FocusSoundKind.WHITE -> "White noise"
+        FocusSoundKind.PINK -> "Pink noise"
+        FocusSoundKind.BROWN -> "Brown noise"
+    }
 }
 
 private fun FocusTimerUi.isSoundPlayingNow(): Boolean =
-    status == FocusStatus.RUNNING && sound.playing && sound.sound != FocusSoundKind.OFF
+    status == FocusStatus.RUNNING && sound.playing && sound.hasActiveSounds()
 
-private fun defaultSoundInfo(sound: FocusSoundKind, beat: BinauralBeat): FocusSoundInfo = when (sound) {
-    FocusSoundKind.OFF -> FocusSoundInfo(
+private fun defaultSoundInfo(sound: FocusSoundKind, beat: BinauralBeat, hasMix: Boolean = false): FocusSoundInfo =
+    if (hasMix || sound == FocusSoundKind.OFF) FocusSoundInfo(
         title = "Which sound when?",
         overviewRows = listOf(
             "PEOPLE TALKING NEARBY" to "White noise. Its bright hiss covers voices best: a café, an open office, a TV in the next room.",
             "TRAFFIC, A FAN, A LOW HUM" to "Brown noise. Its deep rumble covers low sounds: traffic, an air conditioner, a bus or train.",
             "A QUIET ROOM, A LONG SESSION" to "Pink noise. Soft and even, so it fades into the background during hours of reading or writing.",
             "HEADPHONES ON, NOTHING TO COVER" to "Binaural beats. Focus 14 Hz for hard work, Calm 10 Hz to settle in when restless, Deep 6 Hz for brainstorming.",
+            "NATURE SOUNDS · RECORDED CC0" to "Rain, Ocean or Forest for gentle variety; Fireplace or Train for steady warmth; Café for soft background chatter. Free 1–2 MB downloads.",
+            "MIXING & YOUR SOUNDS" to "Blend up to 3 generated, nature or own audio files at once, each with its own volume slider in the Sound library.",
         ),
         safetyNote = "Everyone reacts differently: try each for one session and keep what works.",
-    )
-    FocusSoundKind.BINAURAL -> FocusSoundInfo(
-        title = "Binaural · ${beat.label}",
-        headphonesNotice = "Headphones needed: each ear plays a slightly different tone.",
-        whatItIs = "Two quiet tones ${beat.hz} Hz apart, one in each ear, that you hear as one slow pulse.",
-        whenToUseIt = when (beat) {
-            BinauralBeat.FOCUS_14 -> "Studying, solving problems or reading something hard, when you want to stay alert."
-            BinauralBeat.CALM_10 -> "Settling in when you feel restless or tense, or calm work like reviewing notes."
-            BinauralBeat.DEEP_6 -> "Brainstorming, sketching or letting ideas wander. It can feel drowsy, so not for careful work."
-        },
-        tryAnother = "There's noise around you to cover: the tones are quiet and hide little, so use White (voices) or Brown (low noise). No headphones: use any noise instead.",
-        how = "Stereo headphones at a low, comfortable volume.",
-        didYouKnow = "The pulse is made by your brain, not the sound. On speakers both tones reach both ears, so it disappears.",
-        safetyNote = "Don't use while driving; stop if it's uncomfortable.",
-    )
-    FocusSoundKind.WHITE -> FocusSoundInfo(
-        title = "About White noise",
-        whatItIs = "An even, bright hiss with the same energy at every pitch, like radio static or a strong fan.",
-        whenToUseIt = "People talking nearby: a café, an open office, a TV in the next room. Of the three noises it covers voices best.",
-        tryAnother = "It feels harsh after a while (Pink is softer), or the noise around you is low, like traffic or a hum (Brown covers it better).",
-        how = "Just loud enough that the voices fade; works on speakers and headphones.",
-        didYouKnow = "Its name comes from white light, which mixes every colour equally.",
-    )
-    FocusSoundKind.PINK -> FocusSoundInfo(
-        title = "About Pink noise",
-        whatItIs = "A softer, rounder hiss than white noise, like steady rain or wind in leaves.",
-        whenToUseIt = "A fairly quiet room and a long session of reading or writing: it's easy to forget it's on.",
-        tryAnother = "Voices still get through (White covers them better), or there's a low rumble around you (Brown).",
-        how = "Low volume; works on speakers and headphones.",
-        didYouKnow = "Its energy halves each time the pitch doubles, so every octave gets the same share. That's why it sounds balanced, not hissy.",
-    )
-    FocusSoundKind.BROWN -> FocusSoundInfo(
-        title = "About Brown noise",
-        whatItIs = "A deep, steady rumble, like a waterfall or a plane cabin.",
-        whenToUseIt = "Low, steady noise around you: traffic, an air conditioner, a fan, a bus or train. Also good if hissing sounds tire you.",
-        tryAnother = "Voices are what distracts you: the rumble hides speech poorly, so use White.",
-        how = "Low volume; on small speakers the deepest part is lost, so headphones sound fuller.",
-        didYouKnow = "It's named after Brownian motion (and the botanist Robert Brown), not the colour.",
+    ) else when (sound) {
+        FocusSoundKind.OFF -> defaultSoundInfo(FocusSoundKind.OFF, beat, hasMix = false)
+        FocusSoundKind.BINAURAL -> FocusSoundInfo(
+            title = "Binaural · ${beat.label}",
+            headphonesNotice = "Headphones needed: each ear plays a slightly different tone.",
+            whatItIs = "Two quiet tones ${beat.hz} Hz apart, one in each ear, that you hear as one slow pulse.",
+            whenToUseIt = when (beat) {
+                BinauralBeat.FOCUS_14 -> "Studying, solving problems or reading something hard, when you want to stay alert."
+                BinauralBeat.CALM_10 -> "Settling in when you feel restless or tense, or calm work like reviewing notes."
+                BinauralBeat.DEEP_6 -> "Brainstorming, sketching or letting ideas wander. It can feel drowsy, so not for careful work."
+            },
+            tryAnother = "There's noise around you to cover: the tones are quiet and hide little, so use White (voices) or Brown (low noise). No headphones: use any noise instead.",
+            how = "Stereo headphones at a low, comfortable volume.",
+            didYouKnow = "The pulse is made by your brain, not the sound. On speakers both tones reach both ears, so it disappears.",
+            safetyNote = "Don't use while driving; stop if it's uncomfortable.",
+        )
+        FocusSoundKind.WHITE -> FocusSoundInfo(
+            title = "About White noise",
+            whatItIs = "An even, bright hiss with the same energy at every pitch, like radio static or a strong fan.",
+            whenToUseIt = "People talking nearby: a café, an open office, a TV in the next room. Of the three noises it covers voices best.",
+            tryAnother = "It feels harsh after a while (Pink is softer), or the noise around you is low, like traffic or a hum (Brown covers it better).",
+            how = "Just loud enough that the voices fade; works on speakers and headphones.",
+            didYouKnow = "Its name comes from white light, which mixes every colour equally.",
+        )
+        FocusSoundKind.PINK -> FocusSoundInfo(
+            title = "About Pink noise",
+            whatItIs = "A softer, rounder hiss than white noise, like steady rain or wind in leaves.",
+            whenToUseIt = "A fairly quiet room and a long session of reading or writing: it's easy to forget it's on.",
+            tryAnother = "Voices still get through (White covers them better), or there's a low rumble around you (Brown).",
+            how = "Low volume; works on speakers and headphones.",
+            didYouKnow = "Its energy halves each time the pitch doubles, so every octave gets the same share. That's why it sounds balanced, not hissy.",
+        )
+        FocusSoundKind.BROWN -> FocusSoundInfo(
+            title = "About Brown noise",
+            whatItIs = "A deep, steady rumble, like a waterfall or a plane cabin.",
+            whenToUseIt = "Low, steady noise around you: traffic, an air conditioner, a fan, a bus or train. Also good if hissing sounds tire you.",
+            tryAnother = "Voices are what distracts you: the rumble hides speech poorly, so use White.",
+            how = "Low volume; on small speakers the deepest part is lost, so headphones sound fuller.",
+            didYouKnow = "It's named after Brownian motion (and the botanist Robert Brown), not the colour.",
+        )
+    }
+
+private fun defaultItemInfo(item: FocusSoundLibraryItem, beat: BinauralBeat): FocusSoundInfo = when {
+    item.info != null -> item.info
+    item.isBinaural || item.id.equals("binaural", ignoreCase = true) -> defaultSoundInfo(FocusSoundKind.BINAURAL, beat)
+    item.id.equals("white", ignoreCase = true) -> defaultSoundInfo(FocusSoundKind.WHITE, beat)
+    item.id.equals("pink", ignoreCase = true) -> defaultSoundInfo(FocusSoundKind.PINK, beat)
+    item.id.equals("brown", ignoreCase = true) -> defaultSoundInfo(FocusSoundKind.BROWN, beat)
+    else -> FocusSoundInfo(
+        title = "About ${item.name}",
+        whatItIs = "A recorded sound in your Focus library.",
+        how = "Works on speakers or headphones. Blend up to 3 sounds in the Sound library.",
     )
 }
 
@@ -831,12 +1007,18 @@ private fun FocusSoundSection(
     expanded: Boolean,
     onToggleExpanded: (Boolean) -> Unit,
     onOpenInfo: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onPickSound: (FocusSoundKind) -> Unit,
     onPickBeat: (BinauralBeat) -> Unit,
     onSoundVolume: (Float) -> Unit,
+    onToggleLibrarySound: (String) -> Unit,
+    onClearMix: () -> Unit,
+    onDismissMaxMixHint: () -> Unit,
 ) {
     val c = Oi.colors
-    val hasSound = sound.sound != FocusSoundKind.OFF
+    val activeMix = sound.activeMixItems()
+    val hasSound = sound.hasActiveSounds()
+    val binauralSelected = sound.sound == FocusSoundKind.BINAURAL || activeMix.any { it.isBinaural }
     val paused = hasSound && (sound.paused || timerStatus == FocusStatus.PAUSED)
     val playing = hasSound && !paused && sound.playing && timerStatus == FocusStatus.RUNNING
     val dark = LocalDarkUi.current
@@ -960,16 +1142,44 @@ private fun FocusSoundSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FocusSoundKind.entries.forEach { kind ->
-                        FocusSoundChip(
-                            label = kind.label,
-                            selected = sound.sound == kind,
-                            onClick = { onPickSound(kind) },
-                        )
+                    FocusSoundChip(
+                        label = "Off",
+                        selected = !hasSound,
+                        onClick = onClearMix,
+                    )
+                    if (sound.libraryItems.isNotEmpty()) {
+                        val readyItems = sound.libraryItems.filter { item ->
+                            item.category == FocusLibraryCategory.GENERATED ||
+                                item.category == FocusLibraryCategory.OWN ||
+                                item.downloadState == FocusDownloadState.DOWNLOADED ||
+                                item.inMix
+                        }
+                        readyItems.forEach { item ->
+                            val icon = if (item.category != FocusLibraryCategory.GENERATED) item.sym else null
+                            FocusSoundChip(
+                                label = item.name,
+                                selected = item.inMix,
+                                sym = icon,
+                                onClick = { onToggleLibrarySound(item.id) },
+                            )
+                        }
+                    } else {
+                        FocusSoundKind.entries.filter { it != FocusSoundKind.OFF }.forEach { kind ->
+                            FocusSoundChip(
+                                label = kind.label,
+                                selected = sound.sound == kind,
+                                onClick = { onPickSound(kind) },
+                            )
+                        }
                     }
+                    FocusSoundMoreChip(onClick = onOpenLibrary)
                 }
 
-                if (sound.sound == FocusSoundKind.BINAURAL) {
+                if (sound.showMaxMixHint) {
+                    MaxMixHintBanner(maxSounds = sound.maxMixSounds, onDismiss = onDismissMaxMixHint)
+                }
+
+                if (binauralSelected) {
                     FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1018,27 +1228,571 @@ private fun FocusSoundChip(
     label: String,
     selected: Boolean,
     compact: Boolean = false,
+    sym: String? = null,
     onClick: () -> Unit,
 ) {
     val c = Oi.colors
     val h = if (compact) 30.dp else 32.dp
     val shape = RoundedCornerShape(16.dp)
-    Box(
+    val startPad = if (sym != null) 9.dp else 11.dp
+    Row(
         Modifier
             .height(h)
             .clip(shape)
             .background(if (selected) c.primarySoft else c.field)
             .then(if (selected) Modifier.border(1.dp, c.primary, shape) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center,
+            .padding(start = startPad, end = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        if (sym != null) {
+            SymIcon(sym, size = 15.dp, tint = if (selected) c.onPrimarySoft else c.textMuted)
+        }
         Text(
             label,
             style = if (selected) OiType.Button.copy(fontSize = if (compact) 12.5.sp else 13.sp) else OiType.Count.copy(fontSize = if (compact) 12.5.sp else 13.sp),
             color = if (selected) c.onPrimarySoft else c.textMuted,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun FocusSoundMoreChip(onClick: () -> Unit) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(c.field)
+            .border(1.dp, c.outline, shape)
+            .clickable(onClick = onClick)
+            .padding(start = 9.dp, end = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        SymIcon(Sym.LibraryMusic, size = 15.dp, tint = c.primary)
+        Text("More sounds", style = OiType.Button.copy(fontSize = 13.sp), color = c.text, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MaxMixHintBanner(maxSounds: Int, onDismiss: () -> Unit) {
+    val dark = LocalDarkUi.current
+    val fg = if (dark) FocusAccentColors.Paused else FocusAccentColors.PausedTextLight
+    val bg = FocusAccentColors.Paused.copy(alpha = 0.16f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, FocusAccentColors.Paused, RoundedCornerShape(10.dp))
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        SymIcon(Sym.Info, size = 14.dp, tint = fg)
+        Text(
+            "Up to $maxSounds sounds: remove one first",
+            style = OiType.Meta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            color = fg,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun FocusSoundLibrarySheet(
+    sound: FocusSoundUi,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onPickBeat: (BinauralBeat) -> Unit,
+    onToggleLibrarySound: (String) -> Unit,
+    onSoundMixVolume: (String, Float) -> Unit,
+    onClearMix: () -> Unit,
+    onDownloadSound: (String) -> Unit,
+    onDownloadAllSounds: () -> Unit,
+    onCancelDownload: (String?) -> Unit,
+    onDeleteSound: (String) -> Unit,
+    onOpenRename: (FocusSoundLibraryItem) -> Unit,
+    onAddOwnSound: () -> Unit,
+    onDismissImportError: () -> Unit,
+    onDismissMaxMixHint: () -> Unit,
+    onOpenItemInfo: (FocusSoundLibraryItem) -> Unit,
+) {
+    val c = Oi.colors
+    val activeMix = sound.activeMixItems()
+    val generated = sound.libraryItems.filter { it.category == FocusLibraryCategory.GENERATED }
+    val nature = sound.libraryItems.filter { it.category == FocusLibraryCategory.NATURE }
+    val own = sound.libraryItems.filter { it.category == FocusLibraryCategory.OWN }
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OiIconButton(Sym.ArrowBack, "Back to timer", onBack, size = 34.dp, iconSize = 18.dp, background = c.field, tint = c.text)
+            Text(
+                "Sound library",
+                style = OiType.Section.copy(fontSize = 16.sp),
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            OiIconButton(Sym.Close, "Close focus timer", onClose, size = 34.dp, iconSize = 18.dp, background = c.field)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (activeMix.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "YOUR MIX · ${activeMix.size} OF ${sound.maxMixSounds}",
+                            style = OiType.Caps.copy(fontSize = 11.sp),
+                            color = c.textFaint,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "Clear",
+                            style = OiType.Button.copy(fontSize = 12.sp),
+                            color = c.primary,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClearMix).padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    activeMix.forEach { item ->
+                        LibraryMixRow(
+                            item = item,
+                            beat = sound.beat,
+                            onPickBeat = onPickBeat,
+                            onVolumeChange = { v -> onSoundMixVolume(item.id, v) },
+                            onRemove = { onToggleLibrarySound(item.id) },
+                        )
+                    }
+                }
+            }
+
+            if (sound.showMaxMixHint) {
+                MaxMixHintBanner(maxSounds = sound.maxMixSounds, onDismiss = onDismissMaxMixHint)
+            }
+
+            if (generated.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("GENERATED · ALWAYS AVAILABLE", style = OiType.Caps.copy(fontSize = 11.sp), color = c.textFaint)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        generated.forEach { item ->
+                            SoundLibraryTile(
+                                item = item,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onTap = { onToggleLibrarySound(item.id) },
+                                onOpenInfo = { onOpenItemInfo(item) },
+                                onDelete = {},
+                                onRename = {},
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("NATURE SOUNDS", style = OiType.Caps.copy(fontSize = 11.sp), color = c.textFaint, modifier = Modifier.weight(1f))
+                    DownloadAllActionPill(
+                        state = sound.downloadAll,
+                        onDownloadAll = onDownloadAllSounds,
+                        onCancel = { onCancelDownload(null) },
+                    )
+                }
+                nature.chunked(3).forEach { rowItems ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { item ->
+                            SoundLibraryTile(
+                                item = item,
+                                modifier = Modifier.weight(1f),
+                                onTap = {
+                                    when (item.downloadState) {
+                                        FocusDownloadState.NOT_DOWNLOADED, FocusDownloadState.FAILED -> onDownloadSound(item.id)
+                                        FocusDownloadState.DOWNLOADING -> onCancelDownload(item.id)
+                                        FocusDownloadState.DOWNLOADED, FocusDownloadState.AVAILABLE -> onToggleLibrarySound(item.id)
+                                    }
+                                },
+                                onOpenInfo = { onOpenItemInfo(item) },
+                                onDelete = { onDeleteSound(item.id) },
+                                onRename = {},
+                            )
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("YOUR SOUNDS", style = OiType.Caps.copy(fontSize = 11.sp), color = c.textFaint)
+                val ownSlots = buildList<(@Composable (Modifier) -> Unit)> {
+                    own.forEach { item ->
+                        add { mod ->
+                            SoundLibraryTile(
+                                item = item,
+                                modifier = mod,
+                                onTap = { onToggleLibrarySound(item.id) },
+                                onOpenInfo = {},
+                                onDelete = { onDeleteSound(item.id) },
+                                onRename = { onOpenRename(item) },
+                            )
+                        }
+                    }
+                    sound.ownImport.addingFileName?.let { fileName ->
+                        add { mod -> AddingSoundTile(fileName = fileName, modifier = mod) }
+                    }
+                    add { mod -> AddOwnSoundTile(onClick = onAddOwnSound, modifier = mod) }
+                }
+                ownSlots.chunked(3).forEach { rowSlots ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowSlots.forEach { render -> render(Modifier.weight(1f)) }
+                        repeat(3 - rowSlots.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                sound.ownImport.errorMessage?.let { err ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.danger.copy(alpha = 0.12f))
+                            .border(1.dp, c.danger, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        SymIcon(Sym.Info, size = 15.dp, tint = c.danger)
+                        Text(err, style = OiType.Meta.copy(fontSize = 11.5.sp, lineHeight = 16.sp), color = c.danger, modifier = Modifier.weight(1f))
+                        SymIcon(Sym.Close, size = 15.dp, tint = c.textMuted, modifier = Modifier.clip(CircleShape).clickable(onClick = onDismissImportError))
+                    }
+                }
+                Text(
+                    "Add any MP3, WAV, FLAC, OGG or M4A from this tablet. Free recordings: freesound.org (filter by CC0).",
+                    style = OiType.Meta.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                    color = c.textFaint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryMixRow(
+    item: FocusSoundLibraryItem,
+    beat: BinauralBeat,
+    onPickBeat: (BinauralBeat) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = Oi.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.field)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SymIcon(item.sym, size = 18.dp, tint = c.primary)
+            Text(
+                item.name,
+                style = OiType.LabelStrong.copy(fontSize = 13.sp),
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(68.dp),
+            )
+            OiSlider(
+                fraction = item.volume,
+                onChange = onVolumeChange,
+                modifier = Modifier.weight(1f),
+            )
+            OiIconButton(Sym.Close, "Remove ${item.name}", onRemove, size = 24.dp, iconSize = 14.dp, background = c.card, tint = c.textMuted)
+        }
+        if (item.isBinaural) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                BinauralBeat.entries.forEach { b ->
+                    val sel = beat == b
+                    Box(
+                        Modifier
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) c.primarySoft else c.card)
+                            .then(if (sel) Modifier.border(1.dp, c.primary, RoundedCornerShape(12.dp)) else Modifier)
+                            .clickable { onPickBeat(b) }
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            b.label,
+                            style = if (sel) OiType.Button.copy(fontSize = 11.5.sp) else OiType.Count.copy(fontSize = 11.5.sp),
+                            color = if (sel) c.onPrimarySoft else c.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadAllActionPill(
+    state: FocusDownloadAllUi,
+    onDownloadAll: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val c = Oi.colors
+    when {
+        state.downloading -> {
+            val label = state.progressLabel.ifBlank { "${state.completedCount}/${state.totalCount}" }
+            Row(
+                Modifier
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(c.field)
+                    .border(1.dp, c.primary, RoundedCornerShape(13.dp))
+                    .padding(start = 8.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = c.primary, trackColor = c.outline)
+                Text(label, style = OiType.Count.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = c.text)
+                Text(
+                    "Cancel",
+                    style = OiType.Button.copy(fontSize = 11.sp),
+                    color = c.danger,
+                    modifier = Modifier.clickable(onClick = onCancel),
+                )
+            }
+        }
+        state.allDownloaded -> {
+            Row(
+                Modifier
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(c.field)
+                    .padding(start = 8.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                SymIcon(Sym.DownloadDone, size = 14.dp, tint = c.textFaint)
+                Text("All downloaded", style = OiType.Count.copy(fontSize = 11.5.sp), color = c.textFaint)
+            }
+        }
+        else -> {
+            Row(
+                Modifier
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(c.primarySoft)
+                    .border(1.dp, c.primary, RoundedCornerShape(13.dp))
+                    .clickable(onClick = onDownloadAll)
+                    .padding(start = 8.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                SymIcon(Sym.Download, size = 14.dp, tint = c.onPrimarySoft)
+                Text("Download all · ${state.totalLabel}", style = OiType.Button.copy(fontSize = 11.5.sp), color = c.onPrimarySoft, maxLines = 1)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SoundLibraryTile(
+    item: FocusSoundLibraryItem,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onTap: () -> Unit,
+    onOpenInfo: () -> Unit,
+    onDelete: () -> Unit,
+    onRename: () -> Unit,
+) {
+    val c = Oi.colors
+    var menuOpen by remember { mutableStateOf(false) }
+    val canMenu = (item.category == FocusLibraryCategory.NATURE && item.downloadState == FocusDownloadState.DOWNLOADED) ||
+        item.category == FocusLibraryCategory.OWN
+    val shape = RoundedCornerShape(14.dp)
+    val inMix = item.inMix
+    val bg = if (inMix) c.primarySoft else c.field
+    val borderColor = when {
+        inMix -> c.primary
+        item.downloadState == FocusDownloadState.DOWNLOADING -> c.primary
+        item.downloadState == FocusDownloadState.FAILED -> c.danger
+        item.downloadState == FocusDownloadState.DOWNLOADED || item.category == FocusLibraryCategory.OWN -> c.outline
+        else -> null
+    }
+    val h = if (compact) 60.dp else 70.dp
+
+    Box(modifier) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(h)
+                .clip(shape)
+                .background(bg)
+                .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+                .combinedClickable(
+                    onClick = onTap,
+                    onLongClick = if (canMenu) ({ menuOpen = true }) else null,
+                )
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                when (item.downloadState) {
+                    FocusDownloadState.DOWNLOADING -> {
+                        val p = item.downloadProgress.coerceIn(0f, 1f)
+                        CircularProgressIndicator(
+                            progress = { if (p > 0f) p else 0.25f },
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = c.primary,
+                            trackColor = c.outline,
+                        )
+                    }
+                    else -> {
+                        val iconTint = when {
+                            inMix -> c.onPrimarySoft
+                            item.downloadState == FocusDownloadState.FAILED -> c.textFaint
+                            item.downloadState == FocusDownloadState.NOT_DOWNLOADED -> c.textMuted
+                            else -> c.text
+                        }
+                        SymIcon(item.sym, size = 20.dp, tint = iconTint)
+                    }
+                }
+                Text(
+                    item.name,
+                    style = if (inMix) OiType.Button.copy(fontSize = 11.5.sp) else OiType.Count.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                    color = when {
+                        inMix -> c.onPrimarySoft
+                        item.downloadState == FocusDownloadState.FAILED -> c.textMuted
+                        else -> c.text
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                when (item.downloadState) {
+                    FocusDownloadState.NOT_DOWNLOADED -> if (item.sizeLabel.isNotBlank()) {
+                        Text(item.sizeLabel, style = OiType.Meta.copy(fontSize = 10.5.sp), color = c.textFaint, maxLines = 1)
+                    }
+                    FocusDownloadState.DOWNLOADING -> {
+                        val pct = (item.downloadProgress.coerceIn(0f, 1f) * 100).roundToInt()
+                        Text("$pct%", style = OiType.Count.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = c.primary, maxLines = 1)
+                    }
+                    FocusDownloadState.FAILED -> Text("Retry", style = OiType.Count.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = c.danger, maxLines = 1)
+                    FocusDownloadState.AVAILABLE, FocusDownloadState.DOWNLOADED -> Unit
+                }
+            }
+
+            if (inMix) {
+                Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(7.dp).clip(CircleShape).background(c.primary))
+            } else if (item.downloadState == FocusDownloadState.NOT_DOWNLOADED) {
+                SymIcon(Sym.Download, size = 13.dp, tint = c.textFaint, modifier = Modifier.align(Alignment.TopEnd))
+            } else if (item.downloadState == FocusDownloadState.DOWNLOADING) {
+                SymIcon(Sym.Close, size = 12.dp, tint = c.textMuted, modifier = Modifier.align(Alignment.TopEnd))
+            }
+        }
+
+        if (canMenu) {
+            OiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, width = 196.dp) {
+                val meta = if (item.sizeLabel.isNotBlank()) "${item.name.uppercase()} · ${item.sizeLabel}" else item.name.uppercase()
+                OiMenuLabel(meta)
+                if (item.category == FocusLibraryCategory.NATURE) {
+                    OiMenuItem("About this sound", Sym.Info, onClick = { menuOpen = false; onOpenInfo() })
+                    OiMenuDivider()
+                    OiMenuItem("Delete download", Sym.Delete, danger = true, onClick = { menuOpen = false; onDelete() })
+                } else {
+                    OiMenuItem("Rename", Sym.Edit, onClick = { menuOpen = false; onRename() })
+                    OiMenuDivider()
+                    OiMenuItem("Delete", Sym.Delete, danger = true, onClick = { menuOpen = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddingSoundTile(fileName: String, modifier: Modifier = Modifier) {
+    val c = Oi.colors
+    Column(
+        modifier
+            .height(70.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.field)
+            .border(1.dp, c.primary, RoundedCornerShape(14.dp))
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = c.primary, trackColor = c.outline)
+        Text("Adding…", style = OiType.Button.copy(fontSize = 11.5.sp), color = c.text, maxLines = 1)
+        Text(fileName, style = OiType.Meta.copy(fontSize = 9.5.sp), color = c.textFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AddOwnSoundTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Oi.colors
+    Column(
+        modifier
+            .height(70.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.field)
+            .border(1.dp, c.outline, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        SymIcon(Sym.Add, size = 22.dp, tint = c.primary)
+        Text("Add", style = OiType.Button.copy(fontSize = 12.sp), color = c.text, maxLines = 1)
+    }
+}
+
+@Composable
+private fun FocusRenameSoundDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var tfv by remember(initialName) { mutableStateOf(TextFieldValue(initialName, TextRange(initialName.length))) }
+    val trimmed = tfv.text.trim()
+    val valid = trimmed.isNotEmpty()
+    OiDialog(onDismiss = onDismiss, width = 340.dp, gap = 14.dp) {
+        OiDialogTitle("Rename sound")
+        OiTextField(
+            value = tfv,
+            onValueChange = { tfv = it },
+            placeholder = "Sound name",
+            onDone = { if (valid) onSave(trimmed) },
+        )
+        OiDialogActions {
+            OiButton("Cancel", onDismiss, kind = OiButtonKind.Secondary)
+            OiButton("Save", { if (valid) onSave(trimmed) }, enabled = valid)
+        }
     }
 }
 
@@ -1055,7 +1809,7 @@ private fun FocusSoundInfoSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OiIconButton(Sym.ArrowBack, "Back to timer", onBack, size = 34.dp, iconSize = 18.dp, background = c.field, tint = c.text)
+            OiIconButton(Sym.ArrowBack, "Back", onBack, size = 34.dp, iconSize = 18.dp, background = c.field, tint = c.text)
             Text(
                 info.title,
                 style = OiType.Section.copy(fontSize = 16.sp),
@@ -1093,7 +1847,7 @@ private fun FocusSoundInfoSheet(
 
             if (info.overviewRows.isNotEmpty()) {
                 Text(
-                    "Pick the sound by what's around you. All of them are made on this tablet, offline.",
+                    "Pick by what's around you, or layer up to 3 sounds in the Sound library.",
                     style = OiType.Body.copy(fontSize = 13.sp, lineHeight = 19.sp),
                     color = c.textMuted,
                 )
@@ -1113,6 +1867,16 @@ private fun FocusSoundInfoSheet(
                     safety,
                     style = OiType.Meta.copy(fontSize = 12.sp, lineHeight = 17.sp),
                     color = c.textMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                )
+            }
+
+            info.credit?.let { creditLine ->
+                Text(
+                    creditLine,
+                    style = OiType.Meta.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                    color = c.textFaint,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
