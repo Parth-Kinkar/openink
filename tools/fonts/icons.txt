@@ -138,3 +138,8 @@ pause
 skip_next
 coffee
 self_improvement
+headphones
+volume_up
+volume_mute
+info
+graphic_eq

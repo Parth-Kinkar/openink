@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +78,43 @@ enum class FocusStatus {
     BREAK_OVER,
 }
 
+enum class FocusSoundKind(val label: String) {
+    OFF("Off"),
+    BINAURAL("Binaural"),
+    WHITE("White"),
+    PINK("Pink"),
+    BROWN("Brown"),
+}
+
+enum class BinauralBeat(val label: String, val hz: Int, val shortName: String) {
+    FOCUS_14("Focus 14 Hz", 14, "Focus"),
+    CALM_10("Calm 10 Hz", 10, "Calm"),
+    DEEP_6("Deep 6 Hz", 6, "Deep"),
+}
+
+@Immutable
+data class FocusSoundInfo(
+    val title: String,
+    val headphonesNotice: String? = null,
+    val whatItIs: String = "",
+    val whenToUseIt: String = "",
+    val how: String = "",
+    val didYouKnow: String = "",
+    val safetyNote: String? = null,
+    val overviewRows: List<Pair<String, String>> = emptyList(),
+)
+
+@Immutable
+data class FocusSoundUi(
+    val sound: FocusSoundKind = FocusSoundKind.OFF,
+    val beat: BinauralBeat = BinauralBeat.CALM_10,
+    val volume: Float = 0.6f,
+    val expanded: Boolean = false,
+    val playing: Boolean = false,
+    val paused: Boolean = false,
+    val info: FocusSoundInfo? = null,
+)
+
 @Immutable
 data class FocusTaskOption(
     val id: String,
@@ -99,6 +138,7 @@ data class FocusTimerUi(
     val linkTasksEnabled: Boolean = false,
     val linkedTask: FocusTaskOption? = null,
     val availableTasks: List<FocusTaskOption> = emptyList(),
+    val sound: FocusSoundUi = FocusSoundUi(),
 )
 
 @Immutable
@@ -202,6 +242,10 @@ fun FocusTimerPopup(
     onReset: () -> Unit,
     onPickTask: (String?) -> Unit = {},
     onToggleTaskDone: (String) -> Unit = {},
+    onPickSound: (FocusSoundKind) -> Unit = {},
+    onPickBeat: (BinauralBeat) -> Unit = {},
+    onSoundVolume: (Float) -> Unit = {},
+    onSoundExpandedChange: (Boolean) -> Unit = {},
     alignEnd: Boolean = true,
 ) {
     if (!expanded) return
@@ -229,6 +273,10 @@ fun FocusTimerPopup(
                 onReset = onReset,
                 onPickTask = onPickTask,
                 onToggleTaskDone = onToggleTaskDone,
+                onPickSound = onPickSound,
+                onPickBeat = onPickBeat,
+                onSoundVolume = onSoundVolume,
+                onSoundExpandedChange = onSoundExpandedChange,
             )
         }
     }
@@ -266,12 +314,18 @@ fun FocusTimerCard(
     onReset: () -> Unit,
     onPickTask: (String?) -> Unit = {},
     onToggleTaskDone: (String) -> Unit = {},
+    onPickSound: (FocusSoundKind) -> Unit = {},
+    onPickBeat: (BinauralBeat) -> Unit = {},
+    onSoundVolume: (Float) -> Unit = {},
+    onSoundExpandedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = Oi.colors
     val shape = RoundedCornerShape(24.dp)
     val pal = phasePalette(state.phase, state.status)
     var pickingTask by remember { mutableStateOf(false) }
+    var showingSoundInfo by remember { mutableStateOf(false) }
+    var soundExpanded by remember(state.sound.expanded) { mutableStateOf(state.sound.expanded) }
 
     Column(
         modifier
@@ -281,6 +335,15 @@ fun FocusTimerCard(
             .background(c.card)
             .border(1.dp, c.outline, shape),
     ) {
+        if (showingSoundInfo) {
+            FocusSoundInfoSheet(
+                info = state.sound.info ?: defaultSoundInfo(state.sound.sound, state.sound.beat),
+                onBack = { showingSoundInfo = false },
+                onClose = onClose,
+            )
+            return@Column
+        }
+
         // Header (matches ToolSettingsCard)
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 12.dp),
@@ -296,12 +359,12 @@ fun FocusTimerCard(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
 
-        // Scrollable card body; extra bottom space is kept free for future Sound controls.
+        // Scrollable card body
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -405,6 +468,21 @@ fun FocusTimerCard(
                 onAddFiveMinutes = onAddFiveMinutes,
                 onSkip = onSkip,
                 onReset = onReset,
+            )
+
+            // Collapsible Sound controls inside the card
+            FocusSoundSection(
+                sound = state.sound,
+                timerStatus = state.status,
+                expanded = soundExpanded,
+                onToggleExpanded = { next ->
+                    soundExpanded = next
+                    onSoundExpandedChange(next)
+                },
+                onOpenInfo = { showingSoundInfo = true },
+                onPickSound = onPickSound,
+                onPickBeat = onPickBeat,
+                onSoundVolume = onSoundVolume,
             )
         }
     }
@@ -672,6 +750,378 @@ private fun FocusCardActions(
     }
 }
 
+// ---- Sound Drawer & Info Sheet -----------------------------------------------------------------
+
+private fun FocusSoundUi.summaryLabel(): String = when (sound) {
+    FocusSoundKind.OFF -> "Off"
+    FocusSoundKind.BINAURAL -> "Binaural · ${beat.label}"
+    FocusSoundKind.WHITE -> "White noise"
+    FocusSoundKind.PINK -> "Pink noise"
+    FocusSoundKind.BROWN -> "Brown noise"
+}
+
+private fun FocusSoundUi.compactLabel(): String = when (sound) {
+    FocusSoundKind.OFF -> "Off"
+    FocusSoundKind.BINAURAL -> beat.label
+    FocusSoundKind.WHITE -> "White noise"
+    FocusSoundKind.PINK -> "Pink noise"
+    FocusSoundKind.BROWN -> "Brown noise"
+}
+
+private fun FocusTimerUi.isSoundPlayingNow(): Boolean =
+    status == FocusStatus.RUNNING && sound.playing && sound.sound != FocusSoundKind.OFF
+
+private fun defaultSoundInfo(sound: FocusSoundKind, beat: BinauralBeat): FocusSoundInfo = when (sound) {
+    FocusSoundKind.OFF -> FocusSoundInfo(
+        title = "About Focus sounds",
+        overviewRows = listOf(
+            "Binaural beats (headphones)" to "Focus 14 Hz, Calm 10 Hz, or Deep 6 Hz gentle stereo tones.",
+            "White · Pink · Brown noise" to "Bright masking hiss (White), soft balanced rain (Pink), or deep steady rumble (Brown). Works on speakers too.",
+        ),
+    )
+    FocusSoundKind.BINAURAL -> FocusSoundInfo(
+        title = "Binaural · ${beat.label}",
+        headphonesNotice = "Headphones needed — each ear plays a slightly different tone.",
+        whatItIs = "Two gentle tones ${beat.hz} Hz apart that blend into a soft, steady pulse.",
+        whenToUseIt = "Many people find 14 Hz helpful for study, 10 Hz for calm reading, and 6 Hz for deeper quiet.",
+        how = "Wear stereo headphones at a low, comfortable volume for a session.",
+        didYouKnow = "Each ear gets its own tone, so speakers lose the pulse when they mix in air.",
+        safetyNote = "Don't use while driving; stop if it's uncomfortable.",
+    )
+    FocusSoundKind.WHITE -> FocusSoundInfo(
+        title = "About White noise",
+        whatItIs = "An even, bright hiss with equal energy across frequencies, like soft static or a fan.",
+        whenToUseIt = "Many people find it useful for sharply masking sudden voices or hallway sounds.",
+        how = "Keep the volume low; it works on both speakers and headphones.",
+        didYouKnow = "Its name borrows from white light, which blends every visible colour evenly.",
+    )
+    FocusSoundKind.PINK -> FocusSoundInfo(
+        title = "About Pink noise",
+        whatItIs = "A softer, balanced wash of sound with deeper lows than white noise, like steady rain or leaves.",
+        whenToUseIt = "Many people find it gentler than white noise for longer reading or writing sessions.",
+        how = "Keep the volume low; works cleanly on tablet speakers or headphones.",
+        didYouKnow = "Each octave carries the same energy, which matches how human ears hear loudness naturally.",
+    )
+    FocusSoundKind.BROWN -> FocusSoundInfo(
+        title = "About Brown noise",
+        whatItIs = "A deep, steady rumble, like a waterfall or distant thunder.",
+        whenToUseIt = "Blocking traffic, a low hum or a noisy room.",
+        how = "Keep the volume low; it works on speakers too.",
+        didYouKnow = "It's called brown after Brownian motion, not the colour.",
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FocusSoundSection(
+    sound: FocusSoundUi,
+    timerStatus: FocusStatus,
+    expanded: Boolean,
+    onToggleExpanded: (Boolean) -> Unit,
+    onOpenInfo: () -> Unit,
+    onPickSound: (FocusSoundKind) -> Unit,
+    onPickBeat: (BinauralBeat) -> Unit,
+    onSoundVolume: (Float) -> Unit,
+) {
+    val c = Oi.colors
+    val hasSound = sound.sound != FocusSoundKind.OFF
+    val paused = hasSound && (sound.paused || timerStatus == FocusStatus.PAUSED)
+    val playing = hasSound && !paused && sound.playing && timerStatus == FocusStatus.RUNNING
+    val dark = LocalDarkUi.current
+    val pausedFg = if (dark) FocusAccentColors.Paused else FocusAccentColors.PausedTextLight
+    val pausedSoft = FocusAccentColors.Paused.copy(alpha = 0.16f)
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+        if (!expanded) {
+            val rowBg = when {
+                paused -> pausedSoft
+                playing -> c.primarySoft
+                else -> c.field
+            }
+            val rowBorder = when {
+                paused -> FocusAccentColors.Paused
+                playing -> c.primary
+                else -> null
+            }
+            val iconTint = when {
+                paused -> pausedFg
+                playing -> c.onPrimarySoft
+                else -> c.textMuted
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(rowBg)
+                    .then(if (rowBorder != null) Modifier.border(1.dp, rowBorder, RoundedCornerShape(14.dp)) else Modifier)
+                    .clickable { onToggleExpanded(true) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SymIcon(Sym.Headphones, size = 18.dp, tint = iconTint)
+                Text(
+                    "Sound · ${sound.summaryLabel()}",
+                    style = OiType.Label.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (hasSound) c.text else c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                when {
+                    paused -> {
+                        Box(
+                            Modifier
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(pausedSoft)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Paused", style = OiType.Count.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = pausedFg)
+                        }
+                    }
+                    playing -> {
+                        Box(
+                            Modifier
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(c.primarySoft)
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SymIcon(Sym.GraphicEq, size = 14.dp, tint = c.onPrimarySoft, contentDescription = "Sound playing")
+                        }
+                    }
+                }
+                SymIcon(Sym.ChevronRight, size = 18.dp, tint = iconTint)
+            }
+        } else {
+            val activeAccent = if (paused) FocusAccentColors.Paused else if (hasSound) c.primary else c.textMuted
+            val activeIconTint = when {
+                paused -> pausedFg
+                hasSound -> c.onPrimarySoft
+                else -> c.textMuted
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SymIcon(Sym.Headphones, size = 18.dp, tint = activeIconTint)
+                    Text("Sound", style = OiType.LabelStrong.copy(fontSize = 13.5.sp), color = c.text)
+                    Text(
+                        "· ${sound.compactLabel()}",
+                        style = OiType.Meta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = if (hasSound && !paused) c.onPrimarySoft else c.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (paused) {
+                        Row(
+                            Modifier
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(pausedSoft)
+                                .border(1.dp, FocusAccentColors.Paused, RoundedCornerShape(11.dp))
+                                .padding(start = 6.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            SymIcon(Sym.Pause, size = 12.dp, tint = pausedFg)
+                            Text("Paused", style = OiType.Count.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = pausedFg)
+                        }
+                    }
+                    OiIconButton(Sym.Info, "About ${sound.summaryLabel()}", onOpenInfo, size = 28.dp, iconSize = 16.dp, background = c.field, tint = c.textMuted)
+                    OiIconButton(Sym.ExpandMore, "Hide sound controls", { onToggleExpanded(false) }, size = 28.dp, iconSize = 18.dp, background = c.field, tint = c.textMuted)
+                }
+
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FocusSoundKind.entries.forEach { kind ->
+                        FocusSoundChip(
+                            label = kind.label,
+                            selected = sound.sound == kind,
+                            onClick = { onPickSound(kind) },
+                        )
+                    }
+                }
+
+                if (sound.sound == FocusSoundKind.BINAURAL) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BinauralBeat.entries.forEach { beat ->
+                            FocusSoundChip(
+                                label = beat.label,
+                                selected = sound.beat == beat,
+                                compact = true,
+                                onClick = { onPickBeat(beat) },
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SymIcon(Sym.Headphones, size = 14.dp, tint = c.textMuted)
+                        Text("Needs headphones", style = OiType.Meta.copy(fontSize = 12.sp), color = c.textMuted)
+                    }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().height(28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SymIcon(Sym.VolumeMute, size = 18.dp, tint = c.textMuted)
+                    OiSlider(
+                        fraction = sound.volume,
+                        onChange = onSoundVolume,
+                        modifier = Modifier.weight(1f),
+                        activeColor = activeAccent,
+                    )
+                    SymIcon(Sym.VolumeUp, size = 18.dp, tint = if (paused) pausedFg else if (hasSound) c.primary else c.textMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusSoundChip(
+    label: String,
+    selected: Boolean,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = Oi.colors
+    val h = if (compact) 30.dp else 32.dp
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        Modifier
+            .height(h)
+            .clip(shape)
+            .background(if (selected) c.primarySoft else c.field)
+            .then(if (selected) Modifier.border(1.dp, c.primary, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = if (selected) OiType.Button.copy(fontSize = if (compact) 12.5.sp else 13.sp) else OiType.Count.copy(fontSize = if (compact) 12.5.sp else 13.sp),
+            color = if (selected) c.onPrimarySoft else c.textMuted,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun FocusSoundInfoSheet(
+    info: FocusSoundInfo,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = Oi.colors
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(start = 12.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OiIconButton(Sym.ArrowBack, "Back to timer", onBack, size = 34.dp, iconSize = 18.dp, background = c.field, tint = c.text)
+            Text(
+                info.title,
+                style = OiType.Section.copy(fontSize = 16.sp),
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            OiIconButton(Sym.Close, "Close focus timer", onClose, size = 34.dp, iconSize = 18.dp, background = c.field)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            info.headphonesNotice?.let { notice ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.primarySoft)
+                        .border(1.dp, c.primary, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SymIcon(Sym.Headphones, size = 18.dp, tint = c.onPrimarySoft)
+                    Text(notice, style = OiType.Button.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = c.onPrimarySoft)
+                }
+            }
+
+            if (info.overviewRows.isNotEmpty()) {
+                Text(
+                    "Generated right on this tablet while Focus runs — offline, zero files needed. Pick one at a time:",
+                    style = OiType.Body.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                    color = c.textMuted,
+                )
+                info.overviewRows.forEach { (heading, body) ->
+                    SoundInfoBlock(heading, body)
+                }
+            } else {
+                if (info.whatItIs.isNotBlank()) SoundInfoBlock("WHAT IT IS", info.whatItIs)
+                if (info.whenToUseIt.isNotBlank()) SoundInfoBlock("WHEN TO USE IT", info.whenToUseIt)
+                if (info.how.isNotBlank()) SoundInfoBlock("HOW", info.how)
+                if (info.didYouKnow.isNotBlank()) SoundInfoBlock("DID YOU KNOW", info.didYouKnow, mutedBody = true)
+            }
+
+            info.safetyNote?.let { safety ->
+                Text(
+                    safety,
+                    style = OiType.Meta.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = c.textMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                )
+            }
+
+            OiButton("Got it", onBack, Modifier.fillMaxWidth().padding(top = 2.dp), kind = OiButtonKind.Secondary)
+        }
+    }
+}
+
+@Composable
+private fun SoundInfoBlock(label: String, body: String, mutedBody: Boolean = false) {
+    val c = Oi.colors
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.field).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, style = OiType.Caps.copy(fontSize = 11.sp), color = c.onPrimarySoft)
+        Text(body, style = OiType.Body.copy(fontSize = 13.sp, lineHeight = 19.sp), color = if (mutedBody) c.textMuted else c.text)
+    }
+}
+
 // ---- Editor Chip & Trigger ---------------------------------------------------------------------
 
 /** Compact live Focus pill for the Editor's RightCluster (visible in edit & view-only modes). */
@@ -700,6 +1150,9 @@ fun EditorFocusChip(
             color = pal.onSoft,
             maxLines = 1,
         )
+        if (state.isSoundPlayingNow()) {
+            SymIcon(Sym.Headphones, size = 14.dp, tint = pal.onSoft, contentDescription = "Sound playing")
+        }
     }
 }
 
@@ -748,6 +1201,9 @@ fun LibraryFocusTopButton(
             color = if (active) pal.onSoft else c.text,
             maxLines = 1,
         )
+        if (active && state.isSoundPlayingNow()) {
+            SymIcon(Sym.Headphones, size = 14.dp, tint = pal.onSoft, contentDescription = "Sound playing")
+        }
     }
 }
 
@@ -784,7 +1240,12 @@ fun SidebarFocusBar(
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(pal.accent))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = OiType.Button.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = pal.onSoft, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(title, style = OiType.Button.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = pal.onSoft, maxLines = 1)
+                if (state.isSoundPlayingNow()) {
+                    SymIcon(Sym.Headphones, size = 13.dp, tint = pal.onSoft, contentDescription = "Sound playing")
+                }
+            }
             Text(sub, style = OiType.Meta.copy(fontSize = 11.sp), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         OiIconButton(
@@ -825,7 +1286,12 @@ fun RailFocusBadge(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
-        SymIcon(Sym.Timer, size = 16.dp, tint = pal.onSoft)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SymIcon(Sym.Timer, size = if (state.isSoundPlayingNow()) 15.dp else 16.dp, tint = pal.onSoft)
+            if (state.isSoundPlayingNow()) {
+                SymIcon(Sym.Headphones, size = 13.dp, tint = pal.onSoft, contentDescription = "Sound playing")
+            }
+        }
         Text(
             formatFocusClock(state.remainingSeconds),
             style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, fontFeatureSettings = "tnum"),

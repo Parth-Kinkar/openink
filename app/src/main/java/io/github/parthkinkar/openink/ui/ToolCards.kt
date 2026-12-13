@@ -131,7 +131,14 @@ internal fun SettingRow(label: String, strong: Boolean = true, content: @Composa
  * [fraction] is 0–1; [steps] snaps it to that many steps between the ends (0 = smooth).
  */
 @Composable
-internal fun OiSlider(fraction: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, steps: Int = 0, onDone: () -> Unit = {}) {
+internal fun OiSlider(
+    fraction: Float,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+    onDone: () -> Unit = {},
+    activeColor: Color = Oi.colors.primary,
+) {
     val c = Oi.colors
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
@@ -157,9 +164,9 @@ internal fun OiSlider(fraction: Float, onChange: (Float) -> Unit, modifier: Modi
         val x = r + w * fraction.coerceIn(0f, 1f)
         val h = 4.dp.toPx()
         drawRoundRect(c.field, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
-        drawRoundRect(c.primary, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+        drawRoundRect(activeColor, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
         drawCircle(c.card, r + 2.dp.toPx(), Offset(x, y))
-        drawCircle(c.primary, r, Offset(x, y))
+        drawCircle(activeColor, r, Offset(x, y))
     }
 }
 
