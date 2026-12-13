@@ -1,0 +1,8 @@
+rain A 527500 timothyd4y 0 86 40 -16
+thunder A 796529 fran_marenco 65 150 25 -20
+birds A 798395 vhio 255 150 60 -18
+stream A 592995 Petrosilia 0 150 40 -16
+fire A 734248 yfjesse 145 150 40 -17
+cafe A 732984 bittermelonheart 270 150 60 -18
+crickets A 440574 ES335-001 40 150 60 -18
+train A 559337 nicotep 230 150 30 -16

@@ -27,7 +27,11 @@ import io.github.parthkinkar.openink.focus.FocusManager
 import io.github.parthkinkar.openink.focus.FocusPhaseKind
 import io.github.parthkinkar.openink.focus.FocusRun
 import io.github.parthkinkar.openink.focus.FocusSettings
-import io.github.parthkinkar.openink.focus.FocusSound
+import io.github.parthkinkar.openink.focus.FocusMix
+import io.github.parthkinkar.openink.focus.FocusSoundLibrary
+import io.github.parthkinkar.openink.focus.GeneratedSound
+import io.github.parthkinkar.openink.focus.NatureSound
+import io.github.parthkinkar.openink.focus.OwnSound
 import io.github.parthkinkar.openink.focus.FocusState
 import io.github.parthkinkar.openink.storage.TaskStore
 import kotlinx.coroutines.delay
@@ -55,25 +59,167 @@ private fun FocusPhase.kind() = when (this) {
 private fun option(t: io.github.parthkinkar.openink.model.TaskItem, tasks: TaskStore.State) =
     FocusTaskOption(t.id, t.title, tasks.list(t.listId)?.colorArgb, t.done)
 
-private fun FocusSound.ui() = when (this) {
-    FocusSound.OFF -> FocusSoundKind.OFF
-    FocusSound.BINAURAL -> FocusSoundKind.BINAURAL
-    FocusSound.WHITE -> FocusSoundKind.WHITE
-    FocusSound.PINK -> FocusSoundKind.PINK
-    FocusSound.BROWN -> FocusSoundKind.BROWN
+/** What the sound library looks like right now (downloads, own files, the "Adding…" tile, errors). */
+internal data class FocusLibraryUiState(
+    val downloads: Map<String, FocusSoundLibrary.Download> = emptyMap(),
+    val downloadingAll: Boolean = false,
+    val own: List<OwnSound> = emptyList(),
+    val importing: String? = null,
+    val importError: String? = null,
+    val mixFull: Boolean = false,
+)
+
+private fun generatedSym(g: GeneratedSound) = when (g) {
+    GeneratedSound.BINAURAL -> Sym.Headphones
+    GeneratedSound.WHITE, GeneratedSound.PINK, GeneratedSound.BROWN -> Sym.GraphicEq
+    GeneratedSound.WIND -> Sym.Air
+    GeneratedSound.OCEAN -> Sym.Waves
 }
 
-private fun FocusSoundKind.sound() = when (this) {
-    FocusSoundKind.OFF -> FocusSound.OFF
-    FocusSoundKind.BINAURAL -> FocusSound.BINAURAL
-    FocusSoundKind.WHITE -> FocusSound.WHITE
-    FocusSoundKind.PINK -> FocusSound.PINK
-    FocusSoundKind.BROWN -> FocusSound.BROWN
+private fun natureSym(id: String) = when (id) {
+    "rain" -> Sym.Rainy
+    "thunder" -> Sym.Thunderstorm
+    "birds" -> Sym.Forest
+    "stream" -> Sym.Water
+    "fire" -> Sym.Fireplace
+    "cafe" -> Sym.LocalCafe
+    "crickets" -> Sym.NightsStay
+    "train" -> Sym.Train
+    else -> Sym.MusicNote
+}
+
+private fun generatedName(g: GeneratedSound) = when (g) {
+    GeneratedSound.BINAURAL -> "Binaural"
+    GeneratedSound.WHITE -> "White"
+    GeneratedSound.PINK -> "Pink"
+    GeneratedSound.BROWN -> "Brown"
+    GeneratedSound.WIND -> "Wind"
+    GeneratedSound.OCEAN -> "Ocean"
+}
+
+private fun mb(bytes: Long) = if (bytes < 1_000_000) "${(bytes / 1000).coerceAtLeast(1)} KB" else "%.1f MB".format(bytes / 1_000_000.0)
+
+/** The ⓘ sheet for generated sounds without a sheet of their own (wind, ocean) and for nature sounds, with credits. */
+private fun soundInfo(id: String): FocusSoundInfo? {
+    val n = NatureSound.of(id)
+    val credit = n?.let { "Recording: ${it.author} · freesound.org #${it.freesoundId} · CC0 (public domain). Cut into a seamless loop for Openink." }
+    return when (id) {
+        "wind" -> FocusSoundInfo(
+            title = "About Wind",
+            whatItIs = "Gusts through trees, made on this tablet: it rises and falls and never repeats.",
+            whenToUseIt = "You want something natural that moves a little, but without any sudden sounds.",
+            tryAnother = "The gusts pull your attention: Pink noise is just as soft and stays still.",
+            how = "Low volume; works on speakers and headphones, and needs no download.",
+            didYouKnow = "Each gust reaches one ear a moment before the other, like real wind passing you.",
+        )
+        "ocean" -> FocusSoundInfo(
+            title = "About Ocean waves",
+            whatItIs = "Slow waves rolling in and washing out every 7 to 12 seconds, made on this tablet.",
+            whenToUseIt = "Calm reading or winding down: the slow rhythm is easy to breathe with.",
+            tryAnother = "You need to cover voices: waves leave quiet gaps between them, so add White noise or use it instead.",
+            how = "Low volume; headphones bring out the deep rumble. No download needed.",
+            didYouKnow = "Every wave is different: its height, length and timing are picked at random.",
+        )
+        "rain" -> FocusSoundInfo("About Rain", whatItIs = "Steady, heavy rain from a porch roof, with no thunder or traffic.",
+            whenToUseIt = "Any long session: it covers small noises around you and soon fades into the background.",
+            tryAnother = "Voices still get through: add White noise, or mix in Thunder for a storm.",
+            how = "Mix it with Thunder (a storm) or Fireplace (a rainy evening indoors).", credit = credit)
+        "thunder" -> FocusSoundInfo("About Thunder", whatItIs = "Distant rolls of thunder, mostly without rain, so you choose how much rain goes with it.",
+            whenToUseIt = "Under Rain, for a storm. On its own it's sparse: long quiet spells between the rolls.",
+            tryAnother = "Sudden rumbles startle you: leave it out and keep Rain on its own.",
+            how = "Keep its slider lower than Rain's for a far-off storm.", credit = credit)
+        "birds" -> FocusSoundInfo("About Forest birds", whatItIs = "Blackbirds, tits and other birds on a forest trail on a calm spring day.",
+            whenToUseIt = "Light work and mornings: a bright, lively background.",
+            tryAnother = "Birdsong is too lively for hard reading: try Stream or Rain, which stay even.",
+            how = "Low volume; pairs well with Stream or Wind.", credit = credit)
+        "stream" -> FocusSoundInfo("About Stream", whatItIs = "Water splashing and burbling down a small stream.",
+            whenToUseIt = "Long sessions where you want something natural that stays even.",
+            tryAnother = "You want something deeper: Brown noise or Ocean waves.",
+            how = "Works on speakers and headphones; mixes well with Forest birds.", credit = credit)
+        "fire" -> FocusSoundInfo("About Fireplace", whatItIs = "A wood fire crackling softly, recorded for headphones.",
+            whenToUseIt = "Evenings and cosy reading; on its own or under Rain.",
+            tryAnother = "The crackles distract you: Brown noise gives the same warmth without them.",
+            how = "Headphones bring out where each crackle is.", credit = credit)
+        "cafe" -> FocusSoundInfo("About Café", whatItIs = "A busy café: many voices you can't make out, cups and plates.",
+            whenToUseIt = "If you work best with people around you, or to cover one voice you can hear clearly.",
+            tryAnother = "Chatter pulls you in: White or Pink noise cover voices without any words.",
+            how = "Low volume; Rain on top makes a rainy café.", credit = credit)
+        "crickets" -> FocusSoundInfo("About Night crickets", whatItIs = "Crickets chirping on a quiet summer night.",
+            whenToUseIt = "Late sessions and winding down: a soft, steady texture.",
+            tryAnother = "The high chirping tires you: Pink noise or Stream are softer.",
+            how = "Low volume; pairs well with Wind or Stream.", credit = credit)
+        "train" -> FocusSoundInfo("About Train", whatItIs = "Inside a moving train: a steady rumble and the rhythm of the rails.",
+            whenToUseIt = "Steady work: the low rumble covers traffic and hums like Brown noise, with a gentle rhythm.",
+            tryAnother = "The rhythm distracts you: Brown noise is the same rumble without it.",
+            how = "Headphones bring out the low rumble.", credit = credit)
+        else -> null
+    }
+}
+
+internal fun soundUi(s: FocusSettings, lib: FocusLibraryUiState, playing: Boolean, paused: Boolean): FocusSoundUi {
+    val mix = s.mix.associateBy { it.id }
+    val gen = GeneratedSound.entries.map { g ->
+        FocusSoundLibraryItem(
+            id = g.id, name = generatedName(g), sym = generatedSym(g), category = FocusLibraryCategory.GENERATED,
+            inMix = g.id in mix, volume = mix[g.id]?.volume ?: 0.7f, isBinaural = g == GeneratedSound.BINAURAL, info = soundInfo(g.id),
+        )
+    }
+    val nature = NatureSound.ALL.map { n ->
+        val d = lib.downloads[n.id]
+        FocusSoundLibraryItem(
+            id = n.id, name = n.label, sym = natureSym(n.id), category = FocusLibraryCategory.NATURE, sizeLabel = mb(n.bytes),
+            downloadState = when (d?.state) {
+                FocusSoundLibrary.Dl.DONE -> FocusDownloadState.DOWNLOADED
+                FocusSoundLibrary.Dl.DOWNLOADING -> FocusDownloadState.DOWNLOADING
+                FocusSoundLibrary.Dl.FAILED -> FocusDownloadState.FAILED
+                else -> FocusDownloadState.NOT_DOWNLOADED
+            },
+            downloadProgress = d?.progress ?: 0f,
+            inMix = n.id in mix && d?.state == FocusSoundLibrary.Dl.DONE, volume = mix[n.id]?.volume ?: 0.7f, info = soundInfo(n.id),
+        )
+    }
+    val own = lib.own.map { o ->
+        FocusSoundLibraryItem(
+            id = o.id, name = o.name, sym = Sym.MusicNote, category = FocusLibraryCategory.OWN,
+            sizeLabel = if (o.seconds >= 60) "${o.seconds / 60} min" else "${o.seconds} s",
+            inMix = o.id in mix, volume = mix[o.id]?.volume ?: 0.7f,
+            info = FocusSoundInfo(
+                title = o.name,
+                whatItIs = "A sound you added from this tablet.",
+                how = if (o.seconds > 300) "It's ${o.seconds / 60} minutes long: the first 5 minutes play as a loop, the end blended into the start." else "It plays as a loop, the end blended into the start.",
+            ),
+        )
+    }
+    val items = gen + nature + own
+    val missing = NatureSound.ALL.filter { lib.downloads[it.id]?.state != FocusSoundLibrary.Dl.DONE }
+    val done = NatureSound.ALL.size - missing.size
+    val active = items.filter { it.inMix }
+    return FocusSoundUi(
+        // The mix is in libraryItems (inMix); the single-sound field of 2.3.0 stays Off.
+        sound = FocusSoundKind.OFF,
+        beat = BinauralBeat.entries.firstOrNull { it.hz == s.beatHz } ?: BinauralBeat.CALM_10,
+        volume = s.soundVolume,
+        expanded = s.soundOpen,
+        playing = playing,
+        paused = paused && active.isNotEmpty(),
+        libraryItems = items,
+        maxMixSounds = FocusMix.MAX,
+        showMaxMixHint = lib.mixFull,
+        downloadAll = FocusDownloadAllUi(
+            totalLabel = mb(missing.sumOf { it.bytes }),
+            downloading = lib.downloadingAll,
+            completedCount = done,
+            totalCount = NatureSound.ALL.size,
+            progressLabel = if (lib.downloadingAll) "$done of ${NatureSound.ALL.size}" else "",
+            allDownloaded = missing.isEmpty(),
+        ),
+        ownImport = FocusOwnImportUi(addingFileName = lib.importing, errorMessage = lib.importError),
+    )
 }
 
 internal fun focusUi(
     st: FocusState, s: FocusSettings, now: Long, tasks: TaskStore.State,
-    soundPlaying: Boolean = false, soundPaused: Boolean = false,
+    soundPlaying: Boolean = false, soundPaused: Boolean = false, lib: FocusLibraryUiState = FocusLibraryUiState(),
 ): FocusTimerUi {
     val every = s.longBreakEvery
     val running = st.run == FocusRun.RUNNING || st.run == FocusRun.PAUSED
@@ -107,14 +253,7 @@ internal fun focusUi(
         linkTasksEnabled = s.linkTasks,
         linkedTask = if (s.linkTasks) st.taskId?.let { tasks.task(it) }?.let { option(it, tasks) } else null,
         availableTasks = if (s.linkTasks) tasks.open.take(80).map { option(it, tasks) } else emptyList(),
-        sound = FocusSoundUi(
-            sound = s.sound.ui(),
-            beat = BinauralBeat.entries.firstOrNull { it.hz == s.beatHz } ?: BinauralBeat.CALM_10,
-            volume = s.soundVolume,
-            expanded = s.soundOpen,
-            playing = soundPlaying,
-            paused = soundPaused && s.sound != FocusSound.OFF,
-        ),
+        sound = soundUi(s, lib, soundPlaying, soundPaused),
     )
 }
 
@@ -127,6 +266,12 @@ fun rememberFocusUi(): FocusTimerUi {
     val tasks by app.tasks.state.collectAsState()
     val soundPlaying by app.focus.soundPlaying.collectAsState()
     val soundPause by app.focus.soundPause.collectAsState()
+    val downloads by app.focus.library.downloads.collectAsState()
+    val downloadingAll by app.focus.library.downloadingAll.collectAsState()
+    val own by app.focus.library.own.collectAsState()
+    val importing by app.focus.library.importing.collectAsState()
+    val importError by app.focus.library.importError.collectAsState()
+    val mixFull by app.focus.mixFull.collectAsState()
     var now by remember { mutableLongStateOf(FocusManager.now()) }
     LaunchedEffect(st) {
         now = FocusManager.now()
@@ -137,7 +282,10 @@ fun rememberFocusUi(): FocusTimerUi {
             now = FocusManager.now()
         }
     }
-    return focusUi(st, s, now, tasks, soundPlaying, soundPause != FocusManager.SoundPause.NONE)
+    return focusUi(
+        st, s, now, tasks, soundPlaying, soundPause != FocusManager.SoundPause.NONE,
+        FocusLibraryUiState(downloads, downloadingAll, own, importing, importError, mixFull),
+    )
 }
 
 /** Runs [content] with the live timer; only this scope recomposes each second. */
@@ -160,7 +308,7 @@ internal fun openExactAlarmSettings(context: android.content.Context) {
 }
 
 /** Every card button, wired. The first Start without exact alarms asks once to allow them. */
-private class FocusActions(val app: OpeninkApp, val ask: () -> Unit) {
+private class FocusActions(val app: OpeninkApp, val ask: () -> Unit, val pickFile: () -> Unit) {
     val focus get() = app.focus
     var askExact by mutableStateOf(false)
     fun start() {
@@ -192,7 +340,11 @@ private fun ExactAlarmDialog(a: FocusActions) {
 private fun rememberFocusActions(): FocusActions {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val ask = rememberFocusNotificationAsk()
-    return remember(ask) { FocusActions(app, ask) }
+    // "+ Add" in the sound library: Android's file picker, audio files only (copied into the app).
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let { app.focus.addOwnSound(it) } }
+    return remember(ask, picker) { FocusActions(app, ask) { runCatching { picker.launch(arrayOf("audio/*")) } } }
 }
 
 /** Asks once for notifications (Android 13+) when a timer starts; once allowed, shows the timer's notification. */
@@ -228,10 +380,20 @@ private fun WiredCard(ui: FocusTimerUi, onClose: () -> Unit) {
         onReset = { a.focus.reset() },
         onPickTask = { a.focus.linkTask(it) },
         onToggleTaskDone = { id -> a.app.tasks.state.value.task(id)?.let { a.app.tasks.setDone(id, !it.done) } },
-        onPickSound = { a.focus.pickSound(it.sound()) },
         onPickBeat = { a.focus.pickBeat(it.hz) },
         onSoundVolume = { a.focus.setSoundVolume(it) },
         onSoundExpandedChange = { a.focus.setSoundOpen(it) },
+        onToggleLibrarySound = { a.focus.toggleSound(it) },
+        onSoundMixVolume = { id, v -> a.focus.setLayerVolume(id, v) },
+        onClearMix = { a.focus.clearMix() },
+        onDownloadSound = { a.focus.downloadSound(it) },
+        onDownloadAllSounds = { a.focus.downloadAllSounds() },
+        onCancelDownload = { a.focus.cancelDownload(it) },
+        onDeleteSound = { a.focus.deleteSound(it) },
+        onRenameSound = { id, name -> a.focus.renameSound(id, name) },
+        onAddOwnSound = { a.pickFile() },
+        onDismissImportError = { a.focus.library.dismissImportError() },
+        onDismissMaxMixHint = { a.focus.dismissMixFull() },
     )
     ExactAlarmDialog(a)
 }
@@ -253,10 +415,20 @@ fun FocusCardPopup(open: Boolean, onDismiss: () -> Unit, ui: FocusTimerUi, align
         onReset = { a.focus.reset() },
         onPickTask = { a.focus.linkTask(it) },
         onToggleTaskDone = { id -> a.app.tasks.state.value.task(id)?.let { a.app.tasks.setDone(id, !it.done) } },
-        onPickSound = { a.focus.pickSound(it.sound()) },
         onPickBeat = { a.focus.pickBeat(it.hz) },
         onSoundVolume = { a.focus.setSoundVolume(it) },
         onSoundExpandedChange = { a.focus.setSoundOpen(it) },
+        onToggleLibrarySound = { a.focus.toggleSound(it) },
+        onSoundMixVolume = { id, v -> a.focus.setLayerVolume(id, v) },
+        onClearMix = { a.focus.clearMix() },
+        onDownloadSound = { a.focus.downloadSound(it) },
+        onDownloadAllSounds = { a.focus.downloadAllSounds() },
+        onCancelDownload = { a.focus.cancelDownload(it) },
+        onDeleteSound = { a.focus.deleteSound(it) },
+        onRenameSound = { id, name -> a.focus.renameSound(id, name) },
+        onAddOwnSound = { a.pickFile() },
+        onDismissImportError = { a.focus.library.dismissImportError() },
+        onDismissMaxMixHint = { a.focus.dismissMixFull() },
         alignEnd = alignEnd,
     )
     ExactAlarmDialog(a)

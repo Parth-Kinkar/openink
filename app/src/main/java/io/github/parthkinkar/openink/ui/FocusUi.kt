@@ -940,8 +940,8 @@ private fun defaultSoundInfo(sound: FocusSoundKind, beat: BinauralBeat, hasMix: 
             "TRAFFIC, A FAN, A LOW HUM" to "Brown noise. Its deep rumble covers low sounds: traffic, an air conditioner, a bus or train.",
             "A QUIET ROOM, A LONG SESSION" to "Pink noise. Soft and even, so it fades into the background during hours of reading or writing.",
             "HEADPHONES ON, NOTHING TO COVER" to "Binaural beats. Focus 14 Hz for hard work, Calm 10 Hz to settle in when restless, Deep 6 Hz for brainstorming.",
-            "NATURE SOUNDS · RECORDED CC0" to "Rain, Ocean or Forest for gentle variety; Fireplace or Train for steady warmth; Café for soft background chatter. Free 1–2 MB downloads.",
-            "MIXING & YOUR SOUNDS" to "Blend up to 3 generated, nature or own audio files at once, each with its own volume slider in the Sound library.",
+            "SOMETHING NATURAL" to "Rain, Stream or Wind for an even background; Ocean waves to slow down; Forest birds for light work; Fireplace or Train for steady warmth; Café if you like people around. Wind and Ocean are made on the tablet, the rest are free 1–2 MB downloads.",
+            "MIX UP TO 3" to "Each sound is one thing only, so combine them: Rain + Thunder makes a storm, Rain + Café a rainy café, Rain + Fireplace a cosy evening. Each gets its own slider under \"More sounds\".",
         ),
         safetyNote = "Everyone reacts differently: try each for one session and keep what works.",
     ) else when (sound) {
@@ -1390,17 +1390,20 @@ private fun FocusSoundLibrarySheet(
             if (generated.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("GENERATED · ALWAYS AVAILABLE", style = OiType.Caps.copy(fontSize = 11.sp), color = c.textFaint)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        generated.forEach { item ->
-                            SoundLibraryTile(
-                                item = item,
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onTap = { onToggleLibrarySound(item.id) },
-                                onOpenInfo = { onOpenItemInfo(item) },
-                                onDelete = {},
-                                onRename = {},
-                            )
+                    generated.chunked(3).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { item ->
+                                SoundLibraryTile(
+                                    item = item,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                    onTap = { onToggleLibrarySound(item.id) },
+                                    onOpenInfo = { onOpenItemInfo(item) },
+                                    onDelete = {},
+                                    onRename = {},
+                                )
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -1716,19 +1719,25 @@ private fun SoundLibraryTile(
             }
         }
 
-        if (canMenu) {
-            OiMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, width = 196.dp) {
-                val meta = if (item.sizeLabel.isNotBlank()) "${item.name.uppercase()} · ${item.sizeLabel}" else item.name.uppercase()
-                OiMenuLabel(meta)
+        if (canMenu && menuOpen) {
+            // Long-press actions on the tile itself (a menu inside the floating card would be placed relative to the screen).
+            Row(
+                Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .background(c.card)
+                    .border(1.dp, c.primary, shape),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
                 if (item.category == FocusLibraryCategory.NATURE) {
-                    OiMenuItem("About this sound", Sym.Info, onClick = { menuOpen = false; onOpenInfo() })
-                    OiMenuDivider()
-                    OiMenuItem("Delete download", Sym.Delete, danger = true, onClick = { menuOpen = false; onDelete() })
+                    OiIconButton(Sym.Info, "About ${item.name}", { menuOpen = false; onOpenInfo() }, size = 30.dp, iconSize = 16.dp, background = c.field, tint = c.text)
+                    OiIconButton(Sym.Delete, "Delete download of ${item.name}", { menuOpen = false; onDelete() }, size = 30.dp, iconSize = 16.dp, background = c.danger.copy(alpha = 0.14f), tint = c.danger)
                 } else {
-                    OiMenuItem("Rename", Sym.Edit, onClick = { menuOpen = false; onRename() })
-                    OiMenuDivider()
-                    OiMenuItem("Delete", Sym.Delete, danger = true, onClick = { menuOpen = false; onDelete() })
+                    OiIconButton(Sym.Edit, "Rename ${item.name}", { menuOpen = false; onRename() }, size = 30.dp, iconSize = 16.dp, background = c.field, tint = c.text)
+                    OiIconButton(Sym.Delete, "Delete ${item.name}", { menuOpen = false; onDelete() }, size = 30.dp, iconSize = 16.dp, background = c.danger.copy(alpha = 0.14f), tint = c.danger)
                 }
+                OiIconButton(Sym.Close, "Close", { menuOpen = false }, size = 30.dp, iconSize = 16.dp, background = c.field, tint = c.textMuted)
             }
         }
     }

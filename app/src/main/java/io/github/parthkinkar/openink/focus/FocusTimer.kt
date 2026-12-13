@@ -25,14 +25,13 @@ data class FocusSettings(
     val alertSound: Boolean = true,
     val alertVibrate: Boolean = true,
     val linkTasks: Boolean = false,
-    /** Focus sound (plays during focus sessions only), binaural beat in Hz, its volume 0–1. */
-    val sound: FocusSound = FocusSound.OFF,
+    /** Focus sounds mixed (up to [FocusMix.MAX], play during focus sessions only), binaural beat in Hz, master volume 0–1. */
+    val mix: List<MixLayer> = emptyList(),
     val beatHz: Int = 10,
     val soundVolume: Float = 0.6f,
     /** Whether the timer card's Sound section is open. */
     val soundOpen: Boolean = false,
 ) {
-    val soundSpec get() = FocusSoundSpec(sound, beatHz)
 
     fun minutes(phase: FocusPhaseKind) = when (phase) {
         FocusPhaseKind.FOCUS -> focusMinutes
@@ -46,7 +45,8 @@ data class FocusSettings(
         .put("focus", focusMinutes).put("short", shortBreakMinutes).put("long", longBreakMinutes).put("every", longBreakEvery)
         .put("autoBreaks", autoStartBreaks).put("autoFocus", autoStartFocus).put("screenOn", keepScreenOn)
         .put("sound", alertSound).put("vibrate", alertVibrate).put("linkTasks", linkTasks)
-        .put("focusSound", sound.name).put("beat", beatHz).put("soundVolume", soundVolume.toDouble()).put("soundOpen", soundOpen)
+        .put("mix", JSONArray().apply { mix.forEach { put(JSONObject().put("id", it.id).put("vol", it.volume.toDouble())) } })
+        .put("beat", beatHz).put("soundVolume", soundVolume.toDouble()).put("soundOpen", soundOpen)
 
     companion object {
         fun from(o: JSONObject?): FocusSettings {
@@ -63,7 +63,14 @@ data class FocusSettings(
                 alertSound = o.optBoolean("sound", d.alertSound),
                 alertVibrate = o.optBoolean("vibrate", d.alertVibrate),
                 linkTasks = o.optBoolean("linkTasks", d.linkTasks),
-                sound = FocusSound.entries.firstOrNull { it.name == o.optString("focusSound") } ?: d.sound,
+                mix = o.optJSONArray("mix")?.let { a ->
+                    (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
+                        .mapNotNull { m -> m.optString("id").takeIf { it.isNotBlank() }?.let { MixLayer(it, m.optDouble("vol", 0.7).toFloat().coerceIn(0f, 1f)) } }
+                        .distinctBy { it.id }.take(FocusMix.MAX)
+                }
+                    // 2.3.0 kept one sound: "focusSound": "BROWN" etc.
+                    ?: o.optString("focusSound").takeIf { it.isNotBlank() && it != "OFF" }?.let { listOf(MixLayer(it.lowercase(), MixLayer.DEFAULT_VOLUME)) }
+                    ?: d.mix,
                 beatHz = o.optInt("beat", d.beatHz).coerceIn(1, 40),
                 soundVolume = o.optDouble("soundVolume", d.soundVolume.toDouble()).toFloat().coerceIn(0f, 1f),
                 soundOpen = o.optBoolean("soundOpen", d.soundOpen),

@@ -119,12 +119,21 @@ by default; at most once a day), Openink asks GitHub for the latest release. If 
 GitHub sees what any web request shows, such as your IP address, under
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
+## Focus sound downloads (on request)
+
+When you tap a nature sound (rain, café…) or **Download all** in the focus timer's Sound library,
+Openink downloads that sound (1–2 MB each) from the project's GitHub releases. No notes or account
+details are sent; GitHub sees what any web request shows, such as your IP address, under
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+Audio files you add as your own sounds are copied into Openink's storage on the device; they are
+never uploaded or synced.
+
 ## Permissions
 
-Internet and network state (Drive sync, Todoist sync, update checks, model downloads and cloud AI with your own key), permission to install apps (only to
+Internet and network state (Drive sync, Todoist sync, update checks, model and focus sound downloads, and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). The focus sounds are generated on the device; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, sound choice and session counts stay on the device and are not synced. Pictures
-and PDFs are chosen through Android's pickers, so Openink asks for no storage permission.
+WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
+PDFs and your own sound files are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data
 

@@ -132,9 +132,12 @@ is about 47 MB; AI models are separate, optional downloads.
   4 sessions, all adjustable in Settings → Focus). Start it from Home or any notebook; it keeps
   exact time with the app closed, shows a countdown in a notification and tells you when a phase
   ends. Optionally link a session to a task and count focus sessions per task. **Focus sounds**
-  in the timer card: binaural beats (14 / 10 / 6 Hz, for headphones) or white, pink or brown
-  noise, made on the tablet while a focus session runs (no downloads, works offline); they pause
-  for breaks, for other apps' audio and when headphones are unplugged
+  in the timer card: **mix up to 3**, each with its own volume. Made on the tablet (works
+  offline): binaural beats (14 / 10 / 6 Hz, for headphones), white, pink and brown noise, wind and
+  ocean waves. Free downloads (1–2 MB each, from CC0 recordings on Freesound): rain, thunder,
+  forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
+  (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
+  audio and when headphones are unplugged
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
@@ -146,7 +149,6 @@ is about 47 MB; AI models are separate, optional downloads.
 ## Planned
 
 - A redesigned Settings page
-- Nature sounds for the focus timer (optional downloads)
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.

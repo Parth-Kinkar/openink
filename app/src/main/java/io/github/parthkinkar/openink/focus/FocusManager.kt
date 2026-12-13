@@ -65,6 +65,11 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     /** The focus sound is playing for a running focus session (not just a preview). */
     val soundPlaying: StateFlow<Boolean> = _soundPlaying.asStateFlow()
     private val player = FocusSoundPlayer(app, ::onSoundEvent)
+    /** Nature sound downloads and the user's own sound files. */
+    val library = FocusSoundLibrary(app, scope)
+    private val _mixFull = MutableStateFlow(false)
+    /** A 4th sound was tapped: the card shows "Up to 3 sounds" until dismissed or the mix changes. */
+    val mixFull: StateFlow<Boolean> = _mixFull.asStateFlow()
     private var previewUntil = 0L
     private var previewJob: Job? = null
     private var pollJob: Job? = null
@@ -109,17 +114,93 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         // The screen-on and task flags only matter to the UI; lengths apply from the next phase.
     }
 
-    // ---- Focus sound (card's Sound section) ----------------------------------------------------
+    // ---- Focus sound (card's Sound section and sound library) ----------------------------------
 
-    /** Picks a sound; while it wouldn't play right now (no focus running), plays a 5-second preview. */
-    fun pickSound(sound: FocusSound) {
-        clearSoundPause()
-        _settings.value = _settings.value.copy(sound = sound)
+    private fun setMix(mix: List<MixLayer>) {
+        _settings.value = _settings.value.copy(mix = mix)
         save()
-        previewIfQuiet()
+    }
+
+    /**
+     * Taps a sound (chip or tile): adds it to the mix or takes it out. A nature sound that isn't on
+     * the tablet yet is downloaded first and joins the mix when it's there. While no focus runs, a
+     * newly added sound plays a 5-second preview.
+     */
+    fun toggleSound(id: String) {
+        if (FocusMix.sourceOf(id) == SoundSource.NATURE && !library.ready(id)) { downloadSound(id); return }
+        val t = FocusMix.toggle(_settings.value.mix, id)
+        _mixFull.value = t.full
+        if (t.full) return
+        clearSoundPause()
+        setMix(t.mix)
+        if (t.added) previewIfQuiet()
         syncSound()
         showOngoing(_state.value)
     }
+
+    /** Downloads a nature sound; once it's there it joins the mix (if there's room). */
+    fun downloadSound(id: String) {
+        library.download(id) { ok ->
+            if (!ok || _settings.value.mix.any { it.id == id }) return@download
+            val t = FocusMix.toggle(_settings.value.mix, id)
+            if (t.full) return@download
+            setMix(t.mix)
+            previewIfQuiet()
+            syncSound()
+            showOngoing(_state.value)
+        }
+    }
+
+    fun downloadAllSounds() = library.downloadAll()
+    fun cancelDownload(id: String?) = library.cancel(id)
+
+    /** Deletes a downloaded nature sound or an own sound (and takes it out of the mix). */
+    fun deleteSound(id: String) {
+        when (FocusMix.sourceOf(id)) {
+            SoundSource.GENERATED -> return
+            SoundSource.NATURE -> { library.fileOf(id)?.let(player::forget); library.deleteDownload(id) }
+            SoundSource.OWN -> { library.fileOf(id)?.let(player::forget); library.deleteOwn(id) }
+        }
+        if (_settings.value.mix.any { it.id == id }) setMix(_settings.value.mix.filterNot { it.id == id })
+        syncSound()
+        showOngoing(_state.value)
+    }
+
+    fun renameSound(id: String, name: String) {
+        library.rename(id, name)
+        showOngoing(_state.value)
+    }
+
+    /** Adds an audio file the user picked; it joins the mix if there's room. */
+    fun addOwnSound(uri: android.net.Uri) {
+        library.import(uri) { s ->
+            val t = FocusMix.toggle(_settings.value.mix, s.id)
+            if (t.full) return@import
+            clearSoundPause()
+            setMix(t.mix)
+            previewIfQuiet()
+            syncSound()
+            showOngoing(_state.value)
+        }
+    }
+
+    /** One layer's own volume: live while the slider moves, saved shortly after it stops. */
+    fun setLayerVolume(id: String, v: Float) {
+        _settings.value = _settings.value.copy(mix = FocusMix.setVolume(_settings.value.mix, id, v))
+        previewIfQuiet()
+        syncSound()
+        saveJob?.cancel()
+        saveJob = scope.launch { delay(600); save() }
+    }
+
+    fun clearMix() {
+        _mixFull.value = false
+        setMix(emptyList())
+        syncSound()
+        showOngoing(_state.value)
+    }
+
+    fun dismissMixFull() { _mixFull.value = false }
 
     fun pickBeat(hz: Int) {
         clearSoundPause()
@@ -150,8 +231,19 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         }
     }
 
+    /** The mix without sounds that can't play now (a deleted download, a missing file). */
+    private fun playableMix() = _settings.value.mix.filter { library.ready(it.id) }
+
+    /** "Rain + Café" for the notification and the card. */
+    fun mixLabel() = FocusMix.label(playableMix().sortedBy { order(it.id) }) { library.name(it) }
+
+    /** Library order (generated, nature, own), as the card lists them. */
+    private fun order(id: String) = GeneratedSound.of(id)?.ordinal
+        ?: NatureSound.ALL.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(100)
+        ?: (200 + library.own.value.indexOfFirst { it.id == id })
+
     /** The foreground service runs while a timer with a sound runs (breaks too, so the next focus can start its sound). */
-    fun soundServiceWanted() = _settings.value.sound != FocusSound.OFF && _state.value.run == FocusRun.RUNNING
+    fun soundServiceWanted() = playableMix().isNotEmpty() && _state.value.run == FocusRun.RUNNING
 
     /** The notification the sound service shows: the timer's own. */
     fun serviceNotification(): android.app.Notification {
@@ -161,7 +253,7 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
             .setSmallIcon(R.drawable.ic_stat_timer).setContentTitle("Focus timer").setSilent(true).build()
     }
 
-    private fun soundWanted() = _settings.value.sound != FocusSound.OFF &&
+    private fun soundWanted() = playableMix().isNotEmpty() &&
         _state.value.run == FocusRun.RUNNING && _state.value.phase == FocusPhaseKind.FOCUS
 
     private fun clearSoundPause() {
@@ -170,20 +262,25 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     }
 
     private fun previewIfQuiet() {
-        if (soundWanted() || _settings.value.sound == FocusSound.OFF) return
+        if (soundWanted() || playableMix().isEmpty()) return
         previewUntil = now() + PREVIEW_MS
         previewJob?.cancel()
         previewJob = scope.launch { delay(PREVIEW_MS + 50); syncSound() }
     }
 
-    /** Plays or stops the sound (and the service) to match the timer, the choice and interruptions. */
+    private fun layers(): List<PlayLayer> = playableMix().map { l ->
+        val gen = GeneratedSound.of(l.id)
+        PlayLayer(l.id, l.volume, gen, if (gen == null) library.fileOf(l.id) else null, crossfade = FocusMix.sourceOf(l.id) == SoundSource.OWN)
+    }
+
+    /** Plays or stops the sound (and the service) to match the timer, the mix and interruptions. */
     private fun syncSound() {
         val s = _settings.value
         val real = soundWanted() && _soundPause.value == SoundPause.NONE
-        val preview = !real && s.sound != FocusSound.OFF && now() < previewUntil
+        val preview = !real && playableMix().isNotEmpty() && now() < previewUntil
         var audible = false
         if (real || preview) {
-            if (player.play(s.soundSpec, s.soundVolume)) audible = true
+            if (player.play(layers(), s.beatHz, s.soundVolume)) audible = true
             else if (real) { _soundPause.value = SoundPause.OTHER_APP; pollForQuiet() }
         } else if (_soundPause.value == SoundPause.OTHER_APP_FOR_NOW) player.fadeOut() else player.stop()
         _soundPlaying.value = audible && real
@@ -327,8 +424,9 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         val sub = buildList {
             add(sessionLine(st, s))
             taskTitle(st)?.let { add(it) }
-            if (st.run == FocusRun.RUNNING && st.phase == FocusPhaseKind.FOCUS && s.sound != FocusSound.OFF) {
-                add(if (_soundPause.value != SoundPause.NONE) "${s.sound.label} paused" else s.sound.label)
+            val mix = mixLabel()
+            if (st.run == FocusRun.RUNNING && st.phase == FocusPhaseKind.FOCUS && mix.isNotEmpty()) {
+                add(if (_soundPause.value != SoundPause.NONE) "$mix paused" else mix)
             }
         }.joinToString(" · ")
         val b = NotificationCompat.Builder(app, CH_TIMER)
