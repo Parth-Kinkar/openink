@@ -170,7 +170,7 @@ fun SettingsSectionLabel(
             trailing?.invoke()
         }
         if (hint != null) {
-            Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
         }
     }
 }
@@ -322,7 +322,7 @@ fun SettingsSwitchRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = aiText(14.5f, FontWeight.Medium), color = if (enabled) c.text else c.textMuted)
             if (!hint.isNullOrBlank()) {
-                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
             }
         }
         PanelSwitch(checked, onChange, enabled = enabled)
@@ -354,7 +354,7 @@ fun SettingsValueChevronRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text)
             if (!hint.isNullOrBlank()) {
-                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
             }
         }
         if (!value.isNullOrBlank()) {
@@ -387,7 +387,7 @@ fun SettingsSegmentedRow(
         Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text)
         SettingsSegmented(options = options, selected = selected, fontSize = fontSize, enabled = enabled, onSelect = onSelect)
         if (!hint.isNullOrBlank()) {
-            Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
         }
     }
 }
@@ -417,7 +417,7 @@ internal fun SettingsActionPillRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text)
             if (!hint.isNullOrBlank()) {
-                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(hint, style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
             }
         }
         if (actionSym != null && kind == AiPillKind.Secondary) {
@@ -650,7 +650,7 @@ fun StorageUsageSummaryRow(
                 Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(c.field),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                storage.segments.filter { it.sizeBytes > 0L }.forEach { seg ->
+                storage.segments.filter { it.sizeBytes >= 1_000L }.forEach { seg ->
                     val w = (seg.sizeBytes.toFloat() / total.toFloat()).coerceAtLeast(0.025f)
                     Box(Modifier.weight(w).height(12.dp).clip(RoundedCornerShape(4.dp)).background(seg.color))
                 }

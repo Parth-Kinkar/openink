@@ -2,6 +2,7 @@ package io.github.parthkinkar.openink.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -467,6 +468,15 @@ fun FocusSettingsWired() {
     val log by app.focus.log.collectAsState()
     val today = log.days[FocusManager.dayOf(FocusManager.now())] ?: (0 to 0)
     fun set(f: (FocusSettings) -> FocusSettings) = app.focus.updateSettings(f)
+    // Without "Alarms & reminders" the end alarm may come late while Openink is closed.
+    val context = LocalContext.current
+    var exact by remember { mutableStateOf(exactAlarmsAllowed(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        exact = exactAlarmsAllowed(context)
+        if (exact) app.focus.repost()
+        onPauseOrDispose { }
+    }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
     FocusSettingsSection(
         state = FocusSettingsUi(
             focusMinutes = s.focusMinutes, shortBreakMinutes = s.shortBreakMinutes, longBreakMinutes = s.longBreakMinutes,
@@ -484,29 +494,18 @@ fun FocusSettingsWired() {
         onAlertSound = { v -> set { it.copy(alertSound = v) } },
         onAlertVibrate = { v -> set { it.copy(alertVibrate = v) } },
         onLinkTasks = { v -> set { it.copy(linkTasks = v) } },
+        showHeaderTotal = false,
     )
-    // Without "Alarms & reminders" the end alarm may come late while Openink is closed.
-    val context = LocalContext.current
-    var exact by remember { mutableStateOf(exactAlarmsAllowed(context)) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        exact = exactAlarmsAllowed(context)
-        if (exact) app.focus.repost()
-        onPauseOrDispose { }
-    }
     if (!exact) {
-        AiCard {
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                    androidx.compose.material3.Text("End on time", style = aiText(14.5f, androidx.compose.ui.text.font.FontWeight.Medium), color = Oi.colors.text)
-                    androidx.compose.material3.Text(
-                        "Allow \"Alarms & reminders\" so a phase ends exactly on time while Openink is closed",
-                        style = aiText(12f, lineHeight = 16f), color = Oi.colors.textMuted,
-                    )
-                }
-                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                OiButton("Allow", { openExactAlarmSettings(context) }, kind = OiButtonKind.Secondary)
-            }
+        SettingsGroup {
+            SettingsActionPillRow(
+                title = "End on time",
+                hint = "Allow \"Alarms & reminders\" so a phase ends exactly on time while Openink is closed",
+                actionLabel = "Allow",
+                onClick = { openExactAlarmSettings(context) },
+            )
         }
+    }
     }
 }
 

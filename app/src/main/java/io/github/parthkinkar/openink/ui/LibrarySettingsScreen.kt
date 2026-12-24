@@ -144,6 +144,7 @@ fun LibrarySettingsScreen(
 
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val storageWiring = rememberSettingsStorage()
     val resolvedStorage = storageUi ?: storageWiring.ui
     val clearCache = if (storageUi != null) onClearCache else storageWiring.clearCache
@@ -172,6 +173,7 @@ fun LibrarySettingsScreen(
                     highlightedId = highlightedId,
                     onSelectCategory = { cat -> selectCategory(cat, openDetailInPortrait = false) },
                     onPickSearchResult = { entry ->
+                    focusManager.clearFocus()
                         selectCategory(entry.category, openDetailInPortrait = false)
                         highlightedId = entry.id
                     },
@@ -201,6 +203,7 @@ fun LibrarySettingsScreen(
                 searchResults = filteredEntries,
                 onSelectCategory = { cat -> selectCategory(cat, openDetailInPortrait = true) },
                 onPickSearchResult = { entry ->
+                    focusManager.clearFocus()
                     selectCategory(entry.category, openDetailInPortrait = true)
                     highlightedId = entry.id
                 },
@@ -435,7 +438,7 @@ private fun SettingsDetailPane(
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 760.dp),
+            Modifier.widthIn(max = 760.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             DetailHeader(category = category, showBack = false, onBack = {})
