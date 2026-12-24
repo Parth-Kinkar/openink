@@ -116,8 +116,10 @@ is about 47 MB; AI models are separate, optional downloads.
   panel for better summaries and explanations, optionally with a picture of the page. Keys stay
   encrypted on the tablet; nothing is sent unless you choose it
 - **AI models** (Settings → AI): shows your tablet's chip, memory and storage, and a
-  short list of tested models (Gemma 4, Qwen3) with a fit label for your tablet
-  (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
+  list of free on-device models with a fit label for your tablet (Recommended, Works, May be
+  slow…): three tested ones (Gemma 4, Qwen3), and on tap the current list of about 25 text models
+  from Google's litert-community on Hugging Face (Qwen, Phi, SmolLM, Ministral, Granite…), marked
+  "Not tested" until you run the speed test. Downloads run in the background, can be paused and resumed,
   and are checked before use; a speed test shows how fast a model really is. You can also import
   your own model file
 - **To-do list**: a Tasks page in the library (Inbox, Today, Upcoming, Completed and your own
@@ -161,7 +163,7 @@ Openink works fully offline and doesn't need an account. It has no ads, and no a
 of its own.
 Google features (Drive sync, handwriting recognition) and Todoist sync are optional: off by default,
 and nothing is sent anywhere by Openink unless you turn them on. Disconnecting keeps your notes, on the device and in
-Drive. AI models are downloaded from Hugging Face only when you tap Download, and summaries and
+Drive. AI models (and the list of them) come from Hugging Face only when you tap Download (or Find more models), and summaries and
 explanations are written on the tablet. Only if you add your own Claude or Gemini key and choose it is
 the text you summarise or explain sent to that company. Full details: [privacy policy](PRIVACY.md).
 

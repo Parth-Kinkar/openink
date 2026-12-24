@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 13 December 2026
+Last updated: 24 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -62,11 +62,13 @@ Typed text boxes can be searched without switching this on, and nothing is sent 
 
 ## AI models (optional, downloaded on request)
 
-Settings → AI models lets you download language models for summaries and explanations, or import
-your own model file. Nothing is downloaded until you tap **Download**. Models come from Hugging Face
-(huggingface.co) without an account; Hugging Face sees what any web request shows, such as your IP
-address, under [Hugging Face's privacy policy](https://huggingface.co/privacy). No notes or account
-details are sent. The models run on your device; they are never synced to Google Drive and are left
+Settings → AI lets you download language models for summaries and explanations, or import
+your own model file. Nothing is downloaded until you tap **Download**. If you tap **Find more models
+on Hugging Face** (or refresh that list), Openink asks Hugging Face for its current list of free
+on-device models; the list is kept on your device until you refresh it. Models and the list come from
+Hugging Face (huggingface.co) without an account; Hugging Face sees what any web request shows, such
+as your IP address, under [Hugging Face's privacy policy](https://huggingface.co/privacy). No notes or
+account details are sent. The models run on your device; they are never synced to Google Drive and are left
 out of Android's backup. A download shows a notification while it runs.
 
 ## AI summaries and explanations (on the device by default)
