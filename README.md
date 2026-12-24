@@ -139,6 +139,11 @@ is about 47 MB; AI models are separate, optional downloads.
   forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
+- **Links and graph**: link handwriting (with the lasso) or a text box to another notebook or page;
+  a small badge opens it, with a way back. The library's **Graph** page draws your notebooks and
+  what connects them: your links, tags and the **key terms** notes share, found on the tablet
+  without AI. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag,
+  and see which notes nothing links to. A **Related notes** panel does the same inside a notebook
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
@@ -153,7 +158,7 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- A graph view of your library
+- AI topics for the graph: suggestions from a model on your tablet or your own API key
 
 See the [issues](../../issues) for what's being worked on.
 

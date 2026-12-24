@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -30,7 +30,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 - Openink asks only for the `drive.file` permission: it can see and change only the files it
   created itself, not the rest of your Drive.
-- It stores your notebooks, your to-do list, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
+- It stores your notebooks, your to-do list, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not
@@ -48,7 +48,8 @@ including its Limited Use requirements.
 If you switch on **Handwriting recognition and search** in Settings, Openink uses Google's ML Kit
 to read your handwriting and the text on imported PDF pages. This happens on your device: your
 writing, pages and the recognised text are not sent to Google or to the developer. The search index
-stays on the device and is not part of Drive sync.
+stays on the device and is not part of Drive sync. The key terms in the Graph page and the Related
+notes panel are found on the device from that index.
 
 While it is on:
 
