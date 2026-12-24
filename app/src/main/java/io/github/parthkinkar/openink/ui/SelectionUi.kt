@@ -135,6 +135,8 @@ fun SelectionActionBar(
     onSummarize: () -> Unit,
     /** Lasso → Make task (null hides the button). */
     onMakeTask: (() -> Unit)? = null,
+    /** Lasso → Link to note (null hides the button). */
+    onLinkToNote: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
     onTable: (() -> Unit)? = null,
 ) {
@@ -255,6 +257,9 @@ fun SelectionActionBar(
             }
             if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
+            }
+            if (revision >= 0 && onLinkToNote != null) {
+                ContextSymButton(Sym.AddLink, "Link to note") { closeSlider(); onLinkToNote() }
             }
             if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
                 ContextSymButton(Sym.AutoAwesome, "Summarize or explain selection") { closeSlider(); onSummarize() }

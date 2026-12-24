@@ -290,6 +290,19 @@ fun EditorScreen(
     onOpenNotebook: (String) -> Unit,
     /** Settings → AI models, over the notebook (to download a summary model). */
     onOpenAiModels: () -> Unit,
+    relatedNotesState: RelatedNotesUiState? = null,
+    relatedNotesActions: RelatedNotesActions = RelatedNotesActions(),
+    onLinkSelection: (() -> Unit)? = null,
+    onLinkTextBox: (() -> Unit)? = null,
+    linkPickerState: LinkPickerState? = null,
+    linkPickerActions: LinkPickerActions = LinkPickerActions(),
+    tappedLinkPopover: OnPageLinkPopoverUi? = null,
+    tappedLinkActions: OnPageLinkPopoverActions = OnPageLinkPopoverActions(),
+    onDismissTappedLink: () -> Unit = {},
+    backJump: BackJumpUi? = null,
+    onBackJump: (() -> Unit)? = null,
+    onDismissBackJump: () -> Unit = {},
+    onOpenHandwritingSettings: () -> Unit = onOpenSettings,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -347,6 +360,7 @@ fun EditorScreen(
     // To-do list: Make task (lasso), the Tasks panel, and a task's page to show once loaded.
     var makeTaskInk by remember { mutableStateOf<List<io.github.parthkinkar.openink.ai.PlacedStroke>?>(null) }
     var tasksPanel by remember(notebookId) { mutableStateOf(false) }
+    var relatedPanel by remember(notebookId) { mutableStateOf(false) }
     /** The focus timer card under its chip / button. */
     var focusCard by remember { mutableStateOf(false) }
     val taskJump = remember(notebookId) { TaskJump.take(notebookId) }
@@ -974,6 +988,7 @@ fun EditorScreen(
             textValue = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
         }),
         textChecklist = textValue.text.lines().filter { it.isNotBlank() }.let { it.isNotEmpty() && it.all(io.github.parthkinkar.openink.tasks.Checklist::isItem) } && textEditing != null,
+        onTextLink = if (textEditing == null) null else onLinkTextBox,
         textColor = textColor,
         laser = laser, onLaser = { laser = it },
         sticky = sticky,
@@ -1033,7 +1048,9 @@ fun EditorScreen(
             layoutMenu = layoutMenu,
             compact = compactClusters,
             tasksOpen = tasksPanel,
-            onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) aiPanel = null },
+            onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) { relatedPanel = false; aiPanel = null } },
+            relatedOpen = relatedPanel,
+            onRelated = { commitTyping(); relatedPanel = !relatedPanel; if (relatedPanel) { tasksPanel = false; aiPanel = null } },
             menuRow = if (surface is InfiniteCanvasView) Triple("Canvas options", "Zoom to fit, export, template…", Sym.AllInclusive)
             else Triple("Page options", "Export, template, clear…", Sym.Description),
             focus = focus,
@@ -1132,8 +1149,9 @@ fun EditorScreen(
                     night = nightShown,
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
-                    onSummarize = { aiPanel = AiPanelSource.Lasso },
+                    onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
+                    onLinkToNote = onLinkSelection,
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1187,7 +1205,23 @@ fun EditorScreen(
                     ),
             )
         }
-        aiPanel?.takeIf { !tasksPanel }?.let { source ->
+        if (relatedPanel && !tasksPanel && !searching) {
+            RelatedNotesPanel(
+                notebookTitle = title,
+                state = relatedNotesState ?: RelatedNotesUiState(recognitionOff = !settings.handwritingOn),
+                actions = relatedNotesActions,
+                onOpenSettingsHandwriting = { relatedPanel = false; onOpenHandwritingSettings() },
+                onClose = { relatedPanel = false },
+                modifier = Modifier
+                    .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
+                    .padding(
+                        top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
+                        bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                        start = 6.dp, end = 6.dp,
+                    ),
+            )
+        }
+        aiPanel?.takeIf { !tasksPanel && !relatedPanel }?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
             key(source) {
                 SummaryPanel(
@@ -1304,6 +1338,38 @@ fun EditorScreen(
         }
 
         pdfLink?.let { LinkDialog(it, onDismiss = { pdfLink = null }, onOpened = { pdfLink = null }) }
+        if (linkPickerState?.open == true) {
+            LinkPickerDialog(
+                state = linkPickerState,
+                actions = linkPickerActions,
+                onDismiss = linkPickerActions.onDismiss,
+            )
+        }
+        tappedLinkPopover?.let { pop ->
+            Box(Modifier.align(Alignment.Center)) {
+                LinkBadgePopover(
+                    state = pop,
+                    viewOnly = viewOnly,
+                    actions = tappedLinkActions,
+                    onDismiss = onDismissTappedLink,
+                )
+            }
+        }
+        backJump?.let { jump ->
+            if (loaded && onBackJump != null) {
+                BackJumpPill(
+                    jump = jump,
+                    onJumpBack = onBackJump,
+                    onDismiss = onDismissBackJump,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = 12.dp,
+                            bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 56.dp else 58.dp,
+                        ),
+                )
+            }
+        }
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })

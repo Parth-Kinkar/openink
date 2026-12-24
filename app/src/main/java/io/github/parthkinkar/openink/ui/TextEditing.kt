@@ -181,6 +181,8 @@ internal fun TextOptions(
     /** Checkbox lines in the box being typed in (null: no box open). */
     onChecklist: (() -> Unit)? = null,
     checklist: Boolean = false,
+    /** Link the active text box to a note or page (null hides or disables when no box is open). */
+    onLinkToNote: (() -> Unit)? = null,
 ) {
     var fontMenu by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
@@ -235,6 +237,9 @@ internal fun TextOptions(
         onStyle(style.copy(align = aligns[(aligns.indexOf(style.align) + 1) % aligns.size]))
     }
     BarSymChoice(Sym.CheckBox, if (onChecklist == null) "Checklist: tap into a text box first" else "Checklist", checklist) { onChecklist?.invoke() }
+    if (onLinkToNote != null) {
+        BarSymChoice(Sym.AddLink, "Link to note", false) { onLinkToNote() }
+    }
     BarDivider(vertical)
 
     colours()

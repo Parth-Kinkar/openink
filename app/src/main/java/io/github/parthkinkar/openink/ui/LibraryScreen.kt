@@ -169,6 +169,8 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onImportPdfs: (List<Uri>, folderId: String?) -> Unit,
     onOpenSettingsAt: (SettingsCategory) -> Unit = { onOpenSettings() },
+    graphState: GraphUiState? = null,
+    graphActions: GraphActions = GraphActions(),
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -600,6 +602,29 @@ fun LibraryScreen(
                 Column(Modifier.fillMaxSize()) {
                     if (folder == null && page == LibraryPage.TASKS && !tagged) {
                         TasksPage(wide, pad, tasksView, TasksPageActions(openLink = ::openTaskLink))
+                        return@Column
+                    }
+                    if (folder == null && page == LibraryPage.GRAPH && !tagged) {
+                        val fallbackGraph = graphState ?: GraphUiState(
+                            availability = if (state.notebooks.isEmpty()) GraphAvailability.EMPTY_LIBRARY else GraphAvailability.NO_CONNECTIONS,
+                            unconnectedNotes = state.notebooks.map { nb ->
+                                UnconnectedNotebookUi(nb.id, nb.title, pathLabel(nb.folderId))
+                            },
+                            recognitionOff = !settings.handwritingOn,
+                        )
+                        val folderOptions = remember(state.folders) {
+                            listOf(null to "All folders") + state.folders.map { it.id to it.name }
+                        }
+                        GraphPage(
+                            wide = wide,
+                            pad = pad,
+                            state = fallbackGraph,
+                            actions = graphActions,
+                            folderOptions = folderOptions,
+                            onOpenSettingsHandwriting = { onOpenSettingsAt(SettingsCategory.HANDWRITING) },
+                            onOpenSettingsAi = { onOpenSettingsAt(SettingsCategory.AI) },
+                            onOpenNewNotebook = { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) },
+                        )
                         return@Column
                     }
                     // ---- Top bar --------------------------------------------------------

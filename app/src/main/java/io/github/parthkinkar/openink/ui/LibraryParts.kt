@@ -470,6 +470,7 @@ internal enum class LibraryPage(val label: String, val sym: String) {
     RECENT("Recent", Sym.Schedule),
     FAVOURITES("Favourites", Sym.Star),
     TASKS("Tasks", Sym.Checklist),
+    GRAPH("Graph", Sym.Hub),
 }
 
 @Composable
