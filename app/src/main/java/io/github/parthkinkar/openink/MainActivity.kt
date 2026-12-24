@@ -202,11 +202,15 @@ class MainActivity : ComponentActivity() {
                             EditorScreen(
                                 notebookId = notebookId,
                                 settings = settings,
-                                onClose = { openNotebookId = null },
+                                onClose = { io.github.parthkinkar.openink.ui.NoteJump.clear(); openNotebookId = null },
                                 onOpenSettings = { settingsPage = SettingsPage.MAIN; fullSettings = false; showSettings = true },
                                 onOpenNotebook = { openNotebookId = it },
                                 onOpenAiModels = {
                                     settingsPage = SettingsPage.MAIN; settingsAt = io.github.parthkinkar.openink.ui.SettingsCategory.AI
+                                    fullSettings = true; showSettings = true
+                                },
+                                onOpenHandwritingSettings = {
+                                    settingsPage = SettingsPage.MAIN; settingsAt = io.github.parthkinkar.openink.ui.SettingsCategory.HANDWRITING
                                     fullSettings = true; showSettings = true
                                 },
                             )

@@ -40,6 +40,8 @@ internal fun LinkPickerDialog(
     state: LinkPickerState,
     actions: LinkPickerActions,
     onDismiss: () -> Unit,
+    /** A picture of a page of the picked notebook (null while it's drawn). */
+    pageThumbnail: @Composable (Int) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
 ) {
     val c = Oi.colors
     val target = state.selectedNotebook
@@ -135,7 +137,7 @@ internal fun LinkPickerDialog(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "${target.pageCount} pages",
+                    "${target.pageCount} ${if (target.pageCount == 1) "page" else "pages"}",
                     style = OiType.Meta,
                     color = if (state.selectedPageIndex == null) c.onPrimarySoft else c.textMuted,
                 )
@@ -168,7 +170,11 @@ internal fun LinkPickerDialog(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color.White)
                                 .border(0.5.dp, c.outline, RoundedCornerShape(6.dp)),
-                        )
+                        ) {
+                            pageThumbnail(page.pageIndex)?.let {
+                                androidx.compose.foundation.Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.size(48.dp, 62.dp))
+                            }
+                        }
                         Text(
                             if (page.isCurrentPage) "${page.label} · Here" else page.label,
                             style = OiType.Meta.copy(fontSize = 11.5.sp),
@@ -210,7 +216,7 @@ private fun TargetNotebookRow(nb: NoteLinkTargetUi, onClick: () -> Unit) {
         SymIcon(if (nb.isCanvas) Sym.AllOut else Sym.Description, size = 20.dp, tint = c.primary, filled = true)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(nb.title, style = OiType.LabelStrong.copy(fontSize = 13.5.sp), color = c.text, maxLines = 1)
-            val sub = if (nb.isCanvas) "${nb.folderName} · Infinite canvas (no pages)" else "${nb.folderName} · ${nb.pageCount} pages"
+            val sub = if (nb.isCanvas) "${nb.folderName} · Infinite canvas (no pages)" else "${nb.folderName} · ${nb.pageCount} ${if (nb.pageCount == 1) "page" else "pages"}"
             Text(sub, style = OiType.Meta, color = c.textMuted, maxLines = 1)
         }
         SymIcon(if (nb.isCanvas) Sym.ArrowForward else Sym.ChevronRight, size = 18.dp, tint = c.textMuted)

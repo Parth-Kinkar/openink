@@ -280,6 +280,9 @@ private fun Tool.toolId() = when (this) {
     Tool.TABLE -> ToolId.TABLE
 }
 
+/** A tapped link badge: its page or tile, and where on the screen it was tapped. */
+private class LinkTap(val key: String, val mark: io.github.parthkinkar.openink.model.LinkMarkElement, val x: Float, val y: Float)
+
 @Composable
 fun EditorScreen(
     notebookId: String,
@@ -290,18 +293,6 @@ fun EditorScreen(
     onOpenNotebook: (String) -> Unit,
     /** Settings → AI models, over the notebook (to download a summary model). */
     onOpenAiModels: () -> Unit,
-    relatedNotesState: RelatedNotesUiState? = null,
-    relatedNotesActions: RelatedNotesActions = RelatedNotesActions(),
-    onLinkSelection: (() -> Unit)? = null,
-    onLinkTextBox: (() -> Unit)? = null,
-    linkPickerState: LinkPickerState? = null,
-    linkPickerActions: LinkPickerActions = LinkPickerActions(),
-    tappedLinkPopover: OnPageLinkPopoverUi? = null,
-    tappedLinkActions: OnPageLinkPopoverActions = OnPageLinkPopoverActions(),
-    onDismissTappedLink: () -> Unit = {},
-    backJump: BackJumpUi? = null,
-    onBackJump: (() -> Unit)? = null,
-    onDismissBackJump: () -> Unit = {},
     onOpenHandwritingSettings: () -> Unit = onOpenSettings,
 ) {
     val context = LocalContext.current
@@ -364,6 +355,12 @@ fun EditorScreen(
     /** The focus timer card under its chip / button. */
     var focusCard by remember { mutableStateOf(false) }
     val taskJump = remember(notebookId) { TaskJump.take(notebookId) }
+    // Links to other notes: the page to show when opened through one, what the next link starts
+    // from, the badge being changed, and the badge tapped (with the tap's screen point).
+    val noteJump = remember(notebookId) { NoteJump.take(notebookId) }
+    var linkAnchor by remember { mutableStateOf<InkSurfaceView.LinkAnchor?>(null) }
+    var linkChange by remember { mutableStateOf<Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>?>(null) }
+    var linkTap by remember { mutableStateOf<LinkTap?>(null) }
     /** AI panel (summarize / explain): null = closed, else where it was opened from. */
     var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
@@ -669,9 +666,11 @@ fun EditorScreen(
         if (saved != null) {
             zoomLocked = saved.zoomLocked
             // Reopen where the notebook was left, unless a search result says where to go.
-            if (searchJump == null && taskJump == null) surface.restoreView(saved)
+            if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null) surface.restoreView(saved)
         }
         loaded = true
+        noteJump?.let { j -> j.pageId ?: j.pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } }
+            ?.let { key -> surface.post { surface.showTaskPlace(key, null) } }
         taskJump?.regionKey?.let { key -> surface.post { surface.showTaskPlace(key, taskJump.markId) } }
     }
 
@@ -713,6 +712,46 @@ fun EditorScreen(
                 }
             }
         }
+    }
+
+    // ---- Links to other notes --------------------------------------------------------------------
+
+    SideEffect { surface.onLinkMarkTap = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) } }
+
+    /** Opens a linked or related note, leaving a way back here. */
+    fun followNote(id: String, pageId: String?, pageIndex: Int?) {
+        if (app.library.state.value.notebook(id) == null) return
+        commitTyping()
+        val here = (surface as? PagedCanvasView)?.currentPageIndex()
+        val label = "Back to ${title.ifEmpty { "the last note" }}" + if (here != null) " · p. ${here + 1}" else ""
+        if (id == notebookId) {
+            val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } ?: return
+            NoteJump.push(NoteJump.Back(notebookId, label, here, surface.currentView(zoomLocked), notebookId))
+            surface.showTaskPlace(key, null)
+        } else {
+            NoteJump.push(NoteJump.Back(notebookId, label, here, null, id))
+            NoteJump.open(NoteJump.Target(id, pageId, pageIndex))
+            onOpenNotebook(id)
+        }
+    }
+
+    /** Back to where a link was followed from: that notebook reopens where it was left. */
+    fun jumpBack(back: NoteJump.Back) {
+        commitTyping()
+        NoteJump.pop()
+        if (back.notebookId == notebookId) back.view?.let(surface::restoreView) else onOpenNotebook(back.notebookId)
+    }
+
+    /** Finishes the text box being typed in and picks a note to link it to. */
+    fun linkTextBox() {
+        val ed = textEditing ?: return
+        if (textValue.text.isBlank()) { Toast.makeText(context, "Type something to link first", Toast.LENGTH_SHORT).show(); return }
+        val typed = ed.element.copy(text = textValue.text.trimEnd())
+        val top = typed.cy - typed.height / 2
+        val left = typed.cx - typed.width / 2
+        val area = android.graphics.RectF(left, top, left + TextMeasure.textRight(typed), top + TextMeasure.height(typed))
+        commitText()
+        linkAnchor = InkSurfaceView.LinkAnchor(area, (typed.fontSize * 1.1f).coerceIn(13f, 20f))
     }
 
     // Save when the app goes to the background, and when this screen closes.
@@ -988,7 +1027,7 @@ fun EditorScreen(
             textValue = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
         }),
         textChecklist = textValue.text.lines().filter { it.isNotBlank() }.let { it.isNotEmpty() && it.all(io.github.parthkinkar.openink.tasks.Checklist::isItem) } && textEditing != null,
-        onTextLink = if (textEditing == null) null else onLinkTextBox,
+        onTextLink = if (textEditing == null) null else ::linkTextBox,
         textColor = textColor,
         laser = laser, onLaser = { laser = it },
         sticky = sticky,
@@ -1151,7 +1190,7 @@ fun EditorScreen(
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
-                    onLinkToNote = onLinkSelection,
+                    onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1206,11 +1245,18 @@ fun EditorScreen(
             )
         }
         if (relatedPanel && !tasksPanel && !searching) {
-            RelatedNotesPanel(
-                notebookTitle = title,
-                state = relatedNotesState ?: RelatedNotesUiState(recognitionOff = !settings.handwritingOn),
-                actions = relatedNotesActions,
+            RelatedNotesPanelWired(
+                notebookId = notebookId,
+                title = title,
+                viewOnly = viewOnly,
+                save = { session.flush() },
+                onOpenNote = { id, page -> followNote(id, null, page) },
+                onLink = { id, page ->
+                    surface.addLinkMarkToPage(id, page)
+                    Toast.makeText(context, "Link added at the top of this page", Toast.LENGTH_SHORT).show()
+                },
                 onOpenSettingsHandwriting = { relatedPanel = false; onOpenHandwritingSettings() },
+                onShowInGraph = { commitTyping(); GraphMemory.focusNext = notebookId; onClose() },
                 onClose = { relatedPanel = false },
                 modifier = Modifier
                     .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
@@ -1338,37 +1384,46 @@ fun EditorScreen(
         }
 
         pdfLink?.let { LinkDialog(it, onDismiss = { pdfLink = null }, onOpened = { pdfLink = null }) }
-        if (linkPickerState?.open == true) {
-            LinkPickerDialog(
-                state = linkPickerState,
-                actions = linkPickerActions,
-                onDismiss = linkPickerActions.onDismiss,
+        if (linkAnchor != null || linkChange != null) {
+            val change = linkChange
+            val anchor = linkAnchor
+            LinkPicker(
+                fromNotebookId = notebookId,
+                fromPageId = change?.first?.takeIf { surface is PagedCanvasView } ?: anchor?.let { surface.pageAt(it.area.centerX(), it.area.centerY()) },
+                onDismiss = { linkAnchor = null; linkChange = null },
+                onPick = { id, page ->
+                    linkAnchor = null; linkChange = null
+                    if (change != null) surface.replaceObject(change.first, change.second, change.second.copy(targetNotebookId = id, targetPageId = page))
+                    else if (anchor != null) surface.addLinkMark(anchor, id, page)
+                },
             )
         }
-        tappedLinkPopover?.let { pop ->
-            Box(Modifier.align(Alignment.Center)) {
-                LinkBadgePopover(
-                    state = pop,
-                    viewOnly = viewOnly,
-                    actions = tappedLinkActions,
-                    onDismiss = onDismissTappedLink,
-                )
+        linkTap?.let { tap ->
+            rememberLinkTarget(tap.mark.id, tap.mark.targetNotebookId, tap.mark.targetPageId)?.let { target ->
+                LinkPopoverPlacement(tap.x, tap.y, onDismiss = { linkTap = null }) {
+                    LinkBadgePopover(
+                        state = target,
+                        viewOnly = viewOnly,
+                        actions = OnPageLinkPopoverActions(
+                            onOpen = { followNote(tap.mark.targetNotebookId, tap.mark.targetPageId, null) },
+                            onChange = { linkChange = tap.key to tap.mark },
+                            onRemove = { surface.replaceObject(tap.key, tap.mark, null) },
+                        ),
+                        onDismiss = { linkTap = null },
+                        thumbnail = app.library.state.value.notebook(tap.mark.targetNotebookId)?.let { notebookThumbnail(it) },
+                    )
+                }
             }
         }
-        backJump?.let { jump ->
-            if (loaded && onBackJump != null) {
-                BackJumpPill(
-                    jump = jump,
-                    onJumpBack = onBackJump,
-                    onDismiss = onDismissBackJump,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(
-                            start = 12.dp,
-                            bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 56.dp else 58.dp,
-                        ),
-                )
-            }
+        NoteJump.back(notebookId)?.let { back ->
+            if (loaded) BackJumpPill(
+                jump = BackJumpUi(back.notebookId, back.label, back.page),
+                onJumpBack = { jumpBack(back) },
+                onDismiss = { NoteJump.pop() },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 56.dp else 58.dp),
+            )
         }
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }

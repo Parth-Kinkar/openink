@@ -169,8 +169,6 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onImportPdfs: (List<Uri>, folderId: String?) -> Unit,
     onOpenSettingsAt: (SettingsCategory) -> Unit = { onOpenSettings() },
-    graphState: GraphUiState? = null,
-    graphActions: GraphActions = GraphActions(),
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -187,6 +185,7 @@ fun LibraryScreen(
     val page = LibraryPage.valueOf(pageName)
 
     var query by rememberSaveable { mutableStateOf("") }
+    var tagFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     val taskState by app.tasks.state.collectAsState()
     var tasksView by rememberSaveable { mutableStateOf(TaskViews.TODAY) }
     // Home's "See all", a task on Home, or a reminder: open the Tasks page.
@@ -199,13 +198,21 @@ fun LibraryScreen(
             TaskJump.openPage = null
         }
     }
+    // "Show in graph" in a notebook's Related panel: open the Graph page (which takes the notebook).
+    val askedGraph = GraphMemory.focusNext
+    LaunchedEffect(askedGraph) {
+        if (askedGraph != null) {
+            tagFilter = emptyList(); query = ""
+            pageName = LibraryPage.GRAPH.name
+            if (folderId != null) onOpenFolder(null)
+        }
+    }
     fun openTaskLink(link: io.github.parthkinkar.openink.model.TaskLink) {
         if (state.notebook(link.notebookId) == null) return
         TaskJump.pending = link
         onOpenNotebook(link.notebookId)
     }
     val scrollSpots = rememberSaveable(saver = ScrollSpotsSaver) { mutableMapOf<String, IntArray>() }
-    var tagFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
     val q = query.trim()
 
@@ -605,25 +612,12 @@ fun LibraryScreen(
                         return@Column
                     }
                     if (folder == null && page == LibraryPage.GRAPH && !tagged) {
-                        val fallbackGraph = graphState ?: GraphUiState(
-                            availability = if (state.notebooks.isEmpty()) GraphAvailability.EMPTY_LIBRARY else GraphAvailability.NO_CONNECTIONS,
-                            unconnectedNotes = state.notebooks.map { nb ->
-                                UnconnectedNotebookUi(nb.id, nb.title, pathLabel(nb.folderId))
-                            },
-                            recognitionOff = !settings.handwritingOn,
-                        )
-                        val folderOptions = remember(state.folders) {
-                            listOf(null to "All folders") + state.folders.map { it.id to it.name }
-                        }
-                        GraphPage(
-                            wide = wide,
-                            pad = pad,
-                            state = fallbackGraph,
-                            actions = graphActions,
-                            folderOptions = folderOptions,
-                            onOpenSettingsHandwriting = { onOpenSettingsAt(SettingsCategory.HANDWRITING) },
-                            onOpenSettingsAi = { onOpenSettingsAt(SettingsCategory.AI) },
-                            onOpenNewNotebook = { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) },
+                        GraphPageWired(
+                            wide = wide, pad = pad, lib = state,
+                            onOpenNotebook = onOpenNotebook,
+                            onAddTag = { id -> state.notebook(id)?.let { dialog = DialogState.Tags(Target.NotebookItem(it)) } },
+                            onOpenSettingsAt = onOpenSettingsAt,
+                            onNewNotebook = { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) },
                         )
                         return@Column
                     }

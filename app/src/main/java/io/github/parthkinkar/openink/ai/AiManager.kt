@@ -362,6 +362,13 @@ class AiManager(
         pages.mapIndexed { i, page -> RegionText(page.id, i, text(page.id)) }
     }
 
+    /** Changes whenever the text read from a notebook does. */
+    fun textStamp(notebookId: String): Long = store.stamp(notebookId)
+
+    /** The lines read from a notebook: page id (or [CANVAS_REGION]) → lines. Reads a file: off the main thread. */
+    fun textLines(notebookId: String): Map<String, List<String>> =
+        store.read(notebookId).mapValues { (_, sources) -> sources.values.flatMap { s -> s.lines.map { it.text } } }
+
     // ---- Selecting text ----------------------------------------------------------------------
 
     val canReadInk get() = config.handwritingOn && _state.value.handwriting == ModelState.READY

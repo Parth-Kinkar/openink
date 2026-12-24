@@ -2934,6 +2934,65 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return to.key to mark.id
     }
 
+    // ---- Links to other notes ---------------------------------------------------------------------
+
+    /** What a link badge is put beside: an area in document coordinates and the badge's size. */
+    class LinkAnchor(val area: RectF, val markSize: Float)
+
+    /** The width of region [key], or null where it has none (canvas tiles). */
+    protected open fun regionWidth(key: String): Float? = null
+
+    /** The page under a document point, or null on the infinite canvas. */
+    fun pageAt(docX: Float, docY: Float): String? = regionForNewStroke(docX, docY)?.key?.takeIf { regionWidth(it) != null }
+
+    /** The selection as a place for a link badge, or null with nothing selected. */
+    fun selectionLinkAnchor(): LinkAnchor? {
+        if (selection.isEmpty()) return null
+        val ink = selection.mapNotNull { item -> item.stroke?.let { s -> region(item.key, create = false)?.let { PlacedStroke(s, it.originX, it.originY) } } }
+        val lines = InkLines.group(ink.filter { !Brushes.isHighlighter(it.stroke.brush.family) }).map { it.box.height() }.sorted()
+        val lineH = lines.getOrElse(lines.size / 2) { 22f }
+        val area = RectF(selectionBounds)
+        // A single text box: right after its words, not at the far edge of the box.
+        (selection.singleOrNull()?.element as? TextElement)?.takeIf { it.rotation == 0f }?.let { t ->
+            region(selection.single().key, create = false)?.let { area.right = it.originX + t.cx - t.width / 2 + TextMeasure.textRight(t) }
+        }
+        return LinkAnchor(area, (lineH * 0.7f).coerceIn(LINK_MARK_MIN, LINK_MARK_MAX))
+    }
+
+    /** Puts a link badge at the right of [anchor] (kept on the page). One undo step. */
+    fun addLinkMark(anchor: LinkAnchor, targetNotebookId: String, targetPageId: String?) {
+        val area = anchor.area
+        val to = regionForNewStroke(area.centerX(), area.centerY()) ?: return
+        val size = anchor.markSize
+        val limit = regionWidth(to.key)?.let { to.originX + it - 2f } ?: Float.MAX_VALUE
+        val right = minOf(area.right + size * 1.35f, limit)
+        val left = minOf(area.left, right - size)
+        val height = maxOf(area.height(), size)
+        val mark = io.github.parthkinkar.openink.model.LinkMarkElement(
+            newId(), (left + right) / 2 - to.originX, area.centerY() - to.originY, right - left, height, 0f, targetNotebookId, targetPageId, size,
+        )
+        to.elements.add(mark)
+        clearSelection()
+        ChangeSet().apply { addElement(to.key, mark) }.commit()
+    }
+
+    /** Puts a link badge that belongs to no writing at the top right of the page (or view) on screen. */
+    fun addLinkMarkToPage(targetNotebookId: String, targetPageId: String?) {
+        val (cx, cy, vw, vh) = visibleCenterAndSize().toList()
+        val key = centerRegionKey()
+        val origin = key?.let { regionOrigin(it) }
+        val width = key?.let { regionWidth(it) }
+        val size = LINK_MARK_MAX
+        val right = if (origin != null && width != null) origin.first + width - 14f else cx + vw / 2 - 30f
+        var top = if (origin != null && width != null) origin.second + 14f else cy - vh / 2 + 30f
+        // Below the badges already there.
+        val taken = regionsIn(right - size, top, right, top + 400f).flatMap { r ->
+            r.elements.filterIsInstance<io.github.parthkinkar.openink.model.LinkMarkElement>().map { e -> LinkMarks.circleCenter(e).let { (x, y) -> x + r.originX to y + r.originY } }
+        }
+        while (taken.any { (x, y) -> abs(x - (right - size / 2)) < size && abs(y - (top + size / 2)) < size }) top += size * 1.3f
+        addObject(io.github.parthkinkar.openink.model.LinkMarkElement(newId(), right - size / 2, top + size / 2, size, size, 0f, targetNotebookId, targetPageId, size))
+    }
+
     /** The page in the middle of the screen (null on the infinite canvas). */
     fun centerRegionKey(): String? = viewAnchorKey(toDocX((width + padLeft - padRight) / 2f), toDocY((height + padTop - padBottom) / 2f))
 
@@ -3034,6 +3093,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** A tick was tapped (the editor ticks or unticks its task). */
     var onTaskMarkTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.TaskMarkElement) -> Unit = { _, _ -> }
+    /** A link badge was tapped, at a screen point. */
+    var onLinkMarkTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.LinkMarkElement, x: Float, y: Float) -> Unit = { _, _, _, _ -> }
     private var markTap: (() -> Unit)? = null
     private var markDownX = 0f
     private var markDownY = 0f
@@ -3045,6 +3106,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val slop = 10f * density / scale
         for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
             val hit = TaskMarks.hit(region.elements, x - region.originX, y - region.originY, slop) ?: continue
+            if (!isHidden(hit)) return region.key to hit
+        }
+        return null
+    }
+
+    /** The link badge under a screen point, with its region. */
+    private fun linkMarkAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val slop = 8f * density / scale
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
+            val hit = LinkMarks.hit(region.elements, x - region.originX, y - region.originY, slop) ?: continue
             if (!isHidden(hit)) return region.key to hit
         }
         return null
@@ -3105,8 +3178,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (!stylus && (stylusOnly || viewOnly)) return false // fingers scroll: taps come through watchLongPress
                 if (!viewOnly && (tool == Tool.LASSO || tool == Tool.TEXT)) return false
                 val mark = taskMarkAt(event.x, event.y)
+                val link = if (mark == null) linkMarkAt(event.x, event.y) else null
+                val (tapX, tapY) = event.x to event.y
                 markTap = when {
                     mark != null -> ({ onTaskMarkTap(mark.first, mark.second) })
+                    link != null -> ({ onLinkMarkTap(link.first, link.second, tapX, tapY) })
                     !viewOnly -> checklistAt(event.x, event.y)?.let { (key, box, start) -> { flipChecklist(key, box, start) } }
                     else -> null
                 } ?: return false
@@ -3220,6 +3296,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 } else if (mode == Mode.PAN && quick && hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop) {
                     // A still finger tap on a to-do tick toggles it.
                     taskMarkAt(event.x, event.y)?.let { (key, mark) -> onTaskMarkTap(key, mark); return }
+                    linkMarkAt(event.x, event.y)?.let { (key, mark) -> onLinkMarkTap(key, mark, event.x, event.y); return }
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     // A still finger tap (fingers scroll): the editor checks for a PDF link there.
                     val docX = toDocX(event.x)
@@ -3698,11 +3775,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
         // A pasted tick still belongs to the same task (both copies show its state).
         is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId())
+        is io.github.parthkinkar.openink.model.LinkMarkElement -> copy(id = newId())
     }
 
     private companion object {
         /** Table selection: the column/row strips' thickness, and how far the move / + buttons sit from the corners. */
         const val TABLE_STRIP_DP = 10f
+        /** Link badge sizes, in points. */
+        const val LINK_MARK_MIN = 13f
+        const val LINK_MARK_MAX = 20f
         const val TABLE_BUTTON_OFFSET_DP = 26f
         /** A stroke starting this far outside a ruler edge (or this far on it) follows the edge. */
         const val RULER_REACH_DP = 28f

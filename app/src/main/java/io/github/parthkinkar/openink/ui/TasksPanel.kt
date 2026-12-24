@@ -102,7 +102,7 @@ internal fun EditorTasksPanel(
 
     Box(modifier) {
         Column(
-            Modifier.width(400.dp).fillMaxHeight().shadow(20.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).background(c.card)
+            Modifier.width(400.dp).fillMaxHeight().shadow(20.dp, RoundedCornerShape(26.dp)).blockTouches().clip(RoundedCornerShape(26.dp)).background(c.card)
                 .border(1.dp, c.outline, RoundedCornerShape(26.dp)),
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

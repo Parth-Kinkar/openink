@@ -24,6 +24,9 @@ class SyncState(
     /** The task store's rev last uploaded, and the checksum of Drive's `tasks.json` last seen. */
     var pushedTasksRev: Long = -1,
     var tasksMd5: String? = null,
+    /** The same for the graph choices (`graph.json`). */
+    var pushedGraphRev: Long = -1,
+    var graphMd5: String? = null,
     /** Notebooks deleted here that still have to be moved to Drive's bin (added from the main thread during a run). */
     val pendingDeletes: MutableSet<String> = ConcurrentHashMap.newKeySet(),
     /** Ids deleted on any device, kept in Drive's library copy so other devices delete them too. */
@@ -73,6 +76,7 @@ class SyncState(
         .put("lastSync", lastSync).put("lastError", lastError)
         .put("pushedRev", pushedRev).put("libraryMd5", libraryMd5)
         .put("pushedTasksRev", pushedTasksRev).put("tasksMd5", tasksMd5)
+        .put("pushedGraphRev", pushedGraphRev).put("graphMd5", graphMd5)
         .put("pendingDeletes", JSONArray(pendingDeletes.toList()))
         .put("tombstones", JSONArray(tombstones.toList()))
         .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
@@ -93,6 +97,7 @@ class SyncState(
             lastSync = o.optLong("lastSync"), lastError = o.str("lastError"),
             pushedRev = o.optLong("pushedRev", -1), libraryMd5 = o.str("libraryMd5"),
             pushedTasksRev = o.optLong("pushedTasksRev", -1), tasksMd5 = o.str("tasksMd5"),
+            pushedGraphRev = o.optLong("pushedGraphRev", -1), graphMd5 = o.str("graphMd5"),
             pendingDeletes = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("pendingDeletes")) },
             tombstones = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("tombstones")) },
             notebooks = o.optJSONObject("notebooks")?.let { all ->

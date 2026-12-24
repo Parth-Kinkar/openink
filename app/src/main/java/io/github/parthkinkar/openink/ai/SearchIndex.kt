@@ -46,6 +46,9 @@ class SearchStore(private val dir: File) {
 
     private fun file(id: String) = File(dir, "$id.json")
 
+    /** Changes whenever the notebook's index does (0 = none yet). */
+    fun stamp(id: String): Long = file(id).lastModified()
+
     fun read(id: String): NotebookIndex {
         val file = file(id)
         if (!file.exists()) return emptyMap()

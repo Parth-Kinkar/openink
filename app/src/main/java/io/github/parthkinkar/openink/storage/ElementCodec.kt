@@ -17,6 +17,8 @@ import org.json.JSONObject
  * evolve; an unknown "type" (from a newer app version) is skipped rather than failing the page.
  */
 object ElementCodec {
+    /** The JSON type of a link badge (also searched for in files, to skip those without links). */
+    const val LINK_MARK = "linkMark"
     private const val VERSION = 1
 
     fun encode(elements: List<Element>): String = JSONObject()
@@ -65,6 +67,7 @@ object ElementCodec {
                 .put("font", e.font)
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> o.put("type", "taskMark").put("task", e.taskId).put("mark", e.markSize.toDouble())
+            is io.github.parthkinkar.openink.model.LinkMarkElement -> o.put("type", LINK_MARK).put("target", e.targetNotebookId).put("targetPage", e.targetPageId).put("mark", e.markSize.toDouble())
         }
         return o
     }
@@ -137,6 +140,7 @@ object ElementCodec {
             }
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))
             "taskMark" -> io.github.parthkinkar.openink.model.TaskMarkElement(id, cx, cy, w, h, rot, o.getString("task"), o.optDouble("mark", 14.0).toFloat())
+            LINK_MARK -> io.github.parthkinkar.openink.model.LinkMarkElement(id, cx, cy, w, h, rot, o.getString("target"), if (o.isNull("targetPage")) null else o.getString("targetPage"), o.optDouble("mark", 14.0).toFloat())
             else -> null
         }
     }

@@ -121,6 +121,7 @@ object ElementPainter {
             is StickyElement -> drawSticky(canvas, box, e)
             is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
+            is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
         }
         canvas.restoreToCount(save)
     }
@@ -344,6 +345,10 @@ object TextMeasure {
         isUnderlineText = e.underline
         isStrikeThruText = e.strike
     }
+
+    /** The right end of the words, measured from the box's left edge (a box is often wider than its text). */
+    fun textRight(e: TextElement): Float =
+        layout(e, e.width).let { l -> (0 until l.lineCount).maxOf { l.getLineRight(it) } + 2 * PAD }.coerceAtMost(e.width)
 
     /**
      * The text laid out for a box [boxWidth] wide (inside its margins). Empty text measures as one

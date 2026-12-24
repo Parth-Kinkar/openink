@@ -224,6 +224,28 @@ data class TaskMarkElement(
     val circleY get() = if (height <= markSize * 2.5f) 0f else -height / 2 + markSize * 0.9f
 }
 
+/**
+ * A link to another note, made from a lasso selection or a text box. The box covers what was linked
+ * and the badge at its right edge ([markSize] points across), so lassoing the writing moves the
+ * badge along. Points at a notebook ([targetNotebookId]), or one page of it ([targetPageId]).
+ */
+data class LinkMarkElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val targetNotebookId: String,
+    val targetPageId: String?,
+    val markSize: Float,
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, markSize = markSize * (if (this.width > 0f) width / this.width else 1f))
+
+    /** The badge's centre, relative to the box centre (unrotated). */
+    val circleX get() = width / 2 - markSize / 2
+    val circleY get() = if (height <= markSize * 2.5f) 0f else -height / 2 + markSize * 0.9f
+}
+
 /** Files an element needs besides its JSON (copied along when pasting into another notebook). */
 val Element.assetFiles: List<String>
     get() = when (this) {

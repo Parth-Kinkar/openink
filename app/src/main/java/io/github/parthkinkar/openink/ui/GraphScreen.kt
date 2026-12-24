@@ -4,9 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +25,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +42,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -52,11 +57,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +86,9 @@ internal fun GraphPage(
     onOpenSettingsHandwriting: () -> Unit,
     onOpenSettingsAi: () -> Unit,
     onOpenNewNotebook: () -> Unit,
+    /** A new number shows the whole graph again (first shown, focus or scope changed). */
+    fitKey: Int = 0,
+    thumbnail: @Composable (notebookId: String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
 ) {
     val c = Oi.colors
     var filtersOpen by remember { mutableStateOf(false) }
@@ -89,10 +100,17 @@ internal fun GraphPage(
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    // The free part of the screen: under the controls at the top, above the zoom bar.
+    var headerHeight by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val footerHeight = with(density) { 84.dp.toPx() }
+    val fitMargin = with(density) { 80.dp.toPx() }
+    // A small graph has room for every name, even when it's zoomed out.
+    val small = state.dots.size <= 40
 
     fun zoomLevelFor(z: Float): GraphZoomLevel = when {
-        z < 0.65f -> GraphZoomLevel.FAR
-        z >= 1.4f -> GraphZoomLevel.CLOSE
+        z < (if (small) 0.25f else 0.65f) -> GraphZoomLevel.FAR
+        z >= (if (small) 0.3f else 1.4f) -> GraphZoomLevel.CLOSE
         else -> GraphZoomLevel.MEDIUM
     }
 
@@ -106,14 +124,40 @@ internal fun GraphPage(
         val maxY = state.dots.maxOf { it.y }
         val spanW = (maxX - minX).coerceAtLeast(160f)
         val spanH = (maxY - minY).coerceAtLeast(160f)
-        val fitScale = minOf(canvasSize.width * 0.72f / spanW, canvasSize.height * 0.68f / spanH).coerceIn(0.35f, 2.0f)
+        val freeW = (canvasSize.width - 2 * fitMargin).coerceAtLeast(fitMargin)
+        val freeH = (canvasSize.height - headerHeight - footerHeight - fitMargin).coerceAtLeast(fitMargin)
+        val fitScale = minOf(freeW / spanW, freeH / spanH).coerceIn(MIN_ZOOM, 1.2f)
         val cx = (minX + maxX) / 2f
         val cy = (minY + maxY) / 2f
         zoom = fitScale
-        pan = Offset(canvasSize.width / 2f - cx * fitScale, canvasSize.height / 2f - cy * fitScale)
+        pan = Offset(canvasSize.width / 2f - cx * fitScale, headerHeight + fitMargin / 2 + freeH / 2 - cy * fitScale)
     }
 
-    Box(Modifier.fillMaxSize().background(c.bg)) {
+    /** The zoom buttons: around the middle of the screen. */
+    fun zoomBy(factor: Float) {
+        val to = (zoom * factor).coerceIn(MIN_ZOOM, 3.0f)
+        val centre = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+        pan = centre - (centre - pan) * (to / zoom)
+        zoom = to
+    }
+
+    // Waits for the dots and the size of the screen, then fits once per key.
+    var fitted by remember { mutableStateOf(0) }
+    val canFit = state.dots.isNotEmpty() && canvasSize.width > 0 && headerHeight > 0
+    androidx.compose.runtime.LaunchedEffect(fitKey, canFit) {
+        if (canFit && fitted != fitKey) { fitted = fitKey; zoomToFit() }
+    }
+
+    // Searching brings the first match into view, high enough to clear the keyboard.
+    androidx.compose.runtime.LaunchedEffect(state.searchQuery) {
+        val q = state.searchQuery.trim()
+        if (q.length < 2) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val hit = state.dots.filter { it.label.contains(q, true) }.minByOrNull { if (it.label.startsWith(q, true)) 0 else 1 } ?: return@LaunchedEffect
+        pan = Offset(canvasSize.width / 2f - hit.x * zoom, headerHeight + canvasSize.height * 0.14f - hit.y * zoom)
+    }
+
+    Box(Modifier.fillMaxSize().background(c.bg).clipToBounds()) {
         // ---- Interactive Canvas -------------------------------------------------------
         if (state.availability == GraphAvailability.READY) {
             GraphCanvas(
@@ -122,13 +166,15 @@ internal fun GraphPage(
                 selectedDotId = state.selectedDotId,
                 selectedLine = state.selectedLine,
                 zoom = zoom,
-                pan = pan,
+                pan = { pan },
                 zoomLevel = zoomLevelFor(zoom),
                 searchQuery = state.searchQuery,
                 onSizeChanged = { canvasSize = it },
-                onTransform = { zDelta, panDelta ->
-                    zoom = (zoom * zDelta).coerceIn(0.28f, 3.0f)
-                    pan += panDelta
+                onTransform = { zDelta, panDelta, centre ->
+                    // Zooms around the fingers: the point between them stays under them.
+                    val to = (zoom * zDelta).coerceIn(MIN_ZOOM, 3.0f)
+                    pan = centre - (centre - pan) * (to / zoom) + panDelta
+                    zoom = to
                 },
                 onSelectDot = { actions.onSelectDot(it) },
                 onLongPressDot = { dot ->
@@ -148,7 +194,7 @@ internal fun GraphPage(
 
         // ---- Top floating controls & optional Focus pill / Legend ---------------------
         Column(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = pad, end = pad, top = 20.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth().onSizeChanged { headerHeight = it.height }.padding(start = pad, end = pad, top = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GraphTopControls(
@@ -187,13 +233,15 @@ internal fun GraphPage(
                 }
             }
 
-            if (state.recognitionOff && state.availability == GraphAvailability.READY) {
-                RecognitionOffInlineBanner(onOpenSettingsHandwriting)
+            if (state.recognitionOff && state.availability == GraphAvailability.READY && !GraphMemory.noticeClosed) {
+                RecognitionOffStrip(onOpenSettingsHandwriting) { GraphMemory.noticeClosed = true }
             }
         }
 
         // ---- Filters Popover ----------------------------------------------------------
         if (filtersOpen) {
+            // A tap outside closes the card.
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { filtersOpen = false } })
             Box(
                 Modifier
                     .align(Alignment.TopStart)
@@ -211,7 +259,7 @@ internal fun GraphPage(
 
         // ---- Long-press term menu -----------------------------------------------------
         termMenuDot?.let { dot ->
-            Box(Modifier.align(Alignment.Center)) {
+            LinkPopoverPlacement(dot.x * zoom + pan.x, dot.y * zoom + pan.y, onDismiss = { termMenuDot = null }) {
                 TermContextMenuCard(
                     term = dot.label,
                     onMakeTag = { actions.onMakeTermTag(dot.id); termMenuDot = null },
@@ -241,8 +289,8 @@ internal fun GraphPage(
                 zoomPercent = (zoom * 100).roundToInt(),
                 level = zoomLevelFor(zoom),
                 onFit = ::zoomToFit,
-                onZoomOut = { zoom = (zoom / 1.25f).coerceIn(0.28f, 3.0f) },
-                onZoomIn = { zoom = (zoom * 1.25f).coerceIn(0.28f, 3.0f) },
+                onZoomOut = { zoomBy(0.8f) },
+                onZoomIn = { zoomBy(1.25f) },
                 modifier = Modifier
                     .align(if (zoomAtBottom) Alignment.BottomStart else Alignment.BottomStart)
                     .padding(start = pad, bottom = if (wide) 24.dp else if (state.selectedNotebook == null && state.selectedTerm == null) 24.dp else 430.dp),
@@ -253,6 +301,7 @@ internal fun GraphPage(
         state.selectedNotebook?.let { nb ->
             SelectedNotebookSheet(
                 notebook = nb,
+                thumbnail = thumbnail(nb.notebookId),
                 wide = wide,
                 onOpen = { actions.onOpenNotebook(nb.notebookId, null) },
                 onOpenLink = { nid, page -> actions.onOpenNotebook(nid, page) },
@@ -334,11 +383,12 @@ internal fun GraphCanvas(
     selectedDotId: String?,
     selectedLine: GraphLineUi?,
     zoom: Float,
-    pan: Offset,
+    /** Read while drawing, so panning doesn't rebuild every dot. */
+    pan: () -> Offset,
     zoomLevel: GraphZoomLevel,
     searchQuery: String,
     onSizeChanged: (IntSize) -> Unit,
-    onTransform: (zoomChange: Float, panChange: Offset) -> Unit,
+    onTransform: (zoomChange: Float, panChange: Offset, centre: Offset) -> Unit,
     onSelectDot: (String?) -> Unit,
     onLongPressDot: (GraphDotUi) -> Unit,
     onSelectLine: (GraphLineUi?) -> Unit,
@@ -364,66 +414,86 @@ internal fun GraphCanvas(
         }
     }
 
-    var draggingId by remember { mutableStateOf<String?>(null) }
+    // One handler for every gesture, reading the latest values, so a gesture isn't cut off when the
+    // graph changes under the fingers.
+    val nowDots by rememberUpdatedState(dots)
+    val nowLines by rememberUpdatedState(lines)
+    val nowZoom by rememberUpdatedState(zoom)
+    val nowPan by rememberUpdatedState(pan)
+    val transform by rememberUpdatedState(onTransform)
+    val selectDot by rememberUpdatedState(onSelectDot)
+    val selectLine by rememberUpdatedState(onSelectLine)
+    val longPressDot by rememberUpdatedState(onLongPressDot)
+    val dragDot by rememberUpdatedState(onDragDot)
+
+    fun onScreen(d: GraphDotUi) = Offset(d.x, d.y) * nowZoom + nowPan()
+    /** The nearest dot a finger at [pos] means (at least 24 dp around its middle). */
+    fun dotAt(pos: Offset): GraphDotUi? = nowDots
+        .map { it to (onScreen(it) - pos).getDistance() }
+        .filter { (d, far) -> far <= maxOf(24f, dotHeight(d, false, nowZoom).value / 2 + 6f) * density.density }
+        .minByOrNull { it.second }?.first
+
+    fun lineAt(pos: Offset): GraphLineUi? {
+        val byId = nowDots.associateBy { it.id }
+        return nowLines.mapNotNull { l ->
+            val a = onScreen(byId[l.from] ?: return@mapNotNull null)
+            val b = onScreen(byId[l.to] ?: return@mapNotNull null)
+            l to pointToSegmentDist(pos.x, pos.y, a.x, a.y, b.x, b.y)
+        }.filter { it.second <= 14f * density.density }.minByOrNull { it.second }?.first
+    }
 
     Box(
         modifier
             .fillMaxSize()
             .onSizeChanged(onSizeChanged)
-            .pointerInput(zoom, pan) {
-                detectTransformGestures { _, gesturePan, gestureZoom, _ ->
-                    onTransform(gestureZoom, gesturePan)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val dot = dotAt(down.position)
+                    val slop = viewConfiguration.touchSlop
+                    var moved = false
+                    var several = false
+                    var held = false
+                    val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    var last = down.uptimeMillis
+                    while (true) {
+                        val event = if (!moved && !several && !held) withTimeoutOrNull((deadline - last).coerceAtLeast(1)) { awaitPointerEvent() } else awaitPointerEvent()
+                        if (event == null) {
+                            held = true
+                            if (dot != null) longPressDot(dot)
+                            continue
+                        }
+                        last = event.changes.maxOf { it.uptimeMillis }
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed == 0) {
+                            if (!moved && !several && !held) {
+                                val line = if (dot == null) lineAt(down.position) else null
+                                when {
+                                    dot != null -> selectDot(dot.id)
+                                    line != null -> selectLine(line)
+                                    else -> selectDot(null)
+                                }
+                            }
+                            break
+                        }
+                        if (held) { event.changes.forEach { it.consume() }; continue }
+                        if (pressed > 1) several = true
+                        val by = event.calculatePan()
+                        if (several) transform(event.calculateZoom(), by, event.calculateCentroid(useCurrent = false).takeIf { it != Offset.Unspecified } ?: down.position)
+                        else {
+                            val change = event.changes.first()
+                            if (!moved && (change.position - down.position).getDistance() > slop) {
+                                moved = true
+                                // Catch up with the finger, which went this far before it counted.
+                                val start = change.position - down.position
+                                if (dot != null) dragDot(dot.id, start.x / nowZoom, start.y / nowZoom) else transform(1f, start, change.position)
+                            } else if (moved) {
+                                if (dot != null) dragDot(dot.id, by.x / nowZoom, by.y / nowZoom) else transform(1f, by, change.position)
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
                 }
-            }
-            .pointerInput(dots, lines, zoom, pan) {
-                detectTapGestures(
-                    onTap = { pos ->
-                        val docPos = (pos - pan) / zoom
-                        val hitDot = dots.lastOrNull { d ->
-                            val r = (18f + d.size * 10f) * density.density / zoom.coerceAtLeast(0.5f)
-                            hypot(docPos.x - d.x, docPos.y - d.y) <= r.coerceAtLeast(24f)
-                        }
-                        if (hitDot != null) {
-                            onSelectDot(hitDot.id)
-                            return@detectTapGestures
-                        }
-                        val hitLine = lines.firstOrNull { l ->
-                            val a = dotMap[l.from] ?: return@firstOrNull false
-                            val b = dotMap[l.to] ?: return@firstOrNull false
-                            pointToSegmentDist(docPos.x, docPos.y, a.x, a.y, b.x, b.y) <= (18f / zoom.coerceAtLeast(0.5f))
-                        }
-                        if (hitLine != null) onSelectLine(hitLine) else {
-                            onSelectDot(null)
-                            onSelectLine(null)
-                        }
-                    },
-                    onLongPress = { pos ->
-                        val docPos = (pos - pan) / zoom
-                        val hitDot = dots.lastOrNull { d ->
-                            val r = (22f + d.size * 10f) * density.density / zoom.coerceAtLeast(0.5f)
-                            hypot(docPos.x - d.x, docPos.y - d.y) <= r.coerceAtLeast(26f)
-                        }
-                        if (hitDot != null) onLongPressDot(hitDot)
-                    },
-                )
-            }
-            .pointerInput(dots, zoom, pan) {
-                detectDragGestures(
-                    onDragStart = { start ->
-                        val docPos = (start - pan) / zoom
-                        draggingId = dots.lastOrNull { d ->
-                            val r = (22f + d.size * 10f) * density.density / zoom.coerceAtLeast(0.5f)
-                            hypot(docPos.x - d.x, docPos.y - d.y) <= r.coerceAtLeast(26f)
-                        }?.id
-                    },
-                    onDrag = { change, dragAmount ->
-                        val id = draggingId ?: return@detectDragGestures
-                        change.consume()
-                        onDragDot(id, dragAmount.x / zoom, dragAmount.y / zoom)
-                    },
-                    onDragEnd = { draggingId = null },
-                    onDragCancel = { draggingId = null },
-                )
             },
     ) {
         val green = aiGreen()
@@ -433,20 +503,21 @@ internal fun GraphCanvas(
         val folderDash = remember(density) { with(density) { PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 4.dp.toPx())) } }
 
         Canvas(Modifier.fillMaxSize()) {
+            val pan = pan()
             lines.forEach { l ->
                 val from = dotMap[l.from] ?: return@forEach
                 val to = dotMap[l.to] ?: return@forEach
                 val p1 = Offset(from.x * zoom + pan.x, from.y * zoom + pan.y)
                 val p2 = Offset(to.x * zoom + pan.x, to.y * zoom + pan.y)
                 val isLineSelected = selectedLine == l
-                val highlighted = isLineSelected || (neighbourIds == null) ||
+                val highlighted = isLineSelected || (neighbourIds == null && searchQuery.isBlank()) ||
                     (selectedDotId != null && (l.from == selectedDotId || l.to == selectedDotId))
                 val alpha = if (highlighted) 0.95f else 0.18f
 
                 val strokeColor = when {
                     isLineSelected -> c.primary
                     l.kind == GraphEdgeKind.MY_LINK -> c.primary
-                    l.kind == GraphEdgeKind.TAG -> (from.colorArgb ?: to.colorArgb)?.let(::Color) ?: tagDotOrange
+                    l.kind == GraphEdgeKind.TAG -> (if (from.kind == GraphNodeKind.TAG) from.colorArgb else to.colorArgb)?.let(::Color) ?: tagDotOrange
                     l.kind == GraphEdgeKind.AI_TOPIC -> green
                     l.kind == GraphEdgeKind.FOLDER -> c.outline
                     else -> c.textMuted
@@ -464,7 +535,7 @@ internal fun GraphCanvas(
                 // Directional arrowhead for My links so direction shows without colour alone.
                 if (l.kind == GraphEdgeKind.MY_LINK) {
                     val angle = atan2(p2.y - p1.y, p2.x - p1.x)
-                    val endRadius = (18f + to.size * 9f).dp.toPx() * zoom.coerceIn(0.6f, 1.3f)
+                    val endRadius = (dotHeight(to, to.id == selectedDotId, zoom) / 2 + 3.dp).toPx()
                     val tip = Offset(p2.x - cos(angle) * endRadius, p2.y - sin(angle) * endRadius)
                     val arrowLen = 10.dp.toPx()
                     val wing1 = Offset(tip.x - cos(angle - PI.toFloat() / 6f) * arrowLen, tip.y - sin(angle - PI.toFloat() / 6f) * arrowLen)
@@ -476,12 +547,12 @@ internal fun GraphCanvas(
         }
 
         // Render dot nodes as positioned composables so labels & distinct glyphs read sharply.
+        // While searching, only the matches stand out.
+        val searching = searchQuery.isNotBlank() && dots.any { it.label.contains(searchQuery.trim(), ignoreCase = true) }
         dots.forEach { d ->
-            val screenX = d.x * zoom + pan.x
-            val screenY = d.y * zoom + pan.y
             val isSelected = d.id == selectedDotId
             val isSearchHit = searchQuery.isNotBlank() && d.label.contains(searchQuery.trim(), ignoreCase = true)
-            val dimmed = neighbourIds != null && d.id !in neighbourIds && !isSearchHit
+            val dimmed = !isSearchHit && (if (neighbourIds != null) d.id !in neighbourIds else searching)
             val showLabel = isSelected || isSearchHit || d.isHub || zoomLevel == GraphZoomLevel.CLOSE ||
                 (zoomLevel == GraphZoomLevel.MEDIUM && (d.kind != GraphNodeKind.NOTEBOOK || d.connectionCount >= 2 || (neighbourIds != null && d.id in neighbourIds)))
 
@@ -493,12 +564,44 @@ internal fun GraphCanvas(
                 showLabel = showLabel,
                 zoom = zoom,
                 onClick = { onSelectDot(d.id) },
-                modifier = Modifier.offset {
-                    val half = (48 * zoom.coerceIn(0.75f, 1.3f)).roundToInt()
-                    IntOffset((screenX - half).roundToInt(), (screenY - half / 2).roundToInt())
+                // The shape's middle (not the label's) sits on the dot's place.
+                modifier = Modifier.layout { measurable, _ ->
+                    val item = measurable.measure(androidx.compose.ui.unit.Constraints())
+                    val half = dotHeight(d, isSelected, zoom).toPx() / 2
+                    layout(0, 0) {
+                        val at = pan()
+                        item.place((d.x * zoom + at.x - item.width / 2f).roundToInt(), (d.y * zoom + at.y - half).roundToInt())
+                    }
                 },
             )
         }
+    }
+}
+
+private const val MIN_ZOOM = 0.12f
+
+private fun notebookDiameter(dot: GraphDotUi, zoom: Float): Dp = ((24f + dot.size * 18f) * zoom.coerceIn(0.5f, 1.3f)).coerceIn(14f, 66f).dp
+
+/** Height of a dot's shape, without its label. */
+private fun dotHeight(dot: GraphDotUi, selected: Boolean, zoom: Float): Dp = when (dot.kind) {
+    GraphNodeKind.NOTEBOOK -> notebookDiameter(dot, zoom) + if (selected) 14.dp else 0.dp
+    GraphNodeKind.TAG, GraphNodeKind.AI_TOPIC -> 32.dp
+    GraphNodeKind.KEY_TERM, GraphNodeKind.FOLDER -> 30.dp
+}
+
+/** One line saying that writing and PDFs aren't read, so they give no key terms. */
+@Composable
+private fun RecognitionOffStrip(onOpenSettings: () -> Unit, onClose: () -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.clip(RoundedCornerShape(22.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(22.dp)).padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SymIcon(Sym.Info, size = 18.dp, tint = aiOrange())
+        Text("Handwriting recognition is off, so key terms come from typed text only", style = OiType.Meta.copy(fontSize = 12.5.sp), color = c.text, modifier = Modifier.weight(1f, fill = false))
+        Text("Turn on", style = OiType.Button.copy(fontSize = 12.5.sp), color = c.primary, modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onOpenSettings).padding(horizontal = 12.dp, vertical = 13.dp))
+        OiIconButton(Sym.Close, "Close", onClose, size = 44.dp, iconSize = 18.dp)
     }
 }
 
@@ -519,13 +622,16 @@ private fun GraphNodeItem(
     val dotColor = dot.colorArgb?.let(::Color) ?: c.primary
 
     Column(
-        modifier.alpha(alpha).clickable(onClick = onClick),
+        modifier.alpha(alpha).widthIn(max = 190.dp).semantics(mergeDescendants = true) {
+            contentDescription = dot.label
+            onClick { onClick(); true }
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (dot.kind) {
             GraphNodeKind.NOTEBOOK -> {
-                val diameter = ((24f + dot.size * 18f) * zoom.coerceIn(0.7f, 1.3f)).coerceIn(22f, 66f).dp
+                val diameter = notebookDiameter(dot, zoom)
                 Box(
                     Modifier
                         .size(if (selected) diameter + 14.dp else diameter)
@@ -830,6 +936,7 @@ private fun ZoomBarPill(
         modifier
             .height(40.dp)
             .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.dp, c.outline, shape)
@@ -847,7 +954,7 @@ private fun ZoomBarPill(
         }
         Box(Modifier.size(1.dp, 16.dp).background(c.outline))
         OiIconButton(Sym.Remove, "Zoom out", onZoomOut, size = 28.dp, iconSize = 17.dp, background = Color.Transparent, tint = c.textMuted)
-        Text("$zoomPercent% · ${level.label}", style = OiType.Button.copy(fontSize = 12.5.sp), color = c.text)
+        Text("$zoomPercent%", style = OiType.Button.copy(fontSize = 12.5.sp), color = c.text)
         OiIconButton(Sym.Add, "Zoom in", onZoomIn, size = 28.dp, iconSize = 17.dp, background = Color.Transparent, tint = c.textMuted)
     }
 }
@@ -867,6 +974,7 @@ private fun GraphFiltersPopover(
         Modifier
             .width(324.dp)
             .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.dp, c.outline, shape)
@@ -983,6 +1091,7 @@ private fun TappedLinePopoverCard(
         modifier
             .width(300.dp)
             .shadow(14.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.5.dp, c.primary, shape)
@@ -1032,6 +1141,7 @@ private fun TermContextMenuCard(
         Modifier
             .width(220.dp)
             .shadow(14.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.dp, c.outline, shape)
@@ -1052,6 +1162,7 @@ private fun TermContextMenuCard(
 @Composable
 private fun SelectedNotebookSheet(
     notebook: GraphSelectedNotebookUi,
+    thumbnail: androidx.compose.ui.graphics.ImageBitmap?,
     wide: Boolean,
     onOpen: () -> Unit,
     onOpenLink: (String, Int?) -> Unit,
@@ -1068,6 +1179,7 @@ private fun SelectedNotebookSheet(
         modifier
             .then(if (wide) Modifier.width(344.dp).heightIn(max = 760.dp) else Modifier.fillMaxWidth().heightIn(max = 420.dp))
             .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.dp, c.outline, shape)
@@ -1080,7 +1192,8 @@ private fun SelectedNotebookSheet(
         }
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(46.dp, 60.dp).clip(RoundedCornerShape(8.dp)).background(c.desk).border(1.dp, c.outline, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                SymIcon(Sym.Description, size = 22.dp, tint = c.primary)
+                if (thumbnail != null) androidx.compose.foundation.Image(thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.size(46.dp, 60.dp))
+                else SymIcon(Sym.Description, size = 22.dp, tint = c.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(notebook.title, style = OiType.Section.copy(fontSize = 17.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1179,6 +1292,7 @@ private fun SelectedTermOrTagSheet(
         modifier
             .then(if (wide) Modifier.width(344.dp).heightIn(max = 600.dp) else Modifier.fillMaxWidth().heightIn(max = 420.dp))
             .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .blockTouches()
             .clip(shape)
             .background(c.card)
             .border(1.dp, c.outline, shape)
@@ -1191,7 +1305,7 @@ private fun SelectedTermOrTagSheet(
                 if (term.kind == GraphNodeKind.KEY_TERM) {
                     Text("#", style = OiType.Section.copy(fontSize = 18.sp), color = c.onPrimarySoft)
                 } else {
-                    SymIcon(if (term.kind == GraphNodeKind.AI_TOPIC) Sym.AutoAwesome else Sym.Sell, size = 20.dp, tint = term.colorArgb?.let(::Color) ?: c.onPrimarySoft, filled = true)
+                    SymIcon(when (term.kind) { GraphNodeKind.AI_TOPIC -> Sym.AutoAwesome; GraphNodeKind.FOLDER -> Sym.Folder; else -> Sym.Sell }, size = 20.dp, tint = term.colorArgb?.let(::Color) ?: c.onPrimarySoft, filled = true)
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -1203,8 +1317,8 @@ private fun SelectedTermOrTagSheet(
 
         if (term.kind == GraphNodeKind.KEY_TERM) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OiButton("Make it a tag", onClick = onMakeTag, sym = Sym.Sell, modifier = Modifier.weight(1f))
-                OiButton("Hide this term", onClick = onHide, kind = OiButtonKind.Secondary, sym = Sym.VisibilityOff, modifier = Modifier.weight(1f))
+                OiButton("Make a tag", onClick = onMakeTag, sym = Sym.Sell, modifier = Modifier.weight(1f))
+                OiButton("Hide term", onClick = onHide, kind = OiButtonKind.Secondary, sym = Sym.VisibilityOff, modifier = Modifier.weight(1f))
             }
         }
 

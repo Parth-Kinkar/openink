@@ -434,6 +434,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun regionNumber(key: String): Int? = pages.indexOfFirst { it.page.id == key }.takeIf { it >= 0 }?.plus(1)
 
+    override fun regionWidth(key: String): Float? = pages.firstOrNull { it.page.id == key }?.page?.style?.width
+
     override fun showRegionStart(key: String) = goToPage(pages.indexOfFirst { it.page.id == key })
 
     override fun region(key: String, create: Boolean): RegionAccess? {

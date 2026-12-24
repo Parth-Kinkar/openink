@@ -47,6 +47,10 @@ class OpeninkApp : Application() {
     lateinit var ai: AiManager
         private set
 
+    /** What connects the notes: links, key terms (Graph page, Related notes panel). */
+    lateinit var graph: io.github.parthkinkar.openink.graph.GraphManager
+        private set
+
     /** Optional AI models (summaries, explanations): downloads, imports, speed tests. */
     lateinit var models: ModelManager
         private set
@@ -80,6 +84,8 @@ class OpeninkApp : Application() {
         sync = SyncManager(this, appScope)
         updates = UpdateManager(this, settings, appScope)
         ai = AiManager(this, settings, library, notebookStore, appScope)
+        graph = io.github.parthkinkar.openink.graph.GraphManager(this, library, notebookStore, ai, appScope)
+        graph.store.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         models = ModelManager(this, settings, appScope)
         cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }

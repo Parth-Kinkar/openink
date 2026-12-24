@@ -6,6 +6,7 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.graph.GraphStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +134,7 @@ class SyncEngine(
         sendDeletes(drive, remoteZips)
         pushLibrary(drive)
         syncTasks(drive, dataFiles.firstOrNull { it.props[KIND] == "tasks" })
+        syncGraph(drive, dataFiles.firstOrNull { it.props[KIND] == "graph" })
 
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
@@ -290,6 +292,28 @@ class SyncEngine(
             tmp.delete()
             st.tasksMd5 = uploaded.md5
             st.pushedTasksRev = current.rev
+            save()
+        }
+    }
+
+    /** Hidden key terms: one small `graph.json` in the data folder, merged like the to-do list. */
+    private suspend fun syncGraph(drive: DriveApi, remote: DriveApi.DFile?) {
+        val store = app.graph.store
+        if (remote != null && remote.md5 != st.graphMd5) {
+            val parsed = GraphStore.parse(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { store.merge(parsed) }
+            st.graphMd5 = remote.md5
+            if (store.state.value.terms == parsed.terms) st.pushedGraphRev = store.state.value.rev
+            save()
+        }
+        val current = store.state.value
+        if (remote == null && current.terms.isEmpty()) return
+        if (remote == null || current.rev != st.pushedGraphRev) {
+            val tmp = temp("graph.json").apply { writeText(GraphStore.toJson(current).toString()) }
+            val uploaded = drive.upload(tmp, "graph.json", "application/json", st.dataId!!, mapOf(KIND to "graph"), remote?.id)
+            tmp.delete()
+            st.graphMd5 = uploaded.md5
+            st.pushedGraphRev = current.rev
             save()
         }
     }

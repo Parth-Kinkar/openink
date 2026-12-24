@@ -61,6 +61,7 @@ internal fun RelatedNotesPanel(
                 .width(400.dp)
                 .fillMaxHeight()
                 .shadow(20.dp, RoundedCornerShape(26.dp))
+                .blockTouches()
                 .clip(RoundedCornerShape(26.dp))
                 .background(c.card)
                 .border(1.dp, c.outline, RoundedCornerShape(26.dp)),
@@ -153,6 +154,7 @@ internal fun RelatedNotesPanel(
                         state.related.forEach { item ->
                             RelatedSuggestionRow(
                                 item = item,
+                                canLink = state.canLinkCurrentPage,
                                 onOpen = { actions.onOpenNote(item.notebookId, item.pageNumber) },
                                 onLink = { actions.onLinkToNote(item) },
                             )
@@ -206,7 +208,7 @@ private fun RelatedLinkRow(item: RelatedNoteItemUi, sym: String, onClick: () -> 
 }
 
 @Composable
-private fun RelatedSuggestionRow(item: RelatedNoteItemUi, onOpen: () -> Unit, onLink: () -> Unit) {
+private fun RelatedSuggestionRow(item: RelatedNoteItemUi, canLink: Boolean, onOpen: () -> Unit, onLink: () -> Unit) {
     val c = Oi.colors
     val pageLabel = item.pageNumber?.let { "${item.title} · p. ${it + 1}" } ?: item.title
     Row(
@@ -226,7 +228,7 @@ private fun RelatedSuggestionRow(item: RelatedNoteItemUi, onOpen: () -> Unit, on
                 Text(item.reason, style = OiType.Meta, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(
+        if (canLink) Row(
             Modifier
                 .height(30.dp)
                 .clip(RoundedCornerShape(15.dp))
@@ -341,6 +343,7 @@ internal fun LinkBadgePopover(
     actions: OnPageLinkPopoverActions,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    thumbnail: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     val c = Oi.colors
     val shape = RoundedCornerShape(18.dp)
@@ -370,7 +373,8 @@ internal fun LinkBadgePopover(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(38.dp, 48.dp).clip(RoundedCornerShape(8.dp)).background(c.desk).border(1.dp, c.outline, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                    SymIcon(Sym.Description, size = 18.dp, tint = c.primary)
+                    if (thumbnail != null) androidx.compose.foundation.Image(thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.size(38.dp, 48.dp))
+                    else SymIcon(Sym.Description, size = 18.dp, tint = c.primary)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(state.targetTitle, style = OiType.CardTitle.copy(fontSize = 14.5.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -380,7 +384,7 @@ internal fun LinkBadgePopover(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OiPill(onClick = { actions.onOpen(); onDismiss() }, background = c.primary, height = 34.dp, padding = PaddingValues(horizontal = 14.dp), modifier = Modifier.weight(1f)) {
-                    Text("Open", style = OiType.Button.copy(fontSize = 12.5.sp), color = c.onPrimary)
+                    Text("Open", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = OiType.Button.copy(fontSize = 12.5.sp), color = c.onPrimary)
                 }
                 if (!viewOnly) {
                     OiPill(onClick = { actions.onChange(); onDismiss() }, background = c.field, height = 34.dp, padding = PaddingValues(horizontal = 12.dp)) {
@@ -432,3 +436,32 @@ internal fun Modifier.drawDashedBorder(color: Color, radiusDp: Float): Modifier 
         style = Stroke(width = strokePx, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
     )
 }
+
+/** Places the link popover under a tapped badge ([x], [y] in the surrounding box; above it near the bottom edge); a tap outside closes it. */
+@Composable
+internal fun LinkPopoverPlacement(x: Float, y: Float, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.roundToPx() }
+    val position = androidx.compose.runtime.remember(x, y, gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                val left = (anchorBounds.left + x.toInt() - popupContentSize.width / 2).coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+                val at = anchorBounds.top + y.toInt()
+                val below = at + gap
+                val top = if (below + popupContentSize.height <= windowSize.height) below else at - gap - popupContentSize.height
+                return androidx.compose.ui.unit.IntOffset(left, maxOf(0, top))
+            }
+        }
+    }
+    androidx.compose.ui.window.Popup(position, onDismissRequest = onDismiss, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        // Room for the shadow, which the popup's window would cut off.
+        Box(Modifier.padding(14.dp)) { content() }
+    }
+}
+
+/** Keeps touches on a floating card from reaching the page or graph under it. */
+@Composable
+internal fun Modifier.blockTouches(): Modifier =
+    clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}

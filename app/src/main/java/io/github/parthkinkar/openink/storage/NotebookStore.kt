@@ -216,6 +216,26 @@ class NotebookStore(root: File) {
         return found
     }
 
+    /** The files holding objects (text boxes, pictures, badges…) of a notebook's pages or tiles. */
+    fun objectFiles(id: String): List<File> = listOf("pages", "tiles").flatMap { folder ->
+        File(dir(id), folder).listFiles().orEmpty().filter { it.name.endsWith(OBJECTS) }
+    }
+
+    /** Changes whenever the notebook's page list does. */
+    fun infoStamp(id: String): Long = docFile(id).let { it.lastModified() * 31 + it.length() }
+
+    /** Changes the objects of a page ([pageId]) or of canvas tile [tile] of a notebook that isn't open. */
+    fun editElements(id: String, pageId: String?, tile: String, edit: (List<Element>) -> List<Element>) {
+        val file = File(dir(id), if (pageId != null) "pages/$pageId$OBJECTS" else "tiles/$tile$OBJECTS")
+        file.parentFile?.mkdirs()
+        // A file that can't be read is left alone, so nothing on the page is lost.
+        val existing = if (file.exists()) ElementCodec.decode(file.readText()) else emptyList()
+        writeElementsFile(file, edit(existing))
+    }
+
+    /** The page id or tile key an [objectFiles] file belongs to. */
+    fun regionOf(file: File): String = file.name.removeSuffix(OBJECTS)
+
     private fun readElementsFile(file: File): List<Element> =
         if (file.exists()) runCatching { ElementCodec.decode(file.readText()) }.getOrDefault(emptyList()) else emptyList()
 
