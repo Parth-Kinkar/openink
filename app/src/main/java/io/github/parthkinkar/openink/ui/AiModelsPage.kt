@@ -1,14 +1,19 @@
 package io.github.parthkinkar.openink.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,15 +39,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -76,22 +86,87 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-// Settings → AI models in the 2.0 look (FigCraft page "Settings": "Settings · AI Models · …" frames,
-// "States & Variants", and the "Overlay / …" menus and dialogs).
+// Settings → AI models in the 2.0 look (FigCraft pages "Settings rebuild" and "AI model list").
+
+enum class ModelListFetchPhase { NOT_FETCHED, FETCHING, FAILED, READY }
+
+enum class ModelSizeFilter(val label: String) {
+    ALL("All"),
+    SMALL("Small (< 1.5 GB)"),
+    MEDIUM("Medium"),
+    LARGE("Large"),
+}
+
+@Immutable
+data class ModelListUiState(
+    val phase: ModelListFetchPhase = ModelListFetchPhase.NOT_FETCHED,
+    val totalCount: Int = 0,
+    val updatedLabel: String? = null,
+    val error: String? = null,
+    val showAll: Boolean = false,
+    val sizeFilter: ModelSizeFilter = ModelSizeFilter.ALL,
+)
+
+@Immutable
+data class ModelListItemUi(
+    val id: String,
+    val name: String,
+    val maker: String,
+    val sizeBytes: Long,
+    val sizeLabel: String,
+    val bestFor: String,
+    val memoryLabel: String,
+    val languages: String,
+    val licence: String,
+    val fit: Fit,
+    val tested: Boolean,
+    val downloaded: Boolean,
+    val selected: Boolean,
+    val status: ModelStatus,
+    val speedResult: SpeedResult? = null,
+    val isTestingSpeed: Boolean = false,
+    val anyTestingSpeed: Boolean = false,
+    val needsNewerApp: Boolean = false,
+    val huggingFaceUrl: String? = null,
+    val imported: Boolean = false,
+    val entry: ModelEntry? = null,
+)
+
+@Immutable
+data class ModelListActions(
+    val onFetch: () -> Unit = {},
+    val onCancelFetch: () -> Unit = {},
+    val onSelect: (ModelListItemUi) -> Unit = {},
+    val onToggleShowAll: (Boolean) -> Unit = {},
+    val onSizeFilter: (ModelSizeFilter) -> Unit = {},
+    val onDownload: (ModelListItemUi) -> Unit = {},
+    val onPause: (ModelListItemUi) -> Unit = {},
+    val onCancelDownload: (ModelListItemUi) -> Unit = {},
+    val onDelete: (ModelListItemUi) -> Unit = {},
+    val onSpeedTest: (ModelListItemUi) -> Unit = {},
+    val onOpenHuggingFace: (ModelListItemUi) -> Unit = {},
+)
 
 /**
  * Full-screen Settings → AI models (used standalone from the editor's "Open AI models" link;
  * in Library Settings this same content lives inside the AI category).
  */
 @Composable
-fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> Unit) {
+fun AiModelsPage(
+    settings: AppSettings,
+    repo: SettingsRepository,
+    onBack: () -> Unit,
+    liveListState: ModelListUiState? = null,
+    liveModels: List<ModelListItemUi>? = null,
+    listActions: ModelListActions? = null,
+) {
     SettingsPageFrame("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack, trailing = { PrivacyBadge() }) { wide ->
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.fillMaxWidth().then(if (wide) Modifier.widthIn(max = 760.dp) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                AiCategoryContent(settings, repo, wide = wide)
+                AiCategoryContent(settings, repo, wide = wide, liveListState = liveListState, liveModels = liveModels, listActions = listActions)
             }
         }
     }
@@ -99,7 +174,14 @@ fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> 
 
 /** Single-column AI settings content shared by [AiModelsPage] and Settings → AI category. */
 @Composable
-internal fun AiCategoryContent(settings: AppSettings, repo: SettingsRepository, wide: Boolean = true) {
+internal fun AiCategoryContent(
+    settings: AppSettings,
+    repo: SettingsRepository,
+    wide: Boolean = true,
+    liveListState: ModelListUiState? = null,
+    liveModels: List<ModelListItemUi>? = null,
+    listActions: ModelListActions? = null,
+) {
     val models = (LocalContext.current.applicationContext as OpeninkApp).models
     val state by models.state.collectAsState()
     var device by remember { mutableStateOf(models.device()) }
@@ -110,7 +192,7 @@ internal fun AiCategoryContent(settings: AppSettings, repo: SettingsRepository, 
             device = models.device()
         }
     }
-    OnDeviceModels(settings, repo, models, state, device, wide = wide)
+    OnDeviceModels(settings, repo, models, state, device, wide = wide, liveListState = liveListState, liveModels = liveModels, listActions = listActions)
     CloudAiSection(settings, repo, wide = wide)
 }
 
@@ -154,6 +236,9 @@ private fun OnDeviceModels(
     state: ModelsState,
     device: DeviceInfo,
     wide: Boolean,
+    liveListState: ModelListUiState?,
+    liveModels: List<ModelListItemUi>?,
+    listActions: ModelListActions?,
 ) {
     val scope = rememberCoroutineScope()
     SettingsBlock("On this tablet") {
@@ -177,7 +262,19 @@ private fun OnDeviceModels(
         }
     }
     ModelTask.entries.forEach { task ->
-        SettingsBlock(task.title, taskHint(task)) { TaskCard(task, settings, repo, models, state, device) }
+        SettingsBlock(task.title, taskHint(task)) {
+            TaskCard(
+                task = task,
+                settings = settings,
+                repo = repo,
+                models = models,
+                state = state,
+                device = device,
+                liveListState = liveListState,
+                liveModels = liveModels,
+                listActions = listActions,
+            )
+        }
         ImportFooter(task, models, state, wide, onImported = repo::setSummaryModel)
     }
 }
@@ -206,6 +303,43 @@ private fun taskHint(task: ModelTask) = when (task) {
     ModelTask.SUMMARY -> "Writes summaries of your notes and explains selected text (handwriting, typed text and PDF text): the sparkle button in a notebook, on the lasso bar, or on selected text."
 }
 
+private fun inferMaker(e: ModelEntry): String = when {
+    e.imported != null -> "Imported file"
+    e.licence.contains("Google", ignoreCase = true) -> "Google"
+    e.licence.contains("Alibaba", ignoreCase = true) -> "Alibaba Qwen"
+    e.licence.contains("Microsoft", ignoreCase = true) -> "Microsoft"
+    e.licence.contains("Meta", ignoreCase = true) -> "Meta"
+    else -> "Hugging Face"
+}
+
+private fun inferHfUrl(e: ModelEntry): String? {
+    val raw = e.catalog?.url ?: return null
+    return if ("/resolve/" in raw) raw.substringBefore("/resolve/") else raw
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        Toast.makeText(context, "Couldn't open browser", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun ModelListItemUi.matchesSizeFilter(filter: ModelSizeFilter): Boolean = when (filter) {
+    ModelSizeFilter.ALL -> true
+    ModelSizeFilter.SMALL -> sizeBytes < 1_500_000_000L
+    ModelSizeFilter.MEDIUM -> sizeBytes in 1_500_000_000L..3_000_000_000L
+    ModelSizeFilter.LARGE -> sizeBytes > 3_000_000_000L
+}
+
+private fun ModelListItemUi.isActiveDownload(): Boolean =
+    status.phase == Phase.DOWNLOADING || status.phase == Phase.WAITING || status.phase == Phase.CHECKING || status.phase == Phase.PAUSED
+
+@Composable
+private fun FullRule() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Oi.colors.outline))
+}
+
 @Composable
 private fun TaskCard(
     task: ModelTask,
@@ -214,7 +348,11 @@ private fun TaskCard(
     models: ModelManager,
     state: ModelsState,
     device: DeviceInfo,
+    liveListState: ModelListUiState? = null,
+    liveModels: List<ModelListItemUi>? = null,
+    listActions: ModelListActions? = null,
 ) {
+    val context = LocalContext.current
     val entries = models.entries(task, state)
     val recommended = FitRules.recommended(task, device)
     val chosen = entries.firstOrNull { it.key == settings.summaryModel } ?: entries.firstOrNull { it.key == recommended?.id } ?: entries.first()
@@ -222,74 +360,562 @@ private fun TaskCard(
         val f = FitRules.fit(e.memoryMb, e.sizeBytes, models.isReady(e, state), device)
         return if (f == Fit.WORKS && e.catalog != null && e.catalog == recommended) Fit.RECOMMENDED else f
     }
-    AiCard {
-        ModelPicker(task, entries, chosen, ::fitOf, { models.isReady(it, state) }, onPick = { repo.setSummaryModel(it.key) })
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Oi.colors.outline))
-        ModelDetails(chosen, fitOf(chosen), models, state, settings)
+
+    val builtInItems = entries.map { e ->
+        val ready = models.isReady(e, state)
+        val status = e.catalog?.let { state.statuses[it.id] } ?: ModelStatus(Phase.READY, e.sizeBytes, e.sizeBytes)
+        ModelListItemUi(
+            id = e.key,
+            name = e.name,
+            maker = inferMaker(e),
+            sizeBytes = e.sizeBytes,
+            sizeLabel = formatBytes(e.sizeBytes),
+            bestFor = e.bestFor,
+            memoryLabel = "about ${formatBytes(e.memoryMb * 1_048_576L)}" + if (e.imported != null) " (estimate)" else "",
+            languages = e.languages,
+            licence = e.licence,
+            fit = fitOf(e),
+            tested = e.catalog != null,
+            downloaded = ready,
+            selected = e.key == chosen.key,
+            status = status,
+            speedResult = state.speed[e.key],
+            isTestingSpeed = state.testing == e.key,
+            anyTestingSpeed = state.testing != null,
+            needsNewerApp = false,
+            huggingFaceUrl = inferHfUrl(e),
+            imported = e.imported != null,
+            entry = e,
+        )
     }
-}
 
-// ---- The model picker ---------------------------------------------------------------------------
+    val items = liveModels ?: builtInItems
+    val listState = liveListState ?: ModelListUiState(phase = ModelListFetchPhase.NOT_FETCHED, totalCount = items.size)
+    val actions = listActions ?: ModelListActions(
+        onSelect = { item -> repo.setSummaryModel(item.id) },
+    )
 
-@Composable
-private fun ModelPicker(
-    task: ModelTask,
-    entries: List<ModelEntry>,
-    chosen: ModelEntry,
-    fitOf: (ModelEntry) -> Fit,
-    ready: (ModelEntry) -> Boolean,
-    onPick: (ModelEntry) -> Unit,
-) {
-    val c = Oi.colors
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).background(c.field)
-                .border(1.dp, c.outline, RoundedCornerShape(14.dp)).clickable { open = true }
-                .padding(start = 16.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    var localShowAll by rememberSaveable { mutableStateOf(listState.showAll) }
+    var localFilter by rememberSaveable { mutableStateOf(listState.sizeFilter) }
+    val showAll = if (liveListState != null) liveListState.showAll else localShowAll
+    val sizeFilter = if (liveListState != null) liveListState.sizeFilter else localFilter
+
+    val selectedItemId = items.firstOrNull { it.selected }?.id ?: items.firstOrNull()?.id
+    var expandedId by rememberSaveable { mutableStateOf(selectedItemId) }
+
+    var pendingNotificationModel by remember { mutableStateOf<ModelListItemUi?>(null) }
+    var deleteConfirmItem by remember { mutableStateOf<ModelListItemUi?>(null) }
+
+    fun triggerDownload(item: ModelListItemUi) {
+        if (listActions != null && item.entry?.catalog == null) {
+            listActions.onDownload(item)
+            return
+        }
+        val catalog = item.entry?.catalog
+        if (catalog != null) models.download(catalog) else actions.onDownload(item)
+    }
+
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        pendingNotificationModel?.let(::triggerDownload)
+        pendingNotificationModel = null
+    }
+
+    fun requestDownload(item: ModelListItemUi) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            Text(chosen.name, style = aiText(15f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            FitBadge(fitOf(chosen))
-            SymIcon(Sym.ExpandMore, size = 20.dp, tint = c.textMuted, contentDescription = "Choose a model")
+            pendingNotificationModel = item
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            triggerDownload(item)
         }
-        OiMenu(expanded = open, onDismiss = { open = false }, width = 390.dp) {
+    }
+
+    val fitOrder = mapOf(
+        Fit.RECOMMENDED to 0,
+        Fit.WORKS to 1,
+        Fit.SLOW to 2,
+        Fit.NO_MEMORY to 3,
+        Fit.NO_STORAGE to 4,
+    )
+
+    val isReadyList = listState.phase == ModelListFetchPhase.READY
+    val filteredItems = remember(items, isReadyList, sizeFilter) {
+        val base = if (isReadyList) items.filter { it.matchesSizeFilter(sizeFilter) } else items
+        base.sortedWith(compareBy<ModelListItemUi> { fitOrder[it.fit] ?: 99 }.thenBy { it.name.lowercase() })
+    }
+
+    // Downloaded, imported, and actively downloading models stay visible even when rated Slow / Not enough.
+    val primaryItems = remember(filteredItems, isReadyList) {
+        if (!isReadyList) filteredItems
+        else filteredItems.filter {
+            it.fit == Fit.RECOMMENDED || it.fit == Fit.WORKS || it.downloaded || it.imported || it.isActiveDownload() || it.selected
+        }
+    }
+    val hiddenSlow = remember(filteredItems, primaryItems, isReadyList) {
+        if (!isReadyList) emptyList()
+        else filteredItems.filter { it !in primaryItems && it.fit == Fit.SLOW }
+    }
+    val hiddenNoMemory = remember(filteredItems, primaryItems, isReadyList) {
+        if (!isReadyList) emptyList()
+        else filteredItems.filter { it !in primaryItems && it.fit == Fit.NO_MEMORY }
+    }
+    val hiddenNoStorage = remember(filteredItems, primaryItems, isReadyList) {
+        if (!isReadyList) emptyList()
+        else filteredItems.filter { it !in primaryItems && it.fit == Fit.NO_STORAGE }
+    }
+    val hiddenCount = hiddenSlow.size + hiddenNoMemory.size + hiddenNoStorage.size
+
+    @Composable
+    fun RenderModelRow(item: ModelListItemUi) {
+        ModelListRow(
+            item = item,
+            expanded = expandedId == item.id,
+            mobileDataAllowed = settings.modelsMobileData,
+            onMeteredWifi = { models.onMeteredWifi() },
+            onToggleSelect = {
+                if (!item.needsNewerApp) {
+                    actions.onSelect(item)
+                    if (item.entry != null) repo.setSummaryModel(item.id)
+                }
+                expandedId = if (expandedId == item.id) null else item.id
+            },
+            onDownload = { requestDownload(item) },
+            onPause = {
+                val catalog = item.entry?.catalog
+                if (catalog != null && listActions == null) models.pause(catalog) else actions.onPause(item)
+            },
+            onCancel = {
+                val catalog = item.entry?.catalog
+                if (catalog != null && listActions == null) models.cancel(catalog) else actions.onCancelDownload(item)
+            },
+            onDeleteRequest = { deleteConfirmItem = item },
+            onSpeedTest = {
+                val entry = item.entry
+                if (entry != null && listActions == null) models.speedTest(entry) else actions.onSpeedTest(item)
+            },
+            onOpenHuggingFace = {
+                if (listActions != null) listActions.onOpenHuggingFace(item)
+                else item.huggingFaceUrl?.let { openExternalUrl(context, it) }
+            },
+        )
+    }
+
+    SettingsGroup {
+        when (listState.phase) {
+            ModelListFetchPhase.FETCHING -> {
+                FetchingHeaderStrip(onCancel = actions.onCancelFetch)
+                FullRule()
+            }
+            ModelListFetchPhase.FAILED -> {
+                FailedFetchBanner(error = listState.error, onRetry = actions.onFetch)
+                FullRule()
+            }
+            ModelListFetchPhase.READY -> {
+                FetchedListHeader(
+                    totalCount = listState.totalCount.takeIf { it > 0 } ?: items.size,
+                    filteredCount = filteredItems.size,
+                    updatedLabel = listState.updatedLabel,
+                    sizeFilter = sizeFilter,
+                    onSizeFilter = {
+                        localFilter = it
+                        actions.onSizeFilter(it)
+                    },
+                    onRefresh = actions.onFetch,
+                )
+                FullRule()
+            }
+            ModelListFetchPhase.NOT_FETCHED -> Unit
+        }
+
+        if (primaryItems.isEmpty() && hiddenCount == 0 && isReadyList) {
             Text(
-                "${task.title} model".uppercase(), style = aiText(11.5f, FontWeight.SemiBold).copy(letterSpacing = 0.08.em), color = c.textFaint,
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                "No models match this size filter.",
+                style = aiText(13.5f),
+                color = Oi.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
             )
-            val catalog = entries.filter { it.catalog != null }
-            val imported = entries.filter { it.catalog == null }
-            catalog.forEach { e -> ModelMenuItem(e, e.key == chosen.key, fitOf(e), ready(e)) { onPick(e); open = false } }
-            if (catalog.isNotEmpty() && imported.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(1.dp).background(c.outline))
-            imported.forEach { e -> ModelMenuItem(e, e.key == chosen.key, fitOf(e), ready(e)) { onPick(e); open = false } }
+        } else {
+            primaryItems.forEachIndexed { index, item ->
+                if (index > 0) FullRule()
+                RenderModelRow(item)
+            }
         }
+
+        if (isReadyList && showAll) {
+            val fitSubGroups = listOf(
+                "MAY BE SLOW" to hiddenSlow,
+                "NOT ENOUGH MEMORY" to hiddenNoMemory,
+                "NOT ENOUGH STORAGE" to hiddenNoStorage,
+            )
+            fitSubGroups.forEach { (label, groupItems) ->
+                if (groupItems.isNotEmpty()) {
+                    FullRule()
+                    Box(Modifier.fillMaxWidth().background(Oi.colors.bg).padding(horizontal = 20.dp, vertical = 7.dp)) {
+                        Text(label, style = aiText(11f, FontWeight.SemiBold).copy(letterSpacing = 0.08.em), color = Oi.colors.textMuted)
+                    }
+                    groupItems.forEach { item ->
+                        FullRule()
+                        RenderModelRow(item)
+                    }
+                }
+            }
+        }
+
+        when {
+            listState.phase == ModelListFetchPhase.NOT_FETCHED -> {
+                FullRule()
+                FindMoreModelsRow(onClick = actions.onFetch)
+            }
+            isReadyList && hiddenCount > 0 -> {
+                FullRule()
+                ShowAllModelsToggleRow(
+                    totalCount = listState.totalCount.takeIf { it > 0 } ?: items.size,
+                    slowCount = hiddenSlow.size,
+                    unfitCount = hiddenNoMemory.size + hiddenNoStorage.size,
+                    expanded = showAll,
+                    onClick = {
+                        val next = !showAll
+                        localShowAll = next
+                        actions.onToggleShowAll(next)
+                    },
+                )
+            }
+        }
+    }
+
+    deleteConfirmItem?.let { item ->
+        AiConfirmDialog(
+            title = "Delete ${item.name}?",
+            text = "Frees ${item.sizeLabel}. " + if (!item.imported) "You can download it again later." else "To use it again, import the file again.",
+            confirm = "Delete",
+            onConfirm = {
+                deleteConfirmItem = null
+                val entry = item.entry
+                if (entry != null && listActions == null) models.delete(entry) else actions.onDelete(item)
+            },
+            onDismiss = { deleteConfirmItem = null },
+        )
     }
 }
 
 @Composable
-private fun ModelMenuItem(e: ModelEntry, selected: Boolean, fit: Fit, ready: Boolean, onClick: () -> Unit) {
+private fun FetchingHeaderStrip(onCancel: () -> Unit) {
     val c = Oi.colors
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (selected) c.primarySoft else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(c.field).padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (ready) SymIcon(Sym.CheckCircle, size = 18.dp, tint = aiGreen(), filled = true)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(e.name, style = aiText(14f, FontWeight.SemiBold), color = if (selected) c.onPrimarySoft else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                FitBadge(fit, small = true, onSelected = selected)
-            }
-            Text(
-                formatBytes(e.sizeBytes) + (if (ready) " · on this tablet" else "") + " · " + e.bestFor,
-                style = aiText(11.5f), color = if (selected) c.onPrimarySoft else c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = c.primary, strokeWidth = 2.dp)
         }
-        if (selected) SymIcon(Sym.Check, size = 18.dp, tint = c.onPrimarySoft)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Getting the model list…", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+            Text("Fetching Google's litert-community text models from Hugging Face.", style = aiText(12f), color = c.textMuted)
+        }
+        AiPill("Cancel", onCancel, AiPillKind.Secondary, height = 32.dp, fontSize = 12.5f)
+    }
+}
+
+@Composable
+private fun FailedFetchBanner(error: String?, onRetry: () -> Unit) {
+    val c = Oi.colors
+    val bg = if (LocalDarkUi.current) Color(0xFF3E1D21) else Color(0xFFFDECEC)
+    Row(
+        Modifier.fillMaxWidth().background(bg).padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SymIcon(Sym.Error, size = 20.dp, tint = c.danger, filled = true)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(error ?: "Couldn't get the list (offline?)", style = aiText(14f, FontWeight.SemiBold), color = c.danger)
+            Text("Tested and downloaded models below still work.", style = aiText(12f), color = c.textMuted)
+        }
+        AiPill("Try again", onRetry, AiPillKind.Primary, height = 32.dp, fontSize = 12.5f)
+    }
+}
+
+@Composable
+private fun FetchedListHeader(
+    totalCount: Int,
+    filteredCount: Int,
+    updatedLabel: String?,
+    sizeFilter: ModelSizeFilter,
+    onSizeFilter: (ModelSizeFilter) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val c = Oi.colors
+    val summary = buildString {
+        append("$totalCount models")
+        if (sizeFilter != ModelSizeFilter.ALL) append(" · $filteredCount matching")
+        if (!updatedLabel.isNullOrBlank()) append(" · updated $updatedLabel")
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(summary, style = aiText(13f, FontWeight.Medium), color = c.textMuted, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(c.field).border(1.dp, c.outline, CircleShape)
+                    .clickable(role = Role.Button, onClick = onRefresh),
+                contentAlignment = Alignment.Center,
+            ) {
+                SymIcon(Sym.Refresh, size = 18.dp, tint = c.text, contentDescription = "Refresh model list")
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ModelSizeFilter.entries.forEach { chip ->
+                val selected = chip == sizeFilter
+                val shape = RoundedCornerShape(15.dp)
+                Box(
+                    Modifier.height(30.dp).clip(shape)
+                        .background(if (selected) c.primarySoft else c.field)
+                        .border(1.dp, if (selected) c.primary else c.outline, shape)
+                        .clickable(role = Role.Tab) { onSizeFilter(chip) }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        chip.label,
+                        style = aiText(12.5f, if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (selected) c.onPrimarySoft else c.textMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FindMoreModelsRow(onClick: () -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.fillMaxWidth().background(c.field).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.primarySoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            SymIcon(Sym.TravelExplore, size = 20.dp, tint = c.primary)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Find more models on Hugging Face", style = aiText(14f, FontWeight.SemiBold), color = c.primary)
+            Text("Gets the current list of free on-device models. Nothing else is sent.", style = aiText(12f), color = c.textMuted)
+        }
+        SymIcon(Sym.ChevronRight, size = 20.dp, tint = c.primary)
+    }
+}
+
+@Composable
+private fun ShowAllModelsToggleRow(
+    totalCount: Int,
+    slowCount: Int,
+    unfitCount: Int,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    val c = Oi.colors
+    val subParts = buildList {
+        if (slowCount > 0) add("$slowCount that may be slow")
+        if (unfitCount > 0) add("$unfitCount needing more memory or storage")
+    }
+    Row(
+        Modifier.fillMaxWidth().background(c.field).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (expanded) "Show fewer models" else "Show all $totalCount models",
+                style = aiText(13.5f, FontWeight.SemiBold),
+                color = c.primary,
+            )
+            if (!expanded && subParts.isNotEmpty()) {
+                Text(
+                    "Includes ${subParts.joinToString(" and ")}",
+                    style = aiText(12f),
+                    color = c.textMuted,
+                )
+            }
+        }
+        SymIcon(if (expanded) Sym.ExpandLess else Sym.ExpandMore, size = 20.dp, tint = c.primary)
+    }
+}
+
+@Composable
+private fun ModelListRow(
+    item: ModelListItemUi,
+    expanded: Boolean,
+    mobileDataAllowed: Boolean,
+    onMeteredWifi: () -> Boolean,
+    onToggleSelect: () -> Unit,
+    onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onCancel: () -> Unit,
+    onDeleteRequest: () -> Unit,
+    onSpeedTest: () -> Unit,
+    onOpenHuggingFace: () -> Unit,
+) {
+    val c = Oi.colors
+    val rowBg = if (item.selected) c.primarySoft else Color.Transparent
+    val titleColor = when {
+        item.needsNewerApp -> c.textMuted
+        item.selected -> c.onPrimarySoft
+        else -> c.text
+    }
+    val metaColor = when {
+        item.needsNewerApp -> c.textMuted
+        item.selected -> c.onPrimarySoft.copy(alpha = 0.85f)
+        else -> c.textMuted
+    }
+    val dark = LocalDarkUi.current
+    val orangeColor = if (dark) AiOrangeBase else Color(0xFF9A4A03)
+
+    Column(Modifier.fillMaxWidth().background(rowBg)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clickable(onClick = onToggleSelect)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().then(if (item.needsNewerApp) Modifier.alpha(0.65f) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (item.selected) {
+                    Box(
+                        Modifier.size(20.dp).clip(CircleShape).background(c.primary),
+                        contentAlignment = Alignment.Center,
+                    ) { SymIcon(Sym.Check, size = 14.dp, tint = c.onPrimary) }
+                } else {
+                    Box(Modifier.size(20.dp).clip(CircleShape).border(1.5.dp, c.textFaint, CircleShape))
+                }
+
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(item.name, style = aiText(14.5f, FontWeight.SemiBold), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    when {
+                        item.isActiveDownload() -> {
+                            val total = item.status.total.coerceAtLeast(1L)
+                            val pct = ((item.status.done * 100) / total).toInt().coerceIn(0, 100)
+                            val label = when (item.status.phase) {
+                                Phase.DOWNLOADING -> "${item.maker} · ${item.sizeLabel} · Downloading $pct% (${formatBytes(item.status.done)} of ${formatBytes(item.status.total)})"
+                                Phase.PAUSED -> "${item.maker} · ${item.sizeLabel} · Paused $pct% (${formatBytes(item.status.done)} of ${formatBytes(item.status.total)})"
+                                Phase.WAITING -> "${item.maker} · ${item.sizeLabel} · ${if (mobileDataAllowed) "Waiting for connection…" else "Waiting for Wi-Fi…"}"
+                                Phase.CHECKING -> "${item.maker} · ${item.sizeLabel} · Checking file…"
+                                else -> "${item.maker} · ${item.sizeLabel}"
+                            }
+                            Text(
+                                label,
+                                style = aiText(12f, FontWeight.Medium),
+                                color = if (item.status.phase == Phase.PAUSED || item.status.phase == Phase.WAITING) orangeColor else c.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        item.downloaded -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                SymIcon(Sym.CheckCircle, size = 13.dp, tint = aiGreen(), filled = true)
+                                val note = buildString {
+                                    append("${item.maker} · ${item.sizeLabel} · On this tablet")
+                                    if (item.selected) append(" · chosen")
+                                }
+                                Text(note, style = aiText(12f, if (item.selected) FontWeight.Medium else FontWeight.Normal), color = metaColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        else -> {
+                            Text("${item.maker} · ${item.sizeLabel}", style = aiText(12f), color = metaColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (item.needsNewerApp) {
+                    val errBg = if (dark) Color(0xFF3E1D21) else Color(0xFFFDECEC)
+                    TintPill("Needs update", errBg, c.danger, small = true)
+                } else {
+                    if (item.tested) {
+                        TestedBadge(onSelected = item.selected)
+                    } else if (item.selected) {
+                        Box(
+                            Modifier.height(20.dp).clip(RoundedCornerShape(10.dp)).background(c.card)
+                                .border(1.dp, c.outline, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Not tested", style = aiText(11f, FontWeight.Medium), color = c.textMuted) }
+                    } else {
+                        Text("Not tested", style = aiText(11f, FontWeight.Medium), color = c.textMuted)
+                    }
+                    FitBadge(item.fit, small = true, onSelected = item.selected)
+                }
+
+                SymIcon(
+                    if (expanded) Sym.ExpandLess else Sym.ExpandMore,
+                    size = 20.dp,
+                    tint = if (item.selected) c.onPrimarySoft else c.textMuted,
+                )
+            }
+
+            if (item.isActiveDownload()) {
+                val fraction = if (item.status.total > 0) (item.status.done.toFloat() / item.status.total).coerceIn(0f, 1f) else 0f
+                val fill = if (item.status.phase == Phase.PAUSED || item.status.phase == Phase.WAITING) orangeColor else c.primary
+                Box(Modifier.fillMaxWidth().padding(start = 32.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.field)) {
+                    if (item.status.phase == Phase.CHECKING) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = c.primary, trackColor = c.field, strokeCap = StrokeCap.Round, gapSize = 0.dp)
+                    } else {
+                        Box(Modifier.fillMaxWidth(fraction).height(3.dp).clip(RoundedCornerShape(2.dp)).background(fill))
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card)
+                        .border(1.dp, c.outline, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModelAccordionDetails(
+                        item = item,
+                        mobileDataAllowed = mobileDataAllowed,
+                        onMeteredWifi = onMeteredWifi,
+                        onDownload = onDownload,
+                        onPause = onPause,
+                        onCancel = onCancel,
+                        onDeleteRequest = onDeleteRequest,
+                        onSpeedTest = onSpeedTest,
+                        onOpenHuggingFace = onOpenHuggingFace,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestedBadge(onSelected: Boolean) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.height(20.dp).clip(shape)
+            .background(if (onSelected) c.card else c.primarySoft)
+            .then(if (onSelected) Modifier.border(1.dp, c.primary, shape) else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("Tested", style = aiText(11f, FontWeight.SemiBold), color = if (onSelected) c.primary else c.onPrimarySoft, maxLines = 1)
     }
 }
 
@@ -297,11 +923,12 @@ private fun ModelMenuItem(e: ModelEntry, selected: Boolean, fit: Fit, ready: Boo
 @Composable
 private fun FitBadge(fit: Fit, small: Boolean = false, onSelected: Boolean = false) {
     val c = Oi.colors
+    val dark = LocalDarkUi.current
     val (bg, fg) = when (fit) {
         Fit.RECOMMENDED -> if (onSelected) c.primary to c.onPrimary else c.primarySoft to c.onPrimarySoft
-        Fit.WORKS -> AiGreenBase.copy(alpha = 0.14f) to aiGreen()
-        Fit.SLOW -> AiOrangeBase.copy(alpha = 0.14f) to aiOrange()
-        Fit.NO_MEMORY, Fit.NO_STORAGE -> OiAccent.DeleteRed.copy(alpha = 0.14f) to c.danger
+        Fit.WORKS -> (if (dark) Color(0xFF1B3B2B) else Color(0xFFE2F5EB)) to aiGreen()
+        Fit.SLOW -> (if (dark) Color(0xFF382817) else Color(0xFFFEF3C7)) to (if (dark) AiOrangeBase else Color(0xFF9A4A03))
+        Fit.NO_MEMORY, Fit.NO_STORAGE -> (if (dark) Color(0xFF3E1D21) else Color(0xFFFDECEC)) to c.danger
     }
     TintPill(fit.label, bg, fg, small)
 }
@@ -320,56 +947,113 @@ internal fun TintPill(label: String, bg: Color, fg: Color, small: Boolean = fals
     }
 }
 
-// ---- The chosen model ---------------------------------------------------------------------------
+// ---- Chosen / expanded model details ------------------------------------------------------------
 
-private fun fitExplanation(fit: Fit, e: ModelEntry) = when (fit) {
+private fun fitExplanation(item: ModelListItemUi) = when (item.fit) {
     Fit.RECOMMENDED -> "The best model of this list that runs comfortably on this tablet."
     Fit.WORKS -> "Runs comfortably on this tablet."
-    Fit.SLOW -> "Needs about ${formatBytes(e.memoryMb * 1_048_576L)} of memory: it runs, but Android may close other apps, and it can stutter."
-    Fit.NO_MEMORY -> "Needs about ${formatBytes(e.memoryMb * 1_048_576L)} of memory, too much for this tablet."
-    Fit.NO_STORAGE -> "Needs ${formatBytes(e.sizeBytes)} plus 1 GB to spare; free up storage first."
+    Fit.SLOW -> "Needs ${item.memoryLabel} of memory: it runs, but Android may close other apps, and it can stutter."
+    Fit.NO_MEMORY -> "Needs ${item.memoryLabel} of memory, too much for this tablet."
+    Fit.NO_STORAGE -> "Needs ${item.sizeLabel} plus 1 GB to spare; free up storage first."
 }
 
 @Composable
-private fun ModelDetails(e: ModelEntry, fit: Fit, models: ModelManager, state: ModelsState, settings: AppSettings) {
+private fun ModelAccordionDetails(
+    item: ModelListItemUi,
+    mobileDataAllowed: Boolean,
+    onMeteredWifi: () -> Boolean,
+    onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onCancel: () -> Unit,
+    onDeleteRequest: () -> Unit,
+    onSpeedTest: () -> Unit,
+    onOpenHuggingFace: () -> Unit,
+) {
     val c = Oi.colors
-    val context = LocalContext.current
-    val status = e.catalog?.let { state.statuses[it.id] } ?: ModelStatus(Phase.READY, e.sizeBytes, e.sizeBytes)
-    var confirmDelete by remember { mutableStateOf(false) }
-    // Android 13+ asks once before an app may show notifications (the download's progress).
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
-        e.catalog?.let(models::download)
-    }
-    fun startDownload() {
-        val model = e.catalog ?: return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else models.download(model)
+    val dark = LocalDarkUi.current
+
+    if (item.needsNewerApp) {
+        val errBg = if (dark) Color(0xFF3E1D21) else Color(0xFFFDECEC)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(errBg)
+                .border(1.dp, c.danger, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SymIcon(Sym.Error, size = 18.dp, tint = c.danger, filled = true)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("This model needs a newer Openink", style = aiText(13.5f, FontWeight.SemiBold), color = c.danger)
+                Text(
+                    "The file uses a newer AI engine format than this version supports. Check About for updates, or delete this file.",
+                    style = aiText(12f, lineHeight = 16f),
+                    color = c.textMuted,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (item.downloaded) {
+                AiPill("Delete from this tablet", onDeleteRequest, AiPillKind.DangerText, height = 32.dp)
+            }
+            Spacer(Modifier.weight(1f))
+            HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
+        }
+        return
     }
 
-    Text(e.bestFor, style = aiText(14f, lineHeight = 19f), color = c.text)
-    // Facts strip: four equal columns on the page background.
+    Text(item.bestFor, style = aiText(13.5f, lineHeight = 19f), color = c.text)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bg).border(1.dp, c.outline, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Fact("Size", formatBytes(e.sizeBytes))
-        Fact("Memory", "about " + formatBytes(e.memoryMb * 1_048_576L) + if (e.imported != null) " (estimate)" else "")
-        Fact("Languages", e.languages)
-        Fact("Licence", e.licence)
+        Fact("Size", item.sizeLabel)
+        Fact("Memory", item.memoryLabel)
+        Fact("Languages", item.languages)
+        Fact("Licence", item.licence)
     }
-    Text(fitExplanation(fit, e), style = aiText(12f), color = c.textMuted)
 
-    val catalog = e.catalog
-    when (status.phase) {
+    if (!item.tested) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.field).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SymIcon(Sym.Info, size = 16.dp, tint = c.textMuted)
+            Text(
+                "Openink hasn't tested this model. Run the speed test after downloading to see how it runs.",
+                style = aiText(12f, lineHeight = 16f),
+                color = c.textMuted,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    Text(fitExplanation(item), style = aiText(12f), color = c.textMuted)
+
+    when (item.status.phase) {
         Phase.NOT_DOWNLOADED -> {
-            AiPill("Download (${formatBytes(e.sizeBytes)})", ::startDownload, AiPillKind.Primary, height = 36.dp, enabled = fit != Fit.NO_MEMORY && fit != Fit.NO_STORAGE)
-            if (!settings.modelsMobileData) Text("Downloads over Wi-Fi only. It keeps going if you leave the app; pause it here or in the notification.", style = aiText(11.5f, lineHeight = 15f), color = c.textMuted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AiPill(
+                    "Download (${item.sizeLabel})",
+                    onDownload,
+                    AiPillKind.Primary,
+                    height = 36.dp,
+                    enabled = item.fit != Fit.NO_MEMORY && item.fit != Fit.NO_STORAGE,
+                )
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
+            }
+            if (!mobileDataAllowed) {
+                Text(
+                    "Downloads over Wi-Fi only. It keeps going if you leave the app; pause it here or in the notification.",
+                    style = aiText(11.5f, lineHeight = 15f),
+                    color = c.textMuted,
+                )
+            }
         }
         Phase.WAITING -> {
-            DownloadProgress(status, if (settings.modelsMobileData) "Waiting for a connection…" else "Waiting for Wi-Fi…", aiOrangeBar())
-            if (!settings.modelsMobileData && models.onMeteredWifi()) {
+            DownloadProgress(item.status, if (mobileDataAllowed) "Waiting for a connection…" else "Waiting for Wi-Fi…", aiOrangeBar())
+            if (!mobileDataAllowed && onMeteredWifi()) {
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AiOrangeBase.copy(alpha = 0.10f))
                         .border(1.dp, AiOrangeBase.copy(alpha = 0.33f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -380,16 +1064,24 @@ private fun ModelDetails(e: ModelEntry, fit: Fit, models: ModelManager, state: M
                     )
                 }
             }
-            SmallActions {
-                AiPill("Pause", { catalog?.let(models::pause) }, AiPillKind.Secondary)
-                AiPill("Cancel", { catalog?.let(models::cancel) }, AiPillKind.Quiet)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SmallActions {
+                    AiPill("Pause", onPause, AiPillKind.Secondary)
+                    AiPill("Cancel", onCancel, AiPillKind.Quiet)
+                }
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
             }
         }
         Phase.DOWNLOADING -> {
-            DownloadProgress(status, null, c.primary)
-            SmallActions {
-                AiPill("Pause", { catalog?.let(models::pause) }, AiPillKind.Secondary)
-                AiPill("Cancel", { catalog?.let(models::cancel) }, AiPillKind.Quiet)
+            DownloadProgress(item.status, null, c.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SmallActions {
+                    AiPill("Pause", onPause, AiPillKind.Secondary)
+                    AiPill("Cancel", onCancel, AiPillKind.Quiet)
+                }
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
             }
         }
         Phase.CHECKING -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -400,48 +1092,63 @@ private fun ModelDetails(e: ModelEntry, fit: Fit, models: ModelManager, state: M
             Text("Checking the file (size and checksum)…", style = aiText(12f, FontWeight.Medium), color = c.primary)
         }
         Phase.PAUSED -> {
-            DownloadProgress(status, "Paused", c.primary)
-            SmallActions {
-                AiPill("Resume", ::startDownload, AiPillKind.Primary)
-                AiPill("Cancel", { catalog?.let(models::cancel) }, AiPillKind.Quiet)
+            DownloadProgress(item.status, "Paused", c.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SmallActions {
+                    AiPill("Resume", onDownload, AiPillKind.Primary)
+                    AiPill("Cancel", onCancel, AiPillKind.Quiet)
+                }
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
             }
         }
         Phase.FAILED -> {
+            val errBg = if (dark) Color(0xFF3E1D21) else Color(0xFFFDECEC)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(OiAccent.DeleteRed.copy(alpha = 0.094f))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(errBg)
                     .border(1.dp, c.danger, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SymIcon(Sym.Error, size = 18.dp, tint = c.danger)
-                Text(status.error ?: "The download failed", style = aiText(12.5f, FontWeight.Medium), color = c.danger)
+                Text(item.status.error ?: "The download failed", style = aiText(12.5f, FontWeight.Medium), color = c.danger)
             }
-            SmallActions {
-                AiPill("Try again", ::startDownload, AiPillKind.Primary)
-                if (status.done > 0) AiPill("Discard", { catalog?.let(models::cancel) }, AiPillKind.Quiet)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SmallActions {
+                    AiPill("Try again", onDownload, AiPillKind.Primary)
+                    if (item.status.done > 0) AiPill("Discard", onCancel, AiPillKind.Quiet)
+                }
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
             }
         }
         Phase.READY -> {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SymIcon(Sym.CheckCircle, size = 18.dp, tint = aiGreen(), filled = true)
-                Text("On this tablet · chosen for ${e.task.title.lowercase()}", style = aiText(13.5f, FontWeight.SemiBold), color = c.text)
+            SpeedTestBox(item.speedResult, item.isTestingSpeed, item.anyTestingSpeed, onSpeedTest)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Delete from this tablet",
+                    style = aiText(12.5f, FontWeight.SemiBold),
+                    color = c.danger,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDeleteRequest).padding(vertical = 4.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                HuggingFaceLink(item.huggingFaceUrl, onOpenHuggingFace)
             }
-            SpeedTest(e, models, state)
-            Text(
-                "Delete from this tablet", style = aiText(13f, FontWeight.SemiBold), color = c.danger,
-                modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp)).clickable { confirmDelete = true },
-            )
         }
     }
+}
 
-    if (confirmDelete) {
-        AiConfirmDialog(
-            title = "Delete ${e.name}?",
-            text = "Frees ${formatBytes(e.sizeBytes)}. " + if (e.catalog != null) "You can download it again later." else "To use it again, import the file again.",
-            confirm = "Delete",
-            onConfirm = { confirmDelete = false; models.delete(e) },
-            onDismiss = { confirmDelete = false },
-        )
+@Composable
+private fun HuggingFaceLink(url: String?, onClick: () -> Unit) {
+    if (url.isNullOrBlank()) return
+    val c = Oi.colors
+    Row(
+        Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text("View on Hugging Face", style = aiText(12.5f, FontWeight.SemiBold), color = c.primary)
+        SymIcon(Sym.OpenInNew, size = 15.dp, tint = c.primary)
     }
 }
 
@@ -475,10 +1182,9 @@ private fun DownloadProgress(status: ModelStatus, label: String?, fill: Color) {
 }
 
 @Composable
-private fun SpeedTest(e: ModelEntry, models: ModelManager, state: ModelsState) {
+private fun SpeedTestBox(result: SpeedResult?, isTesting: Boolean, anyTesting: Boolean, onTest: () -> Unit) {
     val c = Oi.colors
-    val result = state.speed[e.key]
-    if (state.testing == e.key) {
+    if (isTesting) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.bg).border(1.dp, c.outline, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -491,15 +1197,16 @@ private fun SpeedTest(e: ModelEntry, models: ModelManager, state: ModelsState) {
         return
     }
     var showSample by remember { mutableStateOf(false) }
+    val dark = LocalDarkUi.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.bg).border(1.dp, c.outline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bg).border(1.dp, c.outline, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val again = AiPill(if (result == null) "Run speed test" else "Test again", { models.speedTest(e) }, AiPillKind.Secondary, height = 34.dp, fontSize = 13f, enabled = state.testing == null, render = false)
+        val again = AiPill(if (result == null) "Run speed test" else "Test again", onTest, AiPillKind.Secondary, height = 32.dp, fontSize = 12.5f, enabled = !anyTesting, render = false)
         when {
             result == null -> {
-                Text("Speed not tested yet", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+                Text("Speed not tested yet", style = aiText(13.5f, FontWeight.SemiBold), color = c.text)
                 Text("The speed test loads the model and summarises a short sample note, to show how fast it really is on this tablet.", style = aiText(12f, lineHeight = 16f), color = c.textMuted)
                 Row { Spacer(Modifier.weight(1f)); again() }
             }
@@ -509,8 +1216,15 @@ private fun SpeedTest(e: ModelEntry, models: ModelManager, state: ModelsState) {
             }
             else -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Measured: ${result.verdict}", style = aiText(14f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))
-                    if (result.backend.isNotBlank()) TintPill(result.backend, AiGreenBase.copy(alpha = 0.14f), aiGreen(), small = false)
+                    Text("Measured: ${result.verdict}", style = aiText(13.5f, FontWeight.SemiBold), color = c.text, modifier = Modifier.weight(1f))
+                    if (result.backend.isNotBlank()) {
+                        TintPill(
+                            result.backend,
+                            if (dark) Color(0xFF1B3B2B) else Color(0xFFE2F5EB),
+                            aiGreen(),
+                            small = false,
+                        )
+                    }
                 }
                 Text(speedText(result), style = aiText(12f, lineHeight = 16f), color = c.textMuted)
                 if (showSample && result.sample.isNotBlank()) {
@@ -521,7 +1235,7 @@ private fun SpeedTest(e: ModelEntry, models: ModelManager, state: ModelsState) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (result.sample.isNotBlank()) {
                         Text(
-                            if (showSample) "Hide the test summary" else "Show the test summary", style = aiText(13f, FontWeight.SemiBold), color = c.primary,
+                            if (showSample) "Hide the test summary" else "Show the test summary", style = aiText(12.5f, FontWeight.SemiBold), color = c.primary,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showSample = !showSample }.padding(vertical = 4.dp),
                         )
                     }

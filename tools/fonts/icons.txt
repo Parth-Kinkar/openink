@@ -159,3 +159,5 @@ download_done
 library_music
 storage
 open_in_new
+refresh
+travel_explore

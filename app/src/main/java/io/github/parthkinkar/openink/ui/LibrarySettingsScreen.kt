@@ -89,6 +89,9 @@ fun LibrarySettingsScreen(
     onClearCache: () -> Unit = {},
     onOpenFocusLibrary: () -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
+    aiListState: ModelListUiState? = null,
+    aiModels: List<ModelListItemUi>? = null,
+    aiListActions: ModelListActions? = null,
 ) {
     val startCategory = remember(page, initialCategory) {
         when {
@@ -192,6 +195,9 @@ fun LibrarySettingsScreen(
                     onOpenFocusLibrary = onOpenFocusLibrary,
                     onOpenPrivacyPolicy = openPolicy,
                     onOpenCredits = { showCreditsDialog = true },
+                    aiListState = aiListState,
+                    aiModels = aiModels,
+                    aiListActions = aiListActions,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -222,6 +228,9 @@ fun LibrarySettingsScreen(
                 onOpenFocusLibrary = onOpenFocusLibrary,
                 onOpenPrivacyPolicy = openPolicy,
                 onOpenCredits = { showCreditsDialog = true },
+                aiListState = aiListState,
+                aiModels = aiModels,
+                aiListActions = aiListActions,
                 onBack = { portraitShowingDetail = false },
             )
         }
@@ -427,6 +436,9 @@ private fun SettingsDetailPane(
     onOpenFocusLibrary: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onOpenCredits: () -> Unit,
+    aiListState: ModelListUiState?,
+    aiModels: List<ModelListItemUi>?,
+    aiListActions: ModelListActions?,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
@@ -455,6 +467,9 @@ private fun SettingsDetailPane(
                 onOpenFocusLibrary = onOpenFocusLibrary,
                 onOpenPrivacyPolicy = onOpenPrivacyPolicy,
                 onOpenCredits = onOpenCredits,
+                aiListState = aiListState,
+                aiModels = aiModels,
+                aiListActions = aiListActions,
             )
         }
     }
@@ -473,6 +488,9 @@ private fun SettingsPortraitDetailPage(
     onOpenFocusLibrary: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onOpenCredits: () -> Unit,
+    aiListState: ModelListUiState?,
+    aiModels: List<ModelListItemUi>?,
+    aiListActions: ModelListActions?,
     onBack: () -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -498,6 +516,9 @@ private fun SettingsPortraitDetailPage(
             onOpenFocusLibrary = onOpenFocusLibrary,
             onOpenPrivacyPolicy = onOpenPrivacyPolicy,
             onOpenCredits = onOpenCredits,
+            aiListState = aiListState,
+            aiModels = aiModels,
+            aiListActions = aiListActions,
         )
     }
 }
@@ -561,6 +582,9 @@ private fun CategoryBody(
     onOpenFocusLibrary: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
     onOpenCredits: () -> Unit,
+    aiListState: ModelListUiState?,
+    aiModels: List<ModelListItemUi>?,
+    aiListActions: ModelListActions?,
 ) {
     when (category) {
         SettingsCategory.APPEARANCE -> {
@@ -618,7 +642,14 @@ private fun CategoryBody(
             }
         }
         SettingsCategory.AI -> {
-            AiCategoryContent(settings, repo, wide = wide)
+            AiCategoryContent(
+                settings = settings,
+                repo = repo,
+                wide = wide,
+                liveListState = aiListState,
+                liveModels = aiModels,
+                listActions = aiListActions,
+            )
         }
         SettingsCategory.DRIVE -> {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
