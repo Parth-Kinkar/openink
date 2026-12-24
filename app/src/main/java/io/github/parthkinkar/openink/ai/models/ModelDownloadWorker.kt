@@ -37,7 +37,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     private val models get() = (applicationContext as OpeninkApp).models
 
     override suspend fun doWork(): Result {
-        val model = ModelCatalog.byId(inputData.getString(KEY_MODEL).orEmpty()) ?: return Result.failure()
+        val model = models.catalogModel(inputData.getString(KEY_MODEL).orEmpty()) ?: return Result.failure()
         val target = models.fileOf(model)
         if (target.exists()) return Result.success()
         val part = File(target.path + ".part")

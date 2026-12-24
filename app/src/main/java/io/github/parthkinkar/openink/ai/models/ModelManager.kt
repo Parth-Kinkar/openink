@@ -108,6 +108,18 @@ data class ModelsState(
     /** Key of the model being speed-tested right now. */
     val testing: String? = null,
     val importing: ImportProgress? = null,
+    /** Downloaded models this version of Openink can't run (id → why). */
+    val incompatible: Map<String, String> = emptyMap(),
+)
+
+enum class LivePhase { NOT_FETCHED, FETCHING, FAILED, READY }
+
+/** The live Hugging Face list: models (pinned at [fetchedAt]) and the fetch state. */
+data class LiveList(
+    val models: List<CatalogModel> = emptyList(),
+    val fetchedAt: Long = 0,
+    val phase: LivePhase = LivePhase.NOT_FETCHED,
+    val error: String? = null,
 )
 
 /**
@@ -127,12 +139,61 @@ class ModelManager(private val context: Context, private val settings: SettingsR
     private val filesVersion = MutableStateFlow(0)
     private val extra = MutableStateFlow(ModelsState())
 
+    // ---- Live model list (Hugging Face), fetched only when the user taps ------------------------
+    private val liveFile = File(dir, "live.json")
+    private val _live = MutableStateFlow(loadLive())
+    /** The fetched list and how far fetching is; models stay usable from the saved copy. */
+    val live: StateFlow<LiveList> = _live
+    private var fetchJob: kotlinx.coroutines.Job? = null
+
+    /** Every downloadable model: the tested list, then the live one. */
+    fun catalog(): List<CatalogModel> = ModelCatalog.all + _live.value.models
+
+    fun catalogModel(id: String): CatalogModel? = catalog().firstOrNull { it.id == id }
+
     val state: StateFlow<ModelsState> = combine(
-        work.getWorkInfosByTagFlow(ModelDownloadWorker.WORK_TAG), meta, filesVersion, extra,
-    ) { infos, m, _, x ->
-        val statuses = ModelCatalog.all.associate { model -> model.id to statusOf(model, infos) }
-        x.copy(statuses = statuses, speed = m.speed, imported = m.imported)
+        work.getWorkInfosByTagFlow(ModelDownloadWorker.WORK_TAG), meta, filesVersion, extra, _live,
+    ) { infos, m, _, x, l ->
+        val statuses = (ModelCatalog.all + l.models).associate { model -> model.id to statusOf(model, infos) }
+        x.copy(statuses = statuses, speed = m.speed, imported = m.imported, incompatible = m.incompatible)
     }.stateIn(scope, SharingStarted.Eagerly, ModelsState())
+
+    /** Gets the current list from Hugging Face. Downloaded or half-downloaded live models are kept as they are. */
+    fun fetchLive() {
+        if (fetchJob?.isActive == true) return
+        _live.update { it.copy(phase = LivePhase.FETCHING, error = null) }
+        fetchJob = scope.launch {
+            try {
+                val tested = ModelCatalog.all.map { it.url.substringAfter("huggingface.co/").substringBefore("/resolve/") }.toSet()
+                val fresh = HuggingFaceModels.fetch(tested)
+                val old = _live.value.models
+                val keep = old.filter { m -> fileOf(m).exists() || File(fileOf(m).path + ".part").exists() }
+                val merged = keep + fresh.filter { f -> keep.none { it.id == f.id } }
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    dir.mkdirs()
+                    writeAtomically(liveFile) { it.write(HuggingFaceModels.toJson(merged, now).toByteArray()) }
+                }
+                _live.value = LiveList(merged, now, LivePhase.READY)
+            } catch (e: CancellationException) {
+                _live.update { it.copy(phase = if (it.fetchedAt > 0) LivePhase.READY else LivePhase.NOT_FETCHED) }
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Model list failed", e)
+                _live.update { it.copy(phase = LivePhase.FAILED, error = if (e is java.net.UnknownHostException) "No connection" else e.message) }
+            }
+        }
+    }
+
+    fun cancelFetch() {
+        fetchJob?.cancel()
+    }
+
+    private fun loadLive(): LiveList = runCatching {
+        if (!liveFile.exists()) return@runCatching LiveList()
+        val (models, at) = HuggingFaceModels.fromJson(liveFile.readText())
+        LiveList(models, at, LivePhase.READY)
+    }.getOrElse { LiveList() }
 
     init {
         removeSpeechModels()
@@ -165,7 +226,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
     fun fileOf(entry: ModelEntry): File = entry.catalog?.let(::fileOf) ?: fileOf(entry.imported!!)
 
     fun entries(task: ModelTask, s: ModelsState = state.value): List<ModelEntry> =
-        ModelCatalog.forTask(task).sortedByDescending { it.quality }.map {
+        catalog().filter { it.task == task }.sortedByDescending { it.quality }.map {
             ModelEntry(it.id, task, it.name, it.bestFor, it.languages, it.licence, it.sizeBytes, it.memoryMb, it, null)
         } + s.imported.filter { it.task == task }.map {
             ModelEntry(
@@ -227,7 +288,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
 
     /** The mobile-data switch changed: downloads that are waiting for a network get the new rule. */
     fun networkRuleChanged() {
-        ModelCatalog.all.filter { state.value.statuses[it.id]?.phase == Phase.WAITING }.forEach(::download)
+        catalog().filter { state.value.statuses[it.id]?.phase == Phase.WAITING }.forEach(::download)
     }
 
     /** True when the tablet is on Wi-Fi that Android counts as metered (e.g. a phone's hotspot). */
@@ -256,6 +317,11 @@ class ModelManager(private val context: Context, private val settings: SettingsR
     }
 
     internal fun downloadFinished(model: CatalogModel) {
+        // Untested models may be built for a newer LiteRT-LM than ours: check the file once.
+        if (!model.tested && model.task == ModelTask.SUMMARY) {
+            val problem = LlmRunner.check(fileOf(model))
+            editMeta { it.copy(incompatible = if (problem != null) it.incompatible + (model.id to problem) else it.incompatible - model.id) }
+        }
         filesVersion.update { it + 1 }
     }
 
@@ -265,7 +331,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
             fileOf(entry).delete()
             entry.catalog?.let { File(fileOf(it).path + ".part").delete() }
             editMeta { m ->
-                m.copy(speed = m.speed - entry.key, imported = m.imported.filter { IMPORT_PREFIX + it.id != entry.key })
+                m.copy(speed = m.speed - entry.key, imported = m.imported.filter { IMPORT_PREFIX + it.id != entry.key }, incompatible = m.incompatible - entry.key)
             }
             filesVersion.update { it + 1 }
         }
@@ -368,7 +434,12 @@ class ModelManager(private val context: Context, private val settings: SettingsR
 
     // ---- Saved data (imported models, speed tests) --------------------------------------------
 
-    private data class Meta(val imported: List<ImportedModel> = emptyList(), val speed: Map<String, SpeedResult> = emptyMap())
+    private data class Meta(
+        val imported: List<ImportedModel> = emptyList(),
+        val speed: Map<String, SpeedResult> = emptyMap(),
+        /** Downloaded models this version of Openink can't run (model id → why). */
+        val incompatible: Map<String, String> = emptyMap(),
+    )
 
     private fun loadMeta(): Meta = runCatching {
         if (!metaFile.exists()) return@runCatching Meta()
@@ -381,6 +452,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
                 ImportedModel(j.getString("id"), task, j.optString("name"), j.optString("languages"), j.getString("file"), j.optLong("size"))
             }.filter { File(importDir, it.fileName).exists() },
             speed = speed.keys().asSequence().associateWith { SpeedResult.parse(speed.getJSONObject(it)) },
+            incompatible = (o.optJSONObject("incompatible") ?: JSONObject()).let { j -> j.keys().asSequence().associateWith { j.getString(it) } },
         )
     }.getOrElse { Meta() }
 
@@ -394,6 +466,7 @@ class ModelManager(private val context: Context, private val settings: SettingsR
                     .put("file", it.fileName).put("size", it.sizeBytes)
             }))
             .put("speed", JSONObject().apply { m.speed.forEach { (k, v) -> put(k, v.toJson()) } })
+            .put("incompatible", JSONObject().apply { m.incompatible.forEach { (k, v) -> put(k, v) } })
         dir.mkdirs()
         writeAtomically(metaFile) { it.write(o.toString(2).toByteArray()) }
     }

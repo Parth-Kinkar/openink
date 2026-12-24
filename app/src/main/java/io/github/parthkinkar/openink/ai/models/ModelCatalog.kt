@@ -25,6 +25,12 @@ data class CatalogModel(
     val memoryMb: Int,
     /** Higher = better results. The best one that fits is "Recommended". */
     val quality: Int,
+    /** In our tested list (false: from the live Hugging Face list, see [HuggingFaceModels]). */
+    val tested: Boolean = true,
+    /** Who made it ("Google", "Alibaba Qwen"…); empty for the tested list. */
+    val maker: String = "",
+    /** The model's Hugging Face page. */
+    val page: String = url.substringBefore("/resolve/"),
 )
 
 object ModelCatalog {

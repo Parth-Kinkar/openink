@@ -72,6 +72,7 @@ import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.models.DeviceInfo
 import io.github.parthkinkar.openink.ai.models.Fit
 import io.github.parthkinkar.openink.ai.models.FitRules
+import io.github.parthkinkar.openink.ai.models.LivePhase
 import io.github.parthkinkar.openink.ai.models.ModelEntry
 import io.github.parthkinkar.openink.ai.models.ModelManager
 import io.github.parthkinkar.openink.ai.models.ModelStatus
@@ -305,6 +306,7 @@ private fun taskHint(task: ModelTask) = when (task) {
 
 private fun inferMaker(e: ModelEntry): String = when {
     e.imported != null -> "Imported file"
+    !e.catalog?.maker.isNullOrBlank() -> e.catalog!!.maker
     e.licence.contains("Google", ignoreCase = true) -> "Google"
     e.licence.contains("Alibaba", ignoreCase = true) -> "Alibaba Qwen"
     e.licence.contains("Microsoft", ignoreCase = true) -> "Microsoft"
@@ -313,8 +315,7 @@ private fun inferMaker(e: ModelEntry): String = when {
 }
 
 private fun inferHfUrl(e: ModelEntry): String? {
-    val raw = e.catalog?.url ?: return null
-    return if ("/resolve/" in raw) raw.substringBefore("/resolve/") else raw
+    return e.catalog?.page
 }
 
 private fun openExternalUrl(context: Context, url: String) {
@@ -375,14 +376,14 @@ private fun TaskCard(
             languages = e.languages,
             licence = e.licence,
             fit = fitOf(e),
-            tested = e.catalog != null,
+            tested = e.catalog?.tested == true,
             downloaded = ready,
             selected = e.key == chosen.key,
             status = status,
             speedResult = state.speed[e.key],
             isTestingSpeed = state.testing == e.key,
             anyTestingSpeed = state.testing != null,
-            needsNewerApp = false,
+            needsNewerApp = state.incompatible.containsKey(e.key),
             huggingFaceUrl = inferHfUrl(e),
             imported = e.imported != null,
             entry = e,
@@ -390,9 +391,29 @@ private fun TaskCard(
     }
 
     val items = liveModels ?: builtInItems
-    val listState = liveListState ?: ModelListUiState(phase = ModelListFetchPhase.NOT_FETCHED, totalCount = items.size)
+    // The live Hugging Face list: fetched only on tap, kept on the tablet (ModelManager.live).
+    val live by models.live.collectAsState()
+    val listState = liveListState ?: ModelListUiState(
+        phase = when (live.phase) {
+            LivePhase.NOT_FETCHED -> ModelListFetchPhase.NOT_FETCHED
+            LivePhase.FETCHING -> ModelListFetchPhase.FETCHING
+            LivePhase.FAILED -> ModelListFetchPhase.FAILED
+            LivePhase.READY -> ModelListFetchPhase.READY
+        },
+        totalCount = items.size,
+        updatedLabel = live.fetchedAt.takeIf { it > 0 }?.let { relativeTime(it).replaceFirstChar { c -> c.lowercase() } },
+        error = live.error?.let { "Couldn't get the list ($it)." },
+    )
     val actions = listActions ?: ModelListActions(
+        onFetch = { models.fetchLive() },
+        onCancelFetch = { models.cancelFetch() },
         onSelect = { item -> repo.setSummaryModel(item.id) },
+        onDownload = { item -> item.entry?.catalog?.let(models::download) },
+        onPause = { item -> item.entry?.catalog?.let(models::pause) },
+        onCancelDownload = { item -> item.entry?.catalog?.let(models::cancel) },
+        onDelete = { item -> item.entry?.let(models::delete) },
+        onSpeedTest = { item -> item.entry?.let(models::speedTest) },
+        onOpenHuggingFace = { item -> item.huggingFaceUrl?.let { openExternalUrl(context, it) } },
     )
 
     var localShowAll by rememberSaveable { mutableStateOf(listState.showAll) }

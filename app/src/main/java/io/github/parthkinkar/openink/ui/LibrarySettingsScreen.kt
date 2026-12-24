@@ -1092,7 +1092,7 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
         PrivacyServiceUi(
             id = "huggingface",
             name = "Hugging Face",
-            summary = "On-device AI model files",
+            summary = "The model list and AI model files",
             statusLabel = "Only when you tap",
             statusKind = PrivacyStatusKind.ON_DEMAND,
             targetCategory = SettingsCategory.AI,
