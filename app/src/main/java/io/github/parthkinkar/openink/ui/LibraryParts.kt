@@ -554,6 +554,7 @@ internal fun LibrarySidebar(
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
     newButton: @Composable () -> Unit,
+    onSettingsAt: (SettingsCategory) -> Unit = { onSettings() },
     focus: FocusTimerUi? = null,
     onFocusOpen: (() -> Unit)? = null,
     onFocusPauseResume: (() -> Unit)? = null,
@@ -621,7 +622,7 @@ internal fun LibrarySidebar(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .background(if (err) c.danger.copy(alpha = 0.12f) else c.field)
                 .then(if (err) Modifier.border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp)) else Modifier)
-                .clickable(onClick = onSettings).padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable { onSettingsAt(SettingsCategory.DRIVE) }.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -636,7 +637,7 @@ internal fun LibrarySidebar(
         }
         Spacer(Modifier.height(6.dp))
         val waiting = updateWaiting()
-        NavItem(Sym.Settings, "Settings", false, null, onSettings, trailing = if (waiting) ({
+        NavItem(Sym.Settings, "Settings", false, null, { if (waiting) onSettingsAt(SettingsCategory.ABOUT) else onSettings() }, trailing = if (waiting) ({
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { UpdatePill(); Dot() }
         }) else null)
     }
@@ -653,6 +654,7 @@ internal fun LibraryRail(
     onSettings: () -> Unit,
     newButton: @Composable () -> Unit,
     tagsSelected: Boolean = false,
+    onSettingsAt: (SettingsCategory) -> Unit = { onSettings() },
     focus: FocusTimerUi? = null,
     onFocusOpen: (() -> Unit)? = null,
 ) {
@@ -678,14 +680,15 @@ internal fun LibraryRail(
         val sync = syncLook()
         Box {
             OiIconButton(
-                sync.sym, sync.title + ": " + sync.line, onSettings, size = 48.dp, tint = sync.tint,
+                sync.sym, sync.title + ": " + sync.line, { onSettingsAt(SettingsCategory.DRIVE) }, size = 48.dp, tint = sync.tint,
                 background = when (sync.state) { SyncCardState.ERROR -> c.danger.copy(alpha = 0.14f); SyncCardState.ACTIVE -> c.primarySoft; else -> c.field },
             )
             if (sync.state == SyncCardState.ERROR) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) { Dot(c.danger) }
         }
         Box {
-            OiIconButton(Sym.Settings, "Settings", onSettings, size = 48.dp, iconSize = 24.dp, background = Color.Transparent)
-            if (updateWaiting()) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) { Dot() }
+            val waiting = updateWaiting()
+            OiIconButton(Sym.Settings, "Settings", { if (waiting) onSettingsAt(SettingsCategory.ABOUT) else onSettings() }, size = 48.dp, iconSize = 24.dp, background = Color.Transparent)
+            if (waiting) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) { Dot() }
         }
     }
 }

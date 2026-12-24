@@ -168,6 +168,7 @@ fun LibraryScreen(
     onOpenNotebook: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onImportPdfs: (List<Uri>, folderId: String?) -> Unit,
+    onOpenSettingsAt: (SettingsCategory) -> Unit = { onOpenSettings() },
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -310,6 +311,7 @@ fun LibraryScreen(
                     onManageTags = { dialog = DialogState.ManageTags },
                     onCollapse = { app.settings.setSidebarCollapsed(true) },
                     onSettings = onOpenSettings,
+                    onSettingsAt = onOpenSettingsAt,
                     newButton = {
                         Box {
                             Row(
@@ -340,6 +342,7 @@ fun LibraryScreen(
                     onPage = ::goPage,
                     onTags = { dialog = DialogState.ManageTags },
                     onSettings = onOpenSettings,
+                    onSettingsAt = onOpenSettingsAt,
                     tagsSelected = tagged,
                     newButton = {
                         Box {

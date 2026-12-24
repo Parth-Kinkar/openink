@@ -88,7 +88,7 @@ fun LibrarySettingsScreen(
     creditsUi: SettingsCreditsUi = SettingsCreditsUi(),
     onClearCache: () -> Unit = {},
     onOpenFocusLibrary: () -> Unit = {},
-    onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val startCategory = remember(page, initialCategory) {
         when {
@@ -142,8 +142,12 @@ fun LibrarySettingsScreen(
         }
     }
 
-    val app = LocalContext.current.applicationContext as OpeninkApp
-    val resolvedStorage = storageUi ?: defaultStorageUiPlaceholder()
+    val context = LocalContext.current
+    val app = context.applicationContext as OpeninkApp
+    val storageWiring = rememberSettingsStorage()
+    val resolvedStorage = storageUi ?: storageWiring.ui
+    val clearCache = if (storageUi != null) onClearCache else storageWiring.clearCache
+    val openPolicy = onOpenPrivacyPolicy ?: { openPrivacyPolicy(context) }
     val resolvedPrivacy = privacyServices ?: rememberPrivacyServices(settings, app)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Oi.colors.bg)) {
@@ -182,9 +186,9 @@ fun LibrarySettingsScreen(
                     storageUi = resolvedStorage,
                     privacyServices = resolvedPrivacy,
                     onNavigateCategory = { cat -> selectCategory(cat, openDetailInPortrait = true) },
-                    onClearCache = onClearCache,
+                    onClearCache = clearCache,
                     onOpenFocusLibrary = onOpenFocusLibrary,
-                    onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                    onOpenPrivacyPolicy = openPolicy,
                     onOpenCredits = { showCreditsDialog = true },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
@@ -211,9 +215,9 @@ fun LibrarySettingsScreen(
                 storageUi = resolvedStorage,
                 privacyServices = resolvedPrivacy,
                 onNavigateCategory = { cat -> selectCategory(cat, openDetailInPortrait = true) },
-                onClearCache = onClearCache,
+                onClearCache = clearCache,
                 onOpenFocusLibrary = onOpenFocusLibrary,
-                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                onOpenPrivacyPolicy = openPolicy,
                 onOpenCredits = { showCreditsDialog = true },
                 onBack = { portraitShowingDetail = false },
             )
@@ -604,7 +608,7 @@ private fun CategoryBody(
                     HandwritingSettingsCard(settings)
                 }
                 Text(
-                    "Your writing stays on this tablet and is never uploaded for recognition. Enabling downloads a ~20 MB Google ML Kit model and sends diagnostic metrics to Google.",
+                    "Your writing is read on this tablet and never uploaded. Turning it on downloads Google's recognition model for your language, and ML Kit sends Google diagnostic data about itself.",
                     style = aiText(12f, lineHeight = 17f),
                     color = Oi.colors.textMuted,
                 )
@@ -1009,25 +1013,6 @@ private fun rememberCategoryMetas(settings: AppSettings): List<SettingsCategoryM
             status = if (updateWaiting) "Update available" else "Version & credits",
             showDot = updateWaiting,
             statusPrimary = updateWaiting,
-        ),
-    )
-}
-
-@Composable
-private fun defaultStorageUiPlaceholder(): SettingsStorageUi {
-    val c = Oi.colors
-    return SettingsStorageUi(
-        totalLabel = "Storage sizes",
-        freeLabel = "Calculated on device (needs wiring)",
-        cacheLabel = "—",
-        cacheEmpty = true,
-        segments = listOf(
-            StorageSegmentUi("notebooks", "Notebooks", null, 1L, "—", OiAccent.Star),
-            StorageSegmentUi("pdfs", "Imported PDFs and pictures", null, 1L, "—", AiGreenBase),
-            StorageSegmentUi("ai", "AI models", "Manage or delete in AI", 1L, "—", c.primary, targetCategory = SettingsCategory.AI),
-            StorageSegmentUi("hw", "Handwriting models", "Manage in Handwriting & search", 1L, "—", Color(0xFFA78BFA), targetCategory = SettingsCategory.HANDWRITING),
-            StorageSegmentUi("sounds", "Focus sounds", "Manage in Focus sound library", 1L, "—", Color(0xFFF59E42), isFocusSounds = true),
-            StorageSegmentUi("cache", "Cache", "Temporary thumbnails and downloads", 0L, "—", c.textMuted, isCache = true),
         ),
     )
 }

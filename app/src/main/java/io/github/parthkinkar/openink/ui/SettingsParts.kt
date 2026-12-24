@@ -142,9 +142,11 @@ internal fun defaultSoundCredits(): List<String> = listOf(
 
 internal fun defaultLibraryCredits(): List<String> = listOf(
     "Jetpack Compose, AndroidX Ink, DataStore & WorkManager (Apache-2.0)",
-    "LiteRT-LM & Google ML Kit (Apache-2.0 / Google APIs)",
+    "LiteRT-LM (Apache-2.0)",
+    "Google ML Kit and Google Play services (Google APIs Terms of Service)",
     "Anthropic Java SDK (MIT)",
-    "Inter & Material Symbols Rounded fonts (SIL OFL 1.1)",
+    "Inter font (SIL OFL 1.1)",
+    "Material Symbols Rounded icons (Apache-2.0)",
 )
 
 @Composable

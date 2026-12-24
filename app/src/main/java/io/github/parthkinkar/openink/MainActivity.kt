@@ -147,6 +147,10 @@ class MainActivity : ComponentActivity() {
                 var showSettings by rememberSaveable { mutableStateOf(false) }
                 // The library's settings are a full-screen page with sub-pages (AI models).
                 var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+                // Which category the full Settings opens at (null = the last one), and whether the
+                // full Settings shows over an open notebook (its own gear opens the panel instead).
+                var settingsAt by rememberSaveable { mutableStateOf<io.github.parthkinkar.openink.ui.SettingsCategory?>(null) }
+                var fullSettings by rememberSaveable { mutableStateOf(false) }
                 // Navigation: which folder the library shows, and which notebook (if any) is open.
                 // rememberSaveable keeps both if Android restarts the app in the background.
                 var folderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -187,8 +191,9 @@ class MainActivity : ComponentActivity() {
                                 folderId = folderId,
                                 onOpenFolder = { folderId = it },
                                 onOpenNotebook = { openNotebookId = it },
-                                onOpenSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
+                                onOpenSettings = { settingsPage = SettingsPage.MAIN; settingsAt = null; showSettings = true },
                                 onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
+                                onOpenSettingsAt = { settingsPage = SettingsPage.MAIN; settingsAt = it; showSettings = true },
                             )
                         }
                     } else {
@@ -198,9 +203,12 @@ class MainActivity : ComponentActivity() {
                                 notebookId = notebookId,
                                 settings = settings,
                                 onClose = { openNotebookId = null },
-                                onOpenSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
+                                onOpenSettings = { settingsPage = SettingsPage.MAIN; fullSettings = false; showSettings = true },
                                 onOpenNotebook = { openNotebookId = it },
-                                onOpenAiModels = { settingsPage = SettingsPage.AI_MODELS; showSettings = true },
+                                onOpenAiModels = {
+                                    settingsPage = SettingsPage.MAIN; settingsAt = io.github.parthkinkar.openink.ui.SettingsCategory.AI
+                                    fullSettings = true; showSettings = true
+                                },
                             )
                         }
                     }
@@ -218,18 +226,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (showSettings) {
-                        if (notebookId == null) {
+                        if (notebookId == null || fullSettings) {
                             LibrarySettingsScreen(
                                 settings, app.settings, settingsPage,
                                 onPage = { settingsPage = it },
-                                onClose = { showSettings = false },
+                                onClose = { showSettings = false; fullSettings = false; settingsAt = null; settingsPage = SettingsPage.MAIN },
+                                initialCategory = settingsAt,
                             )
-                        } else if (settingsPage == SettingsPage.AI_MODELS) {
-                            // From the Summarize panel: the AI models page over the notebook.
-                            androidx.activity.compose.BackHandler { showSettings = false; settingsPage = SettingsPage.MAIN }
-                            io.github.parthkinkar.openink.ui.AiModelsPage(settings, app.settings, onBack = { showSettings = false; settingsPage = SettingsPage.MAIN })
                         } else {
-                            SettingsPanel(settings, app.settings, onClose = { showSettings = false })
+                            SettingsPanel(
+                                settings, app.settings, onClose = { showSettings = false },
+                                onOpenAllSettings = { settingsAt = null; settingsPage = SettingsPage.MAIN; fullSettings = true },
+                            )
                         }
                     }
                 }
