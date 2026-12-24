@@ -2106,120 +2106,77 @@ fun FocusSettingsSection(
     onAlertSound: (Boolean) -> Unit,
     onAlertVibrate: (Boolean) -> Unit,
     onLinkTasks: (Boolean) -> Unit,
+    showHeaderTotal: Boolean = true,
 ) {
     val c = Oi.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("FOCUS", style = OiType.Caps, color = c.primary, modifier = Modifier.weight(1f))
-            Text(formatFocusTotal(state.todaySessions, state.todayMinutes), style = aiText(12f, FontWeight.Medium), color = c.textMuted)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel(
+                title = "Durations",
+                trailing = if (showHeaderTotal) {
+                    {
+                        Text(formatFocusTotal(state.todaySessions, state.todayMinutes), style = aiText(12f, FontWeight.Medium), color = c.textMuted)
+                    }
+                } else null,
+            )
+            SettingsGroup {
+                SettingsSliderRow("Focus length", "${state.focusMinutes} min", state.focusMinutes, 5..90, step = 5, onChange = onFocusMinutes)
+                SettingsInsetRule()
+                SettingsSliderRow("Short break", "${state.shortBreakMinutes} min", state.shortBreakMinutes, 1..30, step = 1, onChange = onShortBreakMinutes)
+                SettingsInsetRule()
+                SettingsSliderRow("Long break", "${state.longBreakMinutes} min", state.longBreakMinutes, 5..60, step = 5, onChange = onLongBreakMinutes)
+                SettingsInsetRule()
+                val sessWord = if (state.longBreakEvery == 1) "session" else "sessions"
+                SettingsSliderRow("Long break after", "${state.longBreakEvery} $sessWord", state.longBreakEvery, 2..8, step = 1, onChange = onLongBreakEvery)
+            }
         }
 
-        // Card 1: Durations
-        AiCard(padding = PaddingValues(0.dp), gap = 0.dp) {
-            FocusSliderRow("Focus length", "${state.focusMinutes} min", state.focusMinutes, 5..90, step = 5, onChange = onFocusMinutes)
-            SettingsRule()
-            FocusSliderRow("Short break", "${state.shortBreakMinutes} min", state.shortBreakMinutes, 1..30, step = 1, onChange = onShortBreakMinutes)
-            SettingsRule()
-            FocusSliderRow("Long break", "${state.longBreakMinutes} min", state.longBreakMinutes, 5..60, step = 5, onChange = onLongBreakMinutes)
-            SettingsRule()
-            val sessWord = if (state.longBreakEvery == 1) "session" else "sessions"
-            FocusSliderRow("Long break after", "${state.longBreakEvery} $sessWord", state.longBreakEvery, 2..8, step = 1, onChange = onLongBreakEvery)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Behaviour & alerts")
+            SettingsGroup {
+                SettingsSwitchRow(
+                    "Start breaks automatically",
+                    "Begin short or long break as soon as focus ends",
+                    state.autoStartBreaks,
+                    onAutoStartBreaks,
+                )
+                SettingsInsetRule()
+                SettingsSwitchRow(
+                    "Start the next focus automatically",
+                    "Continue straight into the next focus session after a break",
+                    state.autoStartFocus,
+                    onAutoStartFocus,
+                )
+                SettingsInsetRule()
+                SettingsSwitchRow(
+                    "Keep screen awake during Focus",
+                    "Don't dim or lock while a Focus timer runs",
+                    state.keepScreenOnFocus,
+                    onKeepScreenOnFocus,
+                )
+                SettingsInsetRule()
+                SettingsSwitchRow(
+                    "Notification sound",
+                    "Play system alert chime when a phase finishes",
+                    state.alertSound,
+                    onAlertSound,
+                )
+                SettingsInsetRule()
+                SettingsSwitchRow(
+                    "Vibrate",
+                    "Brief vibration at phase transitions",
+                    state.alertVibrate,
+                    onAlertVibrate,
+                )
+                SettingsInsetRule()
+                SettingsSwitchRow(
+                    "Link sessions to tasks",
+                    "Pick a task in the Focus card and count completed sessions",
+                    state.linkTasks,
+                    onLinkTasks,
+                )
+            }
         }
-
-        // Card 2: Automation & screen
-        AiCard(padding = PaddingValues(0.dp), gap = 0.dp) {
-            SettingsSwitchRow(
-                "Start breaks automatically",
-                "Begin short or long break as soon as focus ends",
-                state.autoStartBreaks,
-                onAutoStartBreaks,
-            )
-            SettingsRule()
-            SettingsSwitchRow(
-                "Start the next focus automatically",
-                "Continue straight into the next focus session after a break",
-                state.autoStartFocus,
-                onAutoStartFocus,
-            )
-            SettingsRule()
-            SettingsSwitchRow(
-                "Keep screen awake during Focus",
-                "Don't dim or lock while a Focus timer runs",
-                state.keepScreenOnFocus,
-                onKeepScreenOnFocus,
-            )
-        }
-
-        // Card 3: Alert at the end
-        AiCard(padding = PaddingValues(0.dp), gap = 0.dp) {
-            Text(
-                "ALERT AT THE END",
-                style = OiType.Caps.copy(fontSize = 11.5.sp),
-                color = c.textFaint,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
-            )
-            SettingsSwitchRow(
-                "Notification sound",
-                "Play system alert chime when a phase finishes",
-                state.alertSound,
-                onAlertSound,
-            )
-            SettingsRule()
-            SettingsSwitchRow(
-                "Vibrate",
-                "Brief vibration at phase transitions",
-                state.alertVibrate,
-                onAlertVibrate,
-            )
-        }
-
-        // Card 4: Link sessions to tasks
-        AiCard(padding = PaddingValues(0.dp), gap = 0.dp) {
-            SettingsSwitchRow(
-                "Link sessions to tasks",
-                "Pick a task in the Focus card and count completed sessions (off by default)",
-                state.linkTasks,
-                onLinkTasks,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FocusSliderRow(
-    title: String,
-    valueLabel: String,
-    value: Int,
-    range: IntRange,
-    step: Int,
-    onChange: (Int) -> Unit,
-) {
-    val c = Oi.colors
-    val span = (range.last - range.first).coerceAtLeast(1)
-    val clamped = value.coerceIn(range.first, range.last)
-    val fraction = (clamped - range.first).toFloat() / span.toFloat()
-    val stepsCount = (span / step).let { if (it > 1) it - 1 else 0 }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(c.field).padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(valueLabel, style = aiText(12f, FontWeight.SemiBold), color = c.text) }
-        }
-        StepSlider(
-            fraction = fraction,
-            onChange = { f ->
-                val raw = range.first + f * span
-                val snapped = (range.first + ((raw - range.first) / step).roundToInt() * step).coerceIn(range.first, range.last)
-                onChange(snapped)
-            },
-            onMinus = { onChange((clamped - step).coerceAtLeast(range.first)) },
-            onPlus = { onChange((clamped + step).coerceAtMost(range.last)) },
-            minusEnabled = clamped > range.first,
-            plusEnabled = clamped < range.last,
-            steps = stepsCount,
-        )
     }
 }
 

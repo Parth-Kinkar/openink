@@ -77,37 +77,40 @@ fun TodoSyncCard(
     onDisconnect: () -> Unit,
 ) {
     val c = Oi.colors
-    AiCard(gap = 12.dp) {
-        Text("Sync tasks with", style = aiText(14f, FontWeight.SemiBold), color = c.text)
-        // Google Tasks is left out (owner, 2026-12-13: it needs Google's app verification); its
-        // section below stays for a possible later return.
-        val shown = listOf(TodoSyncProvider.NONE, TodoSyncProvider.TODOIST)
-        SettingsSegmented(
-            options = shown.map { it.label },
-            selected = shown.indexOf(state.provider),
-            fontSize = 13f,
-            enabled = !state.checking && !state.syncing,
-        ) { index ->
-            val picked = shown[index]
-            if (picked != state.provider) onProvider(picked)
-        }
-        when (state.provider) {
-            TodoSyncProvider.NONE -> Text(
-                "Tasks stay in Openink; they sync between your devices with Google Drive when that is on.",
-                style = aiText(12f, lineHeight = 16f),
-                color = c.textMuted,
-            )
-            TodoSyncProvider.GOOGLE_TASKS -> GoogleTasksSection(state, onAllowGoogle, onSyncNow, onDisconnect)
-            TodoSyncProvider.TODOIST -> TodoistSection(
-                state = state,
-                onTokenChange = onTokenChange,
-                onPasteToken = onPasteToken,
-                onCheckToken = onCheckToken,
-                onWhereToken = onWhereToken,
-                onProject = onProject,
-                onSyncNow = onSyncNow,
-                onDisconnect = onDisconnect,
-            )
+    SettingsGroup {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Sync tasks with", style = aiText(14.5f, FontWeight.Medium), color = c.text)
+            // Google Tasks is left out (owner, 2026-12-13: it needs Google's app verification); its
+            // section below stays for a possible later return.
+            val shown = listOf(TodoSyncProvider.NONE, TodoSyncProvider.TODOIST)
+            SettingsSegmented(
+                options = shown.map { it.label },
+                selected = shown.indexOf(state.provider),
+                fontSize = 13f,
+                enabled = !state.checking && !state.syncing,
+            ) { index ->
+                val picked = shown[index]
+                if (picked != state.provider) onProvider(picked)
+            }
+            when (state.provider) {
+                TodoSyncProvider.NONE -> Text(
+                    "Tasks stay in Openink and sync between devices when Google Drive backup is on.",
+                    style = aiText(12.5f, lineHeight = 17f),
+                    color = c.textMuted,
+                    maxLines = 2,
+                )
+                TodoSyncProvider.GOOGLE_TASKS -> GoogleTasksSection(state, onAllowGoogle, onSyncNow, onDisconnect)
+                TodoSyncProvider.TODOIST -> TodoistSection(
+                    state = state,
+                    onTokenChange = onTokenChange,
+                    onPasteToken = onPasteToken,
+                    onCheckToken = onCheckToken,
+                    onWhereToken = onWhereToken,
+                    onProject = onProject,
+                    onSyncNow = onSyncNow,
+                    onDisconnect = onDisconnect,
+                )
+            }
         }
     }
 }

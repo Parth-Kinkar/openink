@@ -157,3 +157,5 @@ music_note
 download
 download_done
 library_music
+storage
+open_in_new

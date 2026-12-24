@@ -139,32 +139,33 @@ fun DriveSyncCard() {
     }
 
     val c = Oi.colors
-    val shape = RoundedCornerShape(18.dp)
 
     if (!status.enabled) {
         // Off (and Connecting…, while Google's sheet is up): badge, explanation, Connect.
-        Row(
-            Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            DriveBadge(Sym.CloudOff, c.field, c.textMuted)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (connecting) "Off · Connecting…" else "Off", style = aiText(15f, FontWeight.SemiBold), color = c.text)
-                Text(
-                    if (connecting) "Waiting for Google account sheet…"
-                    else "Back up every notebook to your own Google Drive, with a PDF copy you can open anywhere. Optional: Openink works fully without it.",
-                    style = aiText(12f, lineHeight = 16f), color = c.textMuted,
-                )
-            }
-            val pill = RoundedCornerShape(19.dp)
-            Box(
-                Modifier.height(38.dp).clip(pill).background(c.primary)
-                    .clickable(enabled = !connecting) { retried = false; connect() }.padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
+        SettingsGroup {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (connecting) CircularProgressIndicator(Modifier.size(16.dp), color = c.onPrimary, strokeWidth = 2.dp)
-                else Text("Connect", style = aiText(13.5f, FontWeight.SemiBold), color = c.onPrimary)
+                DriveBadge(Sym.CloudOff, c.field, c.textMuted)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(if (connecting) "Off · Connecting…" else "Off", style = aiText(15f, FontWeight.SemiBold), color = c.text)
+                    Text(
+                        if (connecting) "Waiting for Google account sheet…"
+                        else "Back up notebooks to your Google Drive with PDF copies. Optional: Openink works fully without it.",
+                        style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2,
+                    )
+                }
+                val pill = RoundedCornerShape(19.dp)
+                Box(
+                    Modifier.height(38.dp).clip(pill).background(c.primary)
+                        .clickable(enabled = !connecting) { retried = false; connect() }.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (connecting) CircularProgressIndicator(Modifier.size(16.dp), color = c.onPrimary, strokeWidth = 2.dp)
+                    else Text("Connect", style = aiText(13.5f, FontWeight.SemiBold), color = c.onPrimary)
+                }
             }
         }
         return
@@ -172,11 +173,12 @@ fun DriveSyncCard() {
 
     val settings by app.settings.state.collectAsState()
     val failed = status.needsReconnect || status.error != null
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsGroup {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             when {
                 status.running -> DriveBadge(Sym.CloudSync, c.primarySoft, c.primary)
                 failed -> DriveBadge(Sym.CloudOff, Color(0xFFE5484D).copy(alpha = 0.14f), c.danger)
@@ -191,29 +193,30 @@ fun DriveSyncCard() {
                             val percent = (status.doneBytes * 100 / status.totalBytes).toInt().coerceIn(0, 99)
                             "Syncing… $percent% · ${megabytes(status.doneBytes)} of ${megabytes(status.totalBytes)} MB"
                         } else "Syncing…",
-                        style = aiText(12f, FontWeight.Medium), color = c.primary,
+                        style = aiText(12.5f, FontWeight.Medium), color = c.primary,
                     )
                     status.needsReconnect -> Text(
                         "Google Drive access expired. Tap Connect again to continue syncing.",
-                        style = aiText(12f, FontWeight.Medium, 16f), color = c.danger,
+                        style = aiText(12.5f, FontWeight.Medium, 17f), color = c.danger,
                     )
-                    status.error != null -> Text(status.error!!, style = aiText(12f, FontWeight.Medium, 16f), color = c.danger)
+                    status.error != null -> Text(status.error!!, style = aiText(12.5f, FontWeight.Medium, 17f), color = c.danger)
                     else -> Text(
                         (if (status.lastSync > 0) "Last synced " + relativeTime(status.lastSync).replaceFirstChar { it.lowercase() } else "Waiting to sync") + " · " + folder,
-                        style = aiText(12f, lineHeight = 16f), color = c.textMuted,
+                        style = aiText(12.5f, lineHeight = 17f), color = c.textMuted, maxLines = 2,
                     )
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
-        Text("PDF copies", style = aiText(14f, FontWeight.SemiBold), color = c.text)
-        SettingsSegmented(
+        SettingsInsetRule()
+        SettingsSegmentedRow(
+            title = "PDF copies",
             options = listOf("With page template", "Plain"),
             selected = if (settings.drivePdfTemplate) 0 else 1,
             fontSize = 13f,
+            hint = "With template: paper colour and lines. Plain: ink and text on white pages. Changing redraws PDFs.",
         ) { i ->
             val template = i == 0
-            if (settings.drivePdfTemplate == template) return@SettingsSegmented
+            if (settings.drivePdfTemplate == template) return@SettingsSegmentedRow
             app.settings.setDrivePdfTemplate(template)
             // Redraw every PDF copy once the choice is saved (the sync run reads it when it starts).
             scope.launch {
@@ -221,22 +224,22 @@ fun DriveSyncCard() {
                 app.sync.requestSync(0)
             }
         }
-        Text(
-            "With page template: paper colour and lines, grid or dots, as in the app. Plain: ink, text and pictures on white pages. Changing it redraws every PDF copy on the next sync.",
-            style = aiText(12f, lineHeight = 16f), color = c.textMuted,
-        )
-        Text("Quality of imported PDF pages", style = aiText(14f, FontWeight.SemiBold), color = c.text)
+        SettingsInsetRule()
         // About how much the whole library uploads at each level (measured in the background).
         var estimate by remember { mutableStateOf<UploadEstimate.Result?>(null) }
         LaunchedEffect(Unit) { estimate = withContext(Dispatchers.IO) { runCatching { UploadEstimate.compute(app) }.getOrNull() } }
         val levels = DrivePdfQuality.entries
-        SettingsSegmented(
+        SettingsSegmentedRow(
+            title = "Quality of imported PDF pages",
             options = levels.map { q -> estimate?.let { "${q.label} · ${megabytes(it.total(q))} MB" } ?: q.label },
             selected = levels.indexOf(settings.drivePdfQuality),
             fontSize = 13f,
+            hint = (estimate?.let { "Includes notes & imported PDFs (${megabytes(it.baseBytes)} MB at every level). " }
+                ?: "Working out the upload size… ") +
+                "Full ${DrivePdfQuality.FULL.dpi} dpi, Smaller ${DrivePdfQuality.SMALLER.dpi} dpi, Smallest ${DrivePdfQuality.SMALLEST.dpi} dpi. Handwriting stays sharp.",
         ) { i ->
             val quality = levels[i]
-            if (settings.drivePdfQuality == quality) return@SettingsSegmented
+            if (settings.drivePdfQuality == quality) return@SettingsSegmentedRow
             app.settings.setDrivePdfQuality(quality)
             // Redraw the PDF copies of imported PDFs once the choice is saved.
             scope.launch {
@@ -244,15 +247,12 @@ fun DriveSyncCard() {
                 app.sync.requestSync(0)
             }
         }
-        Text(
-            (estimate?.let { "Sizes are about what your whole library uploads, including your notes' own data and the imported PDFs themselves (${megabytes(it.baseBytes)} MB at every level). " }
-                ?: "Working out the upload size… ") +
-                "Full: ${DrivePdfQuality.FULL.dpi} dpi, as sharp as on the tablet. Smaller: ${DrivePdfQuality.SMALLER.dpi} dpi, easy to read on a laptop. " +
-                "Smallest: ${DrivePdfQuality.SMALLEST.dpi} dpi, small print gets soft when zoomed in. Your handwriting stays sharp at every level. " +
-                "Changing it redraws the PDF copies of imported PDFs on the next sync.",
-            style = aiText(12f, lineHeight = 16f), color = c.textMuted,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        SettingsInsetRule()
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (status.needsReconnect) {
                 AiPill("Connect again", { retried = false; connect(status.account) }, AiPillKind.Primary, height = 36.dp, fontSize = 13.5f, enabled = !connecting)
             } else {

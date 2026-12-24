@@ -56,7 +56,12 @@ import io.github.parthkinkar.openink.settings.ToolbarPosition
  * "Panels", frames "Panels · Settings" and "Panels · Settings (Full Scroll & States)".
  */
 @Composable
-fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -> Unit) {
+fun SettingsPanel(
+    settings: AppSettings,
+    repo: SettingsRepository,
+    onClose: () -> Unit,
+    onOpenAllSettings: () -> Unit = {},
+) {
     OverlayPanel("Settings", onClose, maxWidth = 640.dp) {
         Column(
             Modifier
@@ -136,12 +141,24 @@ fun SettingsPanel(settings: AppSettings, repo: SettingsRepository, onClose: () -
             HandwritingCard(settings)
 
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Oi.colors.field).padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Oi.colors.field)
+                    .clickable(onClick = onOpenAllSettings)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SymIcon(Sym.Settings, size = 18.dp, tint = Oi.colors.textMuted)
-                Text("Theme, Google Drive, AI models and updates are in the library's Settings.", style = OiType.Meta, color = Oi.colors.textMuted)
+                Text(
+                    "Theme, Google Drive, AI, Focus and storage are in",
+                    style = OiType.Meta,
+                    color = Oi.colors.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("All settings", style = OiType.Button.copy(fontSize = 13.sp), color = Oi.colors.primary)
+                SymIcon(Sym.ChevronRight, size = 16.dp, tint = Oi.colors.primary)
             }
         }
     }

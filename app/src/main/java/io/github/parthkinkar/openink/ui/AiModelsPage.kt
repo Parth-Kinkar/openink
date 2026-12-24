@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -79,11 +80,26 @@ import kotlinx.coroutines.launch
 // "States & Variants", and the "Overlay / …" menus and dialogs).
 
 /**
- * Full-screen Settings → AI models: the tablet, the on-device model for each task, then cloud AI
- * with the user's own key. Two columns on a landscape tablet, one in portrait.
+ * Full-screen Settings → AI models (used standalone from the editor's "Open AI models" link;
+ * in Library Settings this same content lives inside the AI category).
  */
 @Composable
 fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> Unit) {
+    SettingsPageFrame("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack, trailing = { PrivacyBadge() }) { wide ->
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.fillMaxWidth().then(if (wide) Modifier.widthIn(max = 760.dp) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                AiCategoryContent(settings, repo, wide = wide)
+            }
+        }
+    }
+}
+
+/** Single-column AI settings content shared by [AiModelsPage] and Settings → AI category. */
+@Composable
+internal fun AiCategoryContent(settings: AppSettings, repo: SettingsRepository, wide: Boolean = true) {
     val models = (LocalContext.current.applicationContext as OpeninkApp).models
     val state by models.state.collectAsState()
     var device by remember { mutableStateOf(models.device()) }
@@ -94,22 +110,13 @@ fun AiModelsPage(settings: AppSettings, repo: SettingsRepository, onBack: () -> 
             device = models.device()
         }
     }
-    SettingsPageFrame("AI models", "Optional on-device summaries and bring-your-own-key cloud AI", onBack, trailing = { PrivacyBadge() }) { wide ->
-        if (wide) {
-            SettingsColumns(
-                left = { OnDeviceModels(settings, repo, models, state, device, wide = true) },
-                right = { CloudAiSection(settings, repo, wide = true) },
-            )
-        } else {
-            OnDeviceModels(settings, repo, models, state, device, wide = false)
-            CloudAiSection(settings, repo, wide = false)
-        }
-    }
+    OnDeviceModels(settings, repo, models, state, device, wide = wide)
+    CloudAiSection(settings, repo, wide = wide)
 }
 
 /** "Private · Never synced to Drive" at the end of the top bar. */
 @Composable
-private fun PrivacyBadge() {
+internal fun PrivacyBadge() {
     val c = Oi.colors
     Row(
         Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(16.dp))
@@ -149,16 +156,13 @@ private fun OnDeviceModels(
     wide: Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    SettingsBlock("Device") {
-        // The tablet and the mobile-data switch share one card (FigCraft "Device Card").
-        val c = Oi.colors
-        val shape = RoundedCornerShape(18.dp)
-        Column(Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)) {
+    SettingsBlock("On this tablet") {
+        SettingsGroup {
             DeviceRow(device)
-            SettingsRule()
+            SettingsInsetRule()
             SettingsSwitchRow(
                 "Download over mobile data too",
-                "Off: models download only over Wi-Fi that isn't metered (they're large). A phone's hotspot counts as mobile data.",
+                "Off downloads models only on unmetered Wi-Fi. A phone's hotspot counts as mobile data.",
                 settings.modelsMobileData,
                 {
                     repo.setModelsMobileData(it)
@@ -669,7 +673,7 @@ internal fun AiCard(
     modifier: Modifier = Modifier.fillMaxWidth(),
     gap: Dp = 10.dp,
     padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-    radius: Dp = 18.dp,
+    radius: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Oi.colors
@@ -680,21 +684,11 @@ internal fun AiCard(
     )
 }
 
-/** A card holding one switch (16 dp corners, 20 dp at the sides): title, explanation, the panel switch. */
+/** A card holding one switch (20 dp corners, 20 dp at the sides): title, explanation, the panel switch. */
 @Composable
 internal fun AiSwitchCard(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit, vertical: Dp = 14.dp) {
-    val c = Oi.colors
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card).border(1.dp, c.outline, RoundedCornerShape(16.dp))
-            .clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = vertical),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = aiText(14.5f, FontWeight.Medium), color = c.text)
-            Text(hint, style = aiText(12f, lineHeight = 16f), color = c.textMuted)
-        }
-        PanelSwitch(checked, onChange)
+    SettingsGroup {
+        SettingsSwitchRow(title = title, hint = hint, checked = checked, onChange = onChange, vertical = vertical)
     }
 }
 

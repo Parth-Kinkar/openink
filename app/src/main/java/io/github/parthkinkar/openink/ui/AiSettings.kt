@@ -71,56 +71,35 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val state by app.ai.state.collectAsState()
     var picking by remember { mutableStateOf(false) }
-    val c = Oi.colors
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.outline, shape)) {
+    SettingsGroup {
         SettingsSwitchRow(
             "Handwriting recognition and search",
-            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Read on-device; enabling downloads a ~20 MB Google model and sends ML Kit diagnostics. Typed text boxes can be searched without it."
+            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Typed text boxes work without it."
             else "Find notes by what you wrote and turn writing into text. $AI_CONSENT Typed text boxes can be searched without it.",
             settings.handwritingOn, app.ai::setHandwriting, vertical = 16.dp,
         )
         if (settings.handwritingOn) {
-            SettingsRule()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Language", style = aiText(14.5f, FontWeight.Medium), color = c.text)
-                    Text(RecognitionModels.nameOf(settings.handwritingLanguage), style = aiText(12f), color = c.textMuted)
-                }
-                AiPill("Change…", { picking = true }, AiPillKind.Secondary, height = 34.dp, fontSize = 13f)
-            }
-            SettingsRule()
+            SettingsInsetRule()
+            SettingsValueChevronRow(
+                title = "Language",
+                hint = "On-device ML Kit recognition model (~20 MB)",
+                value = RecognitionModels.nameOf(settings.handwritingLanguage),
+                onClick = { picking = true },
+            )
+            SettingsInsetRule()
             SettingsSwitchRow(
                 "Search text in imported PDFs",
                 "Reads the printed text on PDF pages (Latin alphabet). Google Play services downloads a second model.",
                 settings.pdfTextOn, app.ai::setPdfText,
             )
-            SettingsRule()
+            SettingsInsetRule()
             val status = aiStatus(state, settings)
-            if (status.failed) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SymIcon(Sym.Error, size = 17.dp, tint = c.danger)
-                    Text(status.text, style = aiText(12f, FontWeight.Medium), color = c.danger, modifier = Modifier.weight(1f))
-                    AiPill("Try again", app.ai::retry, AiPillKind.Link, height = 28.dp, fontSize = 12f, padH = 10.dp)
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (status.ready) aiGreen() else c.primary))
-                    Text(status.text, style = aiText(12f, FontWeight.Medium), color = c.primary, modifier = Modifier.weight(1f))
-                }
-            }
+            SettingsStatusLineRow(
+                text = status.text,
+                failed = status.failed,
+                ready = status.ready,
+                onRetry = if (status.failed) app.ai::retry else null,
+            )
         }
     }
     if (picking) LanguageDialog(settings.handwritingLanguage, onDismiss = { picking = false })
