@@ -98,9 +98,8 @@ is about 47 MB; AI models are separate, optional downloads.
   of the paper size, orientation, colour and pattern
 - **AI panel in the same look**: Summarize / Explain with choice chips, the selected text as a quote,
   live progress while the answer is written, and Add as page / Text box / Copy under the result
-- **Settings and dialogs in the same look**: a full-screen Settings page (two columns in landscape)
-  and the AI models page, plus the export, PDF import, convert-to-text, screenshot, link and confirm
-  dialogs
+- **Settings and dialogs in the same look**: the export, PDF import, convert-to-text, screenshot,
+  link and confirm dialogs
 - A **notebook switcher** (recent notebooks and the rest of the folder) without going back to the
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
@@ -116,7 +115,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Cloud AI with your own key** (optional): add a Claude or Gemini API key and pick it in the AI
   panel for better summaries and explanations, optionally with a picture of the page. Keys stay
   encrypted on the tablet; nothing is sent unless you choose it
-- **AI models page** (Settings → AI models): shows your tablet's chip, memory and storage, and a
+- **AI models** (Settings → AI): shows your tablet's chip, memory and storage, and a
   short list of tested models (Gemma 4, Qwen3) with a fit label for your tablet
   (Recommended, Works, May be slow…). Downloads run in the background, can be paused and resumed,
   and are checked before use; a speed test shows how fast a model really is. You can also import
@@ -143,12 +142,15 @@ is about 47 MB; AI models are separate, optional downloads.
   zoom lock on this tablet
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
-- App settings on their own page in the library; only writing settings inside a notebook
+- **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google
+  Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
+  jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models
+  and sounds take, Clear cache, and which services can receive data and whether they're on.
+  A notebook keeps a short panel with the writing settings and a link to all of them
 - **Updates from inside the app**: Settings → About → Check for updates
 
 ## Planned
 
-- A redesigned Settings page
 - A graph view of your library
 
 See the [issues](../../issues) for what's being worked on.
