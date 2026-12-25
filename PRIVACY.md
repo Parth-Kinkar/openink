@@ -76,7 +76,8 @@ out of Android's backup. A download shows a notification while it runs.
 
 When you tap **Summarize** or **Explain**, Openink gives the text of the chosen notes (typed text,
 recognised handwriting and PDF text; for Explain, the selected text and the rest of its page) to the
-AI model on your device. The answer is written there, offline: neither your notes nor the answer
+AI model on your device, and for a single page also a picture of that page if the model can read
+pictures. The answer is written there, offline: neither your notes nor the answer
 are sent to the developer, Google, Hugging Face or any AI service. It is added to a notebook only
 where you choose (a new page or a text box), and then syncs like the rest of that notebook if Drive
 sync is on.

@@ -118,7 +118,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **AI summaries, written on the tablet** (optional): the sparkle button summarises a page, a range
   of pages, the whole notebook or canvas, or a lasso selection, as key points, a short paragraph or
   study notes with self-test questions. Watch it being written, then add it as a new page, put it
-  in a text box, or copy it. Works offline; your notes never leave the tablet
+  in a text box, or copy it. For a single page, models that can read pictures (such as Gemma 4) also
+  look at the page itself, so handwriting is read much better (tablets with 8 GB of memory or
+  more). Works offline; your notes never leave the tablet
 - **Explain with AI** (optional): long-press text and tap the sparkle, or use the lasso, to get the
   selection explained in simple words with the rest of its page as context; add it as a text box or
   page, or copy it
