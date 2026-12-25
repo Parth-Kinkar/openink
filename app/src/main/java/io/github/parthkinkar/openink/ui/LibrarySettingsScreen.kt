@@ -622,6 +622,16 @@ private fun CategoryBody(
                             highlighted = highlightedId == "appearance_darken_pics",
                         )
                     }
+                    SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_night_black")) {
+                        SettingsSwitchRow(
+                            title = "Black background in night mode",
+                            hint = "Pure black pages instead of dark grey.",
+                            checked = settings.nightBlackPaper,
+                            onChange = repo::setNightBlackPaper,
+                            highlighted = highlightedId == "appearance_night_black",
+                        )
+                    }
                 }
             }
         }
@@ -1120,6 +1130,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
+    SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),

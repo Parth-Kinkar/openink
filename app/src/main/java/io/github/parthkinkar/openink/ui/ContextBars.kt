@@ -200,7 +200,7 @@ private fun PillRoundButton(sym: String, label: String, selected: Boolean, onCli
 @Composable
 internal fun ColourRowPopover(
     expanded: Boolean, onDismiss: () -> Unit, colors: List<Color>, current: Int?, none: Boolean = false,
-    shown: (Color) -> Color = { it }, edit: PaletteId? = null, onPick: (Int?) -> Unit,
+    night: Boolean = false, edit: PaletteId? = null, onPick: (Int?) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val c = Oi.colors
@@ -216,37 +216,37 @@ internal fun ColourRowPopover(
         Row(Modifier.padding(horizontal = 13.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (none) NoColourDot(selected = current == null && state?.editing != true, size = 28.dp) { if (state?.editing != true) { onPick(null); close() } }
             val wheelButton = @Composable {
-                ColorWheelButton(current?.let { Color(it) } ?: Color.Unspecified, custom = current != null && list.none { it.toArgb() == current }, size = 28.dp) {
+                ColorWheelButton(current?.let { Color(it).inkAt(night) } ?: Color.Unspecified, custom = current != null && list.none { it.toArgb() == current }, size = 28.dp) {
                     wheel = true; close()
                 }
             }
             if (state != null) {
                 PaletteItems(
                     state, current?.let { Color(it) }, onPick = { col -> onPick(col.toArgb()); close() },
-                    size = 28.dp, dot = 18.dp, shown = shown, dialog = false,
-                    swatch = { col, on, click -> ColorDot(shown(col), selected = on, size = 28.dp, onClick = click) },
+                    size = 28.dp, dot = 18.dp, night = night, dialog = false,
+                    swatch = { col, on, click -> ColorDot(col.inkAt(night), selected = on, size = 28.dp, onClick = click) },
                     wheel = wheelButton,
                 )
             } else {
-                list.forEach { col -> ColorDot(shown(col), selected = col.toArgb() == current, size = 28.dp) { onPick(col.toArgb()); close() } }
+                list.forEach { col -> ColorDot(col.inkAt(night), selected = col.toArgb() == current, size = 28.dp) { onPick(col.toArgb()); close() } }
                 wheelButton()
             }
         }
     }
-    if (state != null) PaletteEditDialog(state, current?.let { Color(it) }) { onPick(it.toArgb()) }
-    if (wheel) ColorPickerDialog(current?.let { Color(it) } ?: list.first(), onPick = { onPick(it.toArgb()) }, onDismiss = { wheel = false })
+    if (state != null) PaletteEditDialog(state, current?.let { Color(it) }, night) { onPick(it.toArgb()) }
+    if (wheel) ColorPickerDialog((current?.let { Color(it) } ?: list.first()).inkAt(night), onPick = { onPick(it.pickedAt(night).toArgb()) }, onDismiss = { wheel = false })
 }
 
 /** A context button that opens [ColourRowPopover]. */
 @Composable
 internal fun ColourButton(
-    label: String, colors: List<Color>, current: Int?, none: Boolean = false, shown: (Color) -> Color = { it },
+    label: String, colors: List<Color>, current: Int?, none: Boolean = false, night: Boolean = false,
     edit: PaletteId? = null, onPick: (Int?) -> Unit, icon: @Composable (Color) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         ContextButton(label, selected = open, onClick = { open = true }, icon = icon)
-        ColourRowPopover(open, { open = false }, colors, current, none, shown, edit, onPick)
+        ColourRowPopover(open, { open = false }, colors, current, none, night, edit, onPick)
     }
 }
 

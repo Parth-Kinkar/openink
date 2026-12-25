@@ -82,6 +82,12 @@ fun SettingsPanel(
                     "Off: inserted pictures keep their real colours. Pictures in imported PDFs are always darkened with the page.",
                     settings.nightInvertPictures, repo::setNightInvertPictures,
                 )
+                CardDivider()
+                PanelSwitchRow(
+                    "Black background in night mode",
+                    "Pure black pages instead of dark grey.",
+                    settings.nightBlackPaper, repo::setNightBlackPaper,
+                )
             }
 
             PanelSection("Toolbar")

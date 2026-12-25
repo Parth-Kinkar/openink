@@ -651,8 +651,8 @@ internal fun Toolbar(
 @Composable
 private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
     when (id) {
-        ToolId.PEN -> PenIcon(outline, color.shownAt(night))
-        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.shownAt(night))
+        ToolId.PEN -> PenIcon(outline, color.inkAt(night))
+        ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
         ToolId.LASSO -> LassoIcon(outline)
         ToolId.SHAPE -> SymIcon(Sym.Category, size = 21.dp, tint = outline)
@@ -757,8 +757,8 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
     @Composable
     fun colours(limit: Int = Int.MAX_VALUE) {
         // While editing, every colour shows (the text bar normally shows the first 3).
-        PaletteItems(inkEdit, current, pick, size = 30.dp, dot = 18.dp, shown = { it.shownAt(night) }, limit = limit) {
-            ColorWheelButton(current.shownAt(night), custom = current !in palette) { pickingColor = true }
+        PaletteItems(inkEdit, current, pick, size = 30.dp, dot = 18.dp, night = night, limit = limit) {
+            ColorWheelButton(current.inkAt(night), custom = current !in palette) { pickingColor = true }
         }
     }
 
@@ -879,7 +879,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
         }
     }
     if (pickingColor) {
-        ColorPickerDialog(initial = current, onPick = pick, onDismiss = { pickingColor = false })
+        ColorPickerDialog(initial = current.inkAt(night), onPick = { pick(it.pickedAt(night)) }, onDismiss = { pickingColor = false })
     }
 }
 
@@ -1031,6 +1031,11 @@ internal fun ColorDot(color: Color, selected: Boolean, size: Dp = 30.dp, dot: Dp
     }
 }
 
+/** How ink, shapes and text of this colour show on the page; the colour to store for one picked there. */
+internal fun Color.inkAt(night: Boolean): Color = if (night && this != Color.Unspecified) Color(NightMode.ink(toArgb())) else this
+internal fun Color.pickedAt(night: Boolean): Color = if (night) Color(NightMode.pickedInk(toArgb())) else this
+
+/** How a surface of this colour (a text box's background, a note) shows on the page. */
 internal fun Color.shownAt(night: Boolean): Color = if (night) Color(NightMode.color(toArgb())) else this
 
 /** Menu for the infinite canvas: zoom to fit, background, export, clear. */

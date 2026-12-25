@@ -104,10 +104,11 @@ internal fun PaletteItems(
     onPick: (Color) -> Unit,
     size: Dp,
     dot: Dp,
-    shown: (Color) -> Color = { it },
+    /** The colours are ink shown in night mode: swatches and the picker show what the page shows. */
+    night: Boolean = false,
     limit: Int = Int.MAX_VALUE,
     dialog: Boolean = true,
-    swatch: @Composable (Color, Boolean, () -> Unit) -> Unit = { col, on, click -> ColorDot(shown(col), on, size, dot, click) },
+    swatch: @Composable (Color, Boolean, () -> Unit) -> Unit = { col, on, click -> ColorDot(col.inkAt(night), on, size, dot, click) },
     wheel: @Composable () -> Unit,
 ) {
     val palettes = LocalPalettes.current
@@ -119,7 +120,7 @@ internal fun PaletteItems(
     } else {
         colors.forEachIndexed { i, col ->
             EditSwatch(
-                shown(col), size, dot, removable = colors.size > 1,
+                col.inkAt(night), size, dot, removable = colors.size > 1,
                 onReplace = { edit.picking = i },
                 onRemove = { palettes.colors(edit.id).let { now -> if (i < now.size) palettes.set(edit.id, now.filterIndexed { j, _ -> j != i }) } },
             )
@@ -128,21 +129,22 @@ internal fun PaletteItems(
         PaletteButton(Sym.RestartAlt, "Back to the default colours", PaletteButtonKind.Quiet, enabled = !palettes.isDefault(edit.id)) { palettes.reset(edit.id) }
         PaletteButton(Sym.Check, "Done editing colours", PaletteButtonKind.Done) { edit.editing = false }
     }
-    if (dialog) PaletteEditDialog(edit, current, onPick)
+    if (dialog) PaletteEditDialog(edit, current, night, onPick)
 }
 
 /** The colour picker of [edit]: "Replace colour" for a swatch, "Add colour" for +. */
 @Composable
-internal fun PaletteEditDialog(edit: PaletteEdit, current: Color?, onPick: (Color) -> Unit) {
+internal fun PaletteEditDialog(edit: PaletteEdit, current: Color?, night: Boolean = false, onPick: (Color) -> Unit) {
     val i = edit.picking ?: return
     val palettes = LocalPalettes.current
     val colors = palettes.colors(edit.id)
     val replacing = i in colors.indices
     ColorPickerDialog(
-        initial = if (replacing) colors[i] else current?.takeIf { it.isSpecified() } ?: colors.last(),
+        initial = (if (replacing) colors[i] else current?.takeIf { it.isSpecified() } ?: colors.last()).inkAt(night),
         title = if (replacing) "Replace colour" else "Add colour",
         confirm = if (replacing) "Replace" else "Add",
-        onPick = { new ->
+        onPick = { picked ->
+            val new = picked.pickedAt(night)
             val now = palettes.colors(edit.id)
             if (replacing && i < now.size) {
                 // The colour in use was replaced: use the new one instead.

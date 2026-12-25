@@ -85,6 +85,8 @@ data class AppSettings(
     val keepScreenOn: Boolean = false,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
     val nightInvertPictures: Boolean = false,
+    /** Night mode shows light paper pure black instead of dark grey. */
+    val nightBlackPaper: Boolean = false,
     /** Handwriting recognition and search (a model is downloaded from Google when switched on). */
     val handwritingOn: Boolean = false,
     /** Language tag of the handwriting model, e.g. "en-US". */
@@ -154,6 +156,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
+    private val keyNightBlack = booleanPreferencesKey("night_black_paper")
     private val keyHandwriting = booleanPreferencesKey("ai_handwriting")
     private val keyLanguage = stringPreferencesKey("ai_language")
     private val keyPdfText = booleanPreferencesKey("ai_pdf_text")
@@ -200,6 +203,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             scribbleToErase = this[keyScribble] ?: false,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             nightInvertPictures = this[keyNightPictures] ?: false,
+            nightBlackPaper = this[keyNightBlack] ?: false,
             handwritingOn = this[keyHandwriting] ?: false,
             handwritingLanguage = this[keyLanguage] ?: "en-US",
             pdfTextOn = this[keyPdfText] ?: true,
@@ -281,6 +285,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
 
     fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
+
+    fun setNightBlackPaper(on: Boolean) = save { it[keyNightBlack] = on }
 
     fun setHandwritingOn(on: Boolean) = save { it[keyHandwriting] = on }
 

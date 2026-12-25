@@ -166,7 +166,7 @@ object PagePainter {
         }
         NightMode.drawElements(canvas, elements, night, invertPictures) { ElementPainter.draw(canvas, it, assets) }
         val dim = TaskMarks.dimmer(elements)
-        NightMode.draw(canvas, night) { for (stroke in strokes) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, matrix) }
+        for (stroke in strokes) (if (night) NightMode.ink(stroke) else stroke).let { renderer.draw(canvas, dim?.invoke(it) ?: it, matrix) }
         return bitmap
     }
 

@@ -335,12 +335,12 @@ internal fun CardColours(
         if (edit != null) {
             val state = rememberPaletteEdit(edit)
             val list = LocalPalettes.current.colors(edit)
-            PaletteItems(state, current, onPick, size = 28.dp, dot = 24.dp, shown = { it.shownAt(night) }) {
-                ColorWheelButton((current ?: Color.Unspecified).shownAt(night), custom = current != null && current !in list, size = 28.dp, ring = 24.dp) { onWheel() }
+            PaletteItems(state, current, onPick, size = 28.dp, dot = 24.dp, night = night) {
+                ColorWheelButton((current ?: Color.Unspecified).inkAt(night), custom = current != null && current !in list, size = 28.dp, ring = 24.dp) { onWheel() }
             }
         } else {
-            colours.forEach { c -> ColorDot(c.shownAt(night), selected = c == current, size = 28.dp, dot = 24.dp) { onPick(c) } }
-            ColorWheelButton((current ?: Color.Unspecified).shownAt(night), custom = current != null && current !in colours, size = 28.dp, ring = 24.dp) { onWheel() }
+            colours.forEach { c -> ColorDot(c.inkAt(night), selected = c == current, size = 28.dp, dot = 24.dp) { onPick(c) } }
+            ColorWheelButton((current ?: Color.Unspecified).inkAt(night), custom = current != null && current !in colours, size = 28.dp, ring = 24.dp) { onWheel() }
         }
     }
 }
@@ -440,7 +440,7 @@ internal fun PenCardContent(
     scribble: Boolean, onScribble: (Boolean) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    val shown = color.shownAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
+    val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
     PreviewWell {
         Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
             val w = (presets.current * 2.6f).coerceIn(1.5f, 14f).dp.toPx()
@@ -461,7 +461,7 @@ internal fun PenCardContent(
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
-    if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
+    if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
 }
 
 // ---- Highlighter --------------------------------------------------------------------------------
@@ -474,7 +474,7 @@ internal fun HighlighterCardContent(
     var wheel by remember { mutableStateOf(false) }
     PreviewWell {
         val h = (presets.current * 1.6f).coerceIn(8f, 34f).dp
-        Box(Modifier.width(214.dp).height(h).clip(RoundedCornerShape(h / 2)).background(color.shownAt(night).visibleOn(Oi.colors.bg, Oi.colors.textMuted).copy(alpha = 0.45f)))
+        Box(Modifier.width(214.dp).height(h).clip(RoundedCornerShape(h / 2)).background(color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.textMuted).copy(alpha = 0.45f)))
         Text("Key theorem & proof", style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp), color = Oi.colors.textMuted)
     }
     WidthBlock("Thickness", WidthKind.HIGHLIGHTER, presets, showPresets = true, onChange = onWidths)
@@ -482,7 +482,7 @@ internal fun HighlighterCardContent(
     CardHint("Highlighter ink stays translucent behind dark writing and printed PDFs.")
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
-    if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
+    if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
 }
 
 // ---- Eraser -------------------------------------------------------------------------------------
@@ -612,7 +612,7 @@ internal fun ShapesCardContent(
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    val shown = color.shownAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
+    val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
     PreviewWell {
         Canvas(Modifier.size(104.dp, 64.dp)) {
             val w = (presets.current * 1.4f).coerceIn(1.5f, 10f).dp.toPx()
@@ -638,7 +638,7 @@ internal fun ShapesCardContent(
     WidthBlock("Stroke width", WidthKind.SHAPE, presets, showPresets = false, onChange = onWidths)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
-    if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
+    if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
 }
 
 // ---- Text box -----------------------------------------------------------------------------------
@@ -662,7 +662,7 @@ internal fun TextCardContent(
         ) {
             Text(
                 "Text",
-                color = color.shownAt(night).let { if (bg == null && it.luminance() < 0.2f) c.text else it },
+                color = color.inkAt(night).let { if (bg == null && it.luminance() < 0.2f) c.text else it },
                 style = TextStyle(
                     fontFamily = style.font.composeFamily(),
                     fontSize = style.size.coerceIn(10, 28).sp,
@@ -725,7 +725,7 @@ internal fun TextCardContent(
         }
         ColorWheelButton(bgCurrent ?: Color.Unspecified, custom = bgCurrent != null && bgCurrent !in TextBackgrounds.take(5), size = 28.dp, ring = 24.dp) { bgWheel = true }
     }
-    if (wheel) ColorPickerDialog(initial = color, onPick = onColor, onDismiss = { wheel = false })
+    if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
     if (bgWheel) {
         ColorPickerDialog(
             initial = bgCurrent ?: Color(0xFFFFF3BF), title = "Text background",

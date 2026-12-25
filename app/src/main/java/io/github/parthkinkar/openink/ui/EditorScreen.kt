@@ -857,7 +857,9 @@ fun EditorScreen(
 
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
     val nightShown = viewportTick.let { nightMode && !NightMode.isDarkPaper(surface.currentPaperArgb()) }
-    LaunchedEffect(surface, nightMode, settings.nightInvertPictures) { surface.setNight(nightMode, settings.nightInvertPictures) }
+    LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
+        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper)
+    }
 
     // Where the floating bars are, so pages are laid out next to them, not under them.
     val position = settings.toolbarPosition

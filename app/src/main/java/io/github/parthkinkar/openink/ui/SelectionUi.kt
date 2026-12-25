@@ -218,11 +218,11 @@ fun SelectionActionBar(
         ContextBar {
             // Colour
             ColourButton(
-                "Colour", colors, current = surface.selectionColor(), shown = { it.shownAt(night) },
+                "Colour", colors, current = surface.selectionColor(), night = night,
                 onPick = { it?.let(surface::recolorSelection) },
             ) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(
-                    androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.shownAt(night) }),
+                    androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.inkAt(night) }),
                 ))
             }
             // Thickness (pictures alone: their border), as a slider pill. A lone table has its

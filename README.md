@@ -156,7 +156,9 @@ is about 47 MB; AI models are separate, optional downloads.
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag,
   and see which notes nothing links to. A **Related notes** panel does the same inside a notebook
-- **Night mode**: a moon button shows paper, ink and imported PDFs dark; saved colours don't change
+- **Night mode**: a moon button shows paper, ink and imported PDFs dark, on dark grey or pure black.
+  Colours that read well on dark paper stay exactly as you picked them, dark ones are lightened;
+  saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the

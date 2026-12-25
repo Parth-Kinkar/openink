@@ -139,7 +139,7 @@ fun TextEditOverlay(
     val left = surface.screenX(e.cx - e.width / 2)
     val top = surface.screenY(e.cy - e.height / 2)
     val style = TextStyle(
-        color = Color(e.colorArgb).shownAt(night),
+        color = Color(e.colorArgb).let { if (e.backgroundArgb == null) it.inkAt(night) else it.shownAt(night) },
         fontSize = with(density) { (e.fontSize * scale).toSp() },
         fontFamily = TextFont.of(e.font).composeFamily(),
         fontWeight = if (e.bold) FontWeight.Bold else FontWeight.Normal,

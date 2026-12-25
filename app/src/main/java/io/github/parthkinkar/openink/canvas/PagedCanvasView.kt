@@ -701,9 +701,12 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                 } else null)
             }
             drawElements(canvas, state.elements, night)
-            if (state.strokes.isNotEmpty()) NightMode.draw(canvas, night) {
+            if (state.strokes.isNotEmpty()) {
                 val dim = TaskMarks.dimmer(state.elements)
-                for (stroke in state.strokes) if (!isHidden(stroke)) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, pageToScreen)
+                for (stroke in state.strokes) if (!isHidden(stroke)) {
+                    val shown = if (night) NightMode.ink(stroke) else stroke
+                    renderer.draw(canvas, dim?.invoke(shown) ?: shown, pageToScreen)
+                }
             }
             canvas.restoreToCount(save)
         }

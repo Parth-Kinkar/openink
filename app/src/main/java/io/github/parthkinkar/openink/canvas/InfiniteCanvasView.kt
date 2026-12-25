@@ -262,13 +262,16 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val shown = tiles.values.filter { tile -> tileBounds(tile)?.let { RectF.intersects(it, visible) } == true }
         drawElements(canvas, shown.flatMap { it.elements }, night)
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
-        if (shown.any { it.strokes.isNotEmpty() }) NightMode.draw(canvas, night) {
+        if (shown.any { it.strokes.isNotEmpty() }) {
             for (tile in shown) {
               val dim = TaskMarks.dimmer(tile.elements)
               for (stroke in tile.strokes) {
                 val sb = stroke.shape.computeBoundingBox() ?: continue
                 strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
-                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, docToScreen)
+                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) {
+                    val ink = if (night) NightMode.ink(stroke) else stroke
+                    renderer.draw(canvas, dim?.invoke(ink) ?: ink, docToScreen)
+                }
               }
             }
         }
