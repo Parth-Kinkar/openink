@@ -158,8 +158,6 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-- AI topics for the graph: suggestions from a model on your tablet or your own API key
-
 See the [issues](../../issues) for what's being worked on.
 
 ## Privacy
