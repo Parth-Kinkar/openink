@@ -357,9 +357,10 @@ class AiManager(
             return lines.sortedWith(compareBy<SearchLine>({ (it.box.top / 12f).toInt() }, { it.box.left }))
                 .joinToString("\n") { it.text.trim() }.trim()
         }
-        if (CANVAS_REGION in index) return@withContext listOf(RegionText(CANVAS_REGION, null, text(CANVAS_REGION)))
+        fun recognised(region: String) = index[region].orEmpty().any { (source, read) -> source != TextSource.TYPED && read.lines.isNotEmpty() }
+        if (CANVAS_REGION in index) return@withContext listOf(RegionText(CANVAS_REGION, null, text(CANVAS_REGION), recognised(CANVAS_REGION)))
         val pages = runCatching { notebooks.readInfo(notebookId).pages }.getOrDefault(emptyList())
-        pages.mapIndexed { i, page -> RegionText(page.id, i, text(page.id)) }
+        pages.mapIndexed { i, page -> RegionText(page.id, i, text(page.id), recognised(page.id)) }
     }
 
     /** Changes whenever the text read from a notebook does. */
@@ -420,8 +421,11 @@ class AiManager(
     }
 }
 
-/** The text of one page ([page] = its index) or of the canvas ([page] = null). */
-class RegionText(val regionKey: String, val page: Int?, val text: String)
+/**
+ * The text of one page ([page] = its index) or of the canvas ([page] = null). [recognised]: some of
+ * it was read from handwriting or a PDF page, so it can contain misread words.
+ */
+class RegionText(val regionKey: String, val page: Int?, val text: String, val recognised: Boolean)
 
 /** Waits until the flow shows [value] (settings are saved in the background). */
 private suspend fun <T> Flow<T>.firstEqual(value: T) {

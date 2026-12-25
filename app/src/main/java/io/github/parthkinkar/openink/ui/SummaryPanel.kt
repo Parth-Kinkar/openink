@@ -70,6 +70,7 @@ import io.github.parthkinkar.openink.ai.TextGenerator
 import io.github.parthkinkar.openink.ai.cloud.CloudAi
 import io.github.parthkinkar.openink.ai.cloud.CloudAiException
 import io.github.parthkinkar.openink.ai.cloud.CloudProvider
+import io.github.parthkinkar.openink.ai.models.DeviceInfo
 import io.github.parthkinkar.openink.ai.models.LlmRunner
 import io.github.parthkinkar.openink.ai.models.LlmSession
 import io.github.parthkinkar.openink.ai.models.ModelTask
@@ -245,8 +246,8 @@ fun SummaryPanel(
     }
 
     /**
-     * The page to send a picture of (cloud only, when switched on): the page on screen or the
-     * selection's page; the whole canvas for "Whole canvas". Null = no picture for this choice.
+     * The page to give the model a picture of: the page on screen or the selection's page; the
+     * whole canvas for "Whole canvas". Null = no picture for this choice.
      */
     fun pictureTarget(range: IntRange?): Pair<String?, Boolean>? = when {
         selectionScope -> if (paged != null) selectionRegion?.let { it to true } else null
@@ -256,9 +257,20 @@ fun SummaryPanel(
         else -> null
     }
 
-    suspend fun picture(range: IntRange?): ByteArray? {
-        if (cloud == null || !settings.cloudSendPicture) return null
+    /**
+     * The picture itself. Cloud models get one only when that's switched on. On the tablet it never
+     * leaves the device, so a model that reads pictures gets one whenever the page's text was
+     * recognised (handwriting, PDF) and may be misread. Not for a whole canvas (too small to read at
+     * the detail these models use) or a summary of a selection (they'd summarise the whole page).
+     */
+    suspend fun picture(range: IntRange?, model: TextGenerator): ByteArray? {
         val (pageId, _) = pictureTarget(range) ?: return null
+        if (cloud != null) {
+            if (!settings.cloudSendPicture) return null
+        } else {
+            if (!model.readsImages || pageId == null || (selectionScope && task == AiTask.SUMMARIZE)) return null
+            if (app.ai.regionTexts(notebookId).none { it.regionKey == pageId && it.recognised }) return null
+        }
         save()
         return withContext(DiskDispatcher) {
             runCatching { PngExporter.jpegForAi(app.notebookStore, notebookId, pageId) }
@@ -273,7 +285,8 @@ fun SummaryPanel(
             session?.closeWhenIdle()
             session = null
             phase = Phase.LoadingModel(model.name)
-            session = LlmRunner.open(app.models.fileOf(model), File(context.cacheDir, "litertlm")).also { it.label = "${model.name}, on this tablet" }
+            val pictures = DeviceInfo.read(context, app.models.dir).totalRamBytes >= LlmRunner.PICTURE_RAM_BYTES
+            session = LlmRunner.open(app.models.fileOf(model), File(context.cacheDir, "litertlm"), pictures).also { it.label = "${model.name}, on this tablet" }
             sessionKey = model.key
         }
         return session!!
@@ -305,8 +318,8 @@ fun SummaryPanel(
                 }
                 val pageText = if (task == AiTask.EXPLAIN) selectionPageText() else ""
                 val title = titleFor(range, text)
-                val image = picture(range)
                 val model = generator()
+                val image = picture(range, model)
                 phase = Phase.Writing("", title)
                 val result = if (task == AiTask.EXPLAIN) {
                     Explainer.explain(model, text, pageText, image) { phase = Phase.Writing(it, title) }

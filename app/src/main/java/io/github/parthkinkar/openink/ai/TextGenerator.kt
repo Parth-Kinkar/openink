@@ -11,7 +11,7 @@ interface TextGenerator {
     /** How many characters of notes one prompt may hold; longer notes are summarised in parts. */
     val maxNotesChars: Int
 
-    /** Whether [generate] looks at [image]s (the on-device models read text only). */
+    /** Whether [generate] looks at [image]s (of the on-device models, only some do). */
     val readsImages: Boolean
 
     /**

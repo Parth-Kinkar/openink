@@ -4,6 +4,7 @@ import android.os.Debug
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -13,6 +14,7 @@ import com.google.ai.edge.litertlm.LogSeverity
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
@@ -93,24 +95,30 @@ object LlmRunner {
 
     /**
      * Loads [model] and keeps it loaded until the session is closed (one model at a time: a second
-     * [open] waits for the first session to close). GPU first, then the CPU.
+     * [open] waits for the first session to close). GPU first, then the CPU. A model that reads
+     * pictures gets its vision part too when [pictures] is set (loaded with the first picture); if
+     * that fails, text only.
      */
-    suspend fun open(model: File, cacheDir: File): LlmSession {
+    suspend fun open(model: File, cacheDir: File, pictures: Boolean): LlmSession {
         lock.lock()
         try {
             return withContext(thread) {
                 Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
                 cacheDir.mkdirs()
+                val pictureTokens = if (pictures) pictureTokens(model) else 0
                 var lastError: Throwable? = null
-                for (gpu in listOf(true, false)) {
+                for ((gpu, vision) in listOf(true to true, true to false, false to false)) {
+                    if (vision && pictureTokens == 0) continue
                     try {
+                        ExperimentalFlags.visualTokenBudget = pictureTokens.takeIf { vision }
                         val engine = Engine(
                             EngineConfig(
                                 model.path, backend = if (gpu) Backend.GPU() else Backend.CPU(),
+                                visionBackend = if (vision) Backend.GPU() else null, maxNumImages = if (vision) 1 else null,
                                 maxNumTokens = LlmSession.CONTEXT_TOKENS, cacheDir = cacheDir.path,
                             ),
                         ).also { it.initialize() }
-                        return@withContext LlmSession(engine, if (gpu) "GPU" else "CPU", thread) { lock.unlock() }
+                        return@withContext LlmSession(engine, if (gpu) "GPU" else "CPU", vision, thread) { lock.unlock() }
                     } catch (e: Throwable) {
                         if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
                         Log.w(TAG, "Loading on the ${if (gpu) "GPU" else "CPU"} failed", e)
@@ -123,6 +131,17 @@ object LlmRunner {
             lock.unlock()
             throw e
         }
+    }
+
+    /** How many tokens a picture may use in [model] (more = finer detail); 0 when it reads text only. */
+    private fun pictureTokens(model: File): Int = try {
+        ModelInfo.from(model.path).use { info ->
+            if (info.inputModalities().vision) info.maxVisionTokenBudget().coerceIn(0, MAX_PICTURE_TOKENS) else 0
+        }
+    } catch (e: Throwable) {
+        if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+        Log.w(TAG, "Couldn't tell whether the model reads pictures", e)
+        0
     }
 
     /** Null when LiteRT-LM can read [file]; otherwise why not. */
@@ -147,7 +166,13 @@ object LlmRunner {
         return false
     }
 
-    private const val TAG = "OpeninkLlm"
+    internal const val TAG = "OpeninkLlm"
+
+    /** Reading a picture takes about 1 GB more (3.6 GB in all with Gemma 4 E2B), so 8 GB tablets and up. */
+    const val PICTURE_RAM_BYTES = 7_000_000_000L
+
+    /** A picture shares the model's 4,096 tokens with the notes and the answer. */
+    private const val MAX_PICTURE_TOKENS = 560
 }
 
 /**
@@ -158,6 +183,7 @@ object LlmRunner {
 class LlmSession internal constructor(
     private val engine: Engine,
     val backend: String,
+    override val readsImages: Boolean,
     private val thread: kotlinx.coroutines.CoroutineDispatcher,
     private val onClosed: () -> Unit,
 ) : AutoCloseable, io.github.parthkinkar.openink.ai.TextGenerator {
@@ -165,24 +191,38 @@ class LlmSession internal constructor(
     override var label: String = "On this tablet"
     // Prompt and answer share 4,096 tokens: about 2,000 tokens (~7,000 characters) of notes.
     override val maxNotesChars = 7000
-    override val readsImages = false
     @Volatile private var closed = false
     /** Held while answering, so closing waits for a cancelled answer to stop first. */
     private val busy = Mutex()
 
-    /** Answers [prompt]; [onText] gets the whole answer so far each time a piece arrives. [image] is ignored (text-only models). */
+    /**
+     * Answers [prompt]; [onText] gets the whole answer so far each time a piece arrives. If the
+     * model can't take the [image] after all, it answers from the text alone.
+     */
     override suspend fun generate(prompt: String, maxOutputTokens: Int, image: ByteArray?, onText: (String) -> Unit): String = busy.withLock { withContext(thread) {
         check(!closed) { "The model was closed" }
+        val picture = image.takeIf { readsImages } ?: return@withContext answer(Contents.of(prompt), maxOutputTokens, onText)
+        try {
+            answer(Contents.of(Content.ImageBytes(picture), Content.Text(prompt)), maxOutputTokens, onText)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(LlmRunner.TAG, "Couldn't read the picture, using the text alone", e)
+            answer(Contents.of(prompt), maxOutputTokens, onText)
+        }
+    } }
+
+    private suspend fun answer(contents: Contents, maxOutputTokens: Int, onText: (String) -> Unit): String {
         val config = ConversationConfig(
             samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3, seed = 1),
             thinkingConfig = ThinkingConfig(false),
             maxOutputToken = maxOutputTokens,
         )
-        engine.createConversation(config).use { conversation ->
+        return engine.createConversation(config).use { conversation ->
             val out = StringBuilder()
             var finished = false
             try {
-                conversation.sendMessageAsync(prompt).collect { message ->
+                conversation.sendMessageAsync(contents).collect { message ->
                     val piece = message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                     if (piece.isNotEmpty()) {
                         out.append(piece)
@@ -195,7 +235,7 @@ class LlmSession internal constructor(
             }
             out.toString().trim()
         }
-    } }
+    }
 
     /** Unloads the model once any answer in progress has stopped (cancel that first). */
     suspend fun closeWhenIdle() = busy.withLock { withContext(thread) { close() } }
