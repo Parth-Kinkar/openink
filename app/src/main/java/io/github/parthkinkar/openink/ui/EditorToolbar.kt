@@ -162,7 +162,7 @@ internal fun FloatingBar(dock: Boolean = false, content: @Composable () -> Unit)
 @Composable
 internal fun ClusterButton(sym: String, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Oi.colors
-    BarButton(onClick = onClick, enabled = enabled, modifier = if (on) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier) {
+    BarButton(onClick = onClick, enabled = enabled, name = label.substringBefore(": tap"), modifier = if (on) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier) {
         SymIcon(sym, size = 20.dp, tint = when { on -> c.onPrimarySoft; enabled -> c.textMuted; else -> c.textFaint }, filled = on, contentDescription = label)
     }
 }
@@ -213,7 +213,7 @@ internal fun SideCluster(
                     ClusterButton(Sym.Search, "Search this notebook", onClick = onSearch)
                     ClusterButton(Sym.AutoAwesome, "Summarize", onClick = onSummarize)
                     if (!viewOnly) {
-                        BarButton(onClick = onSettings) { SettingsGearIcon() }
+                        BarButton(onClick = onSettings, name = "Settings") { SettingsGearIcon() }
                     }
                     Box {
                         ClusterButton(Sym.MenuBook, "Switch notebook") { picking = true }
@@ -348,6 +348,7 @@ private fun PanelTrigger(sym: String, label: String, open: Boolean, dot: Boolean
     val c = Oi.colors
     BarButton(
         onClick = onClick,
+        name = label,
         modifier = if (open) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier,
     ) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -577,10 +578,10 @@ internal fun Toolbar(
     val c = Oi.colors
     FloatingBar(dock = true) {
         BarLine(vertical, dock = true) {
-            BarButton(onClick = onUndo, enabled = canUndo) {
+            BarButton(onClick = onUndo, enabled = canUndo, name = "Undo") {
                 SymIcon(Sym.Undo, size = 20.dp, tint = if (canUndo) c.textMuted else c.textFaint, contentDescription = "Undo")
             }
-            BarButton(onClick = onRedo, enabled = canRedo) {
+            BarButton(onClick = onRedo, enabled = canRedo, name = "Redo") {
                 SymIcon(Sym.Redo, size = 20.dp, tint = if (canRedo) c.textMuted else c.textFaint, contentDescription = "Redo")
             }
             BarDivider(vertical, dock = true)
@@ -631,7 +632,7 @@ internal fun Toolbar(
             }
             BarDivider(vertical, dock = true)
             // The current tool's settings live in a second bar, opened with this arrow.
-            BarButton(onClick = onToggleOptions) {
+            BarButton(onClick = onToggleOptions, name = if (optionsOpen) "Hide tool settings" else "Show tool settings") {
                 Box(
                     Modifier.size(32.dp).clip(CircleShape).background(if (optionsOpen) c.primarySoft else Color.Transparent),
                     contentAlignment = Alignment.Center,
@@ -672,6 +673,7 @@ private fun ToolButton(label: String, selected: Boolean, onClick: () -> Unit, ic
     val c = Oi.colors
     BarButton(
         onClick = onClick,
+        name = label,
         modifier = Modifier
             .then(if (selected) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier)
             .semantics { contentDescription = label },
@@ -715,7 +717,7 @@ internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state
 private fun RoundBarButton(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
     val c = Oi.colors
     Box(
-        Modifier.size(44.dp).shadow(10.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
+        Modifier.hoverName(label).size(44.dp).shadow(10.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(CircleShape).background(c.card).border(1.dp, c.outline, CircleShape)
             .clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -893,7 +895,7 @@ private val BarTextStrong = TextStyle(fontFamily = InterFamily, fontWeight = Fon
 internal fun BarChoice(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
     val c = Oi.colors
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        Modifier.hoverName(label).size(32.dp).clip(CircleShape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.dp, c.primary, CircleShape) else Modifier)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },
@@ -915,7 +917,7 @@ internal fun BarPill(
 ) {
     val c = Oi.colors
     Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field)
+        Modifier.hoverName(label).height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(start = if (text == null) 7.dp else 10.dp, end = if (text == null) 7.dp else 12.dp)
             .semantics { contentDescription = label },
@@ -997,7 +999,7 @@ private fun EraserSizeButton(size: EraserSize, selected: Boolean, onClick: () ->
 private fun ToolSettingsButton(open: Boolean, onClick: () -> Unit) {
     val c = Oi.colors
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(if (open) c.primarySoft else c.field)
+        Modifier.hoverName("Tool settings").size(32.dp).clip(CircleShape).background(if (open) c.primarySoft else c.field)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { SymIcon(Sym.Tune, size = 18.dp, tint = if (open) c.onPrimarySoft else c.textMuted, contentDescription = "Tool settings") }
@@ -1044,7 +1046,7 @@ internal fun CanvasMenu(canvas: InfiniteCanvasView, onExport: () -> Unit, onEdit
     var open by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     Box {
-        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }) {
+        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }, name = "Canvas options") {
             SymIcon(Sym.AllInclusive, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Canvas options")
         }
         OiMenu(expanded = open, onDismiss = { open = false }) {
@@ -1076,7 +1078,7 @@ internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExport: () -
     var confirmClear by remember { mutableStateOf(false) }
 
     Box {
-        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }) {
+        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }, name = "Page options") {
             SymIcon(Sym.Description, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Page options")
         }
         OiMenu(expanded = open, onDismiss = { open = false }) {

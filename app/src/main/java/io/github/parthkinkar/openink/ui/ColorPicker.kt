@@ -114,6 +114,7 @@ internal fun ColorWheelButton(current: Color, custom: Boolean, size: Dp = 30.dp,
     val r = ring ?: (size * 0.67f)
     Box(
         Modifier
+            .hoverName("Pick any colour")
             .size(size)
             .clip(CircleShape)
             .then(if (custom) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, CircleShape) else Modifier)

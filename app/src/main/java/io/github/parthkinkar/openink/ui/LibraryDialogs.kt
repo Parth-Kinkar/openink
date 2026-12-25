@@ -77,11 +77,12 @@ internal sealed interface DialogState {
 
 /** The New menu (sidebar New button, rail + button): notebook, canvas, PDF, folder. */
 @Composable
-internal fun NewMenuItems(onNotebook: () -> Unit, onCanvas: () -> Unit, onPdf: () -> Unit, onFolder: () -> Unit) {
+internal fun NewMenuItems(onNotebook: () -> Unit, onCanvas: () -> Unit, onPdf: () -> Unit, onPdfFolder: () -> Unit, onFolder: () -> Unit) {
     Column(Modifier.width(284.dp).padding(vertical = 0.dp)) {
         OiMenuItem("Notebook", Sym.Description, onNotebook, description = "Pages, like a paper notebook", iconBox = Color(0x335C8DF6), iconTint = Color(0xFF86A8FF))
         OiMenuItem("Infinite canvas", Sym.AllOut, onCanvas, description = "Endless space in every direction", iconBox = Color(0x33B86EF0), iconTint = Color(0xFFC98AF5))
         OiMenuItem("Import PDF", Sym.PictureAsPdf, onPdf, description = "Write on slides, papers, books", iconBox = Color(0x33F0616D), iconTint = Color(0xFFFF8A92))
+        OiMenuItem("Import folder", Sym.FolderOpen, onPdfFolder, description = "Its subfolders, a notebook per PDF", iconBox = Color(0x333DD68C), iconTint = Color(0xFF5FE3A3))
         OiMenuDivider()
         OiMenuItem("Folder", Sym.CreateNewFolder, onFolder, iconBox = Color(0x33F59E42), iconTint = Color(0xFFFFB46B))
     }

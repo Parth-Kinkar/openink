@@ -854,6 +854,27 @@ private fun NotebooksCategoryContent(
                 }
             }
         }
+
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Finger taps")
+            SettingsGroup {
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_finger_taps")) {
+                    SettingsSwitchRow(
+                        title = "Tap with two or three fingers",
+                        hint = "A quick tap on the page, without moving the fingers. Pinching and scrolling work as before.",
+                        checked = settings.fingerTaps,
+                        onChange = repo::setFingerTaps,
+                        highlighted = highlightedId == "notebooks_finger_taps",
+                    )
+                }
+                if (settings.fingerTaps) {
+                    SettingsInsetRule()
+                    TapActionRow("Two fingers", settings.twoFingerTap, 20.dp, repo::setTwoFingerTap)
+                    SettingsInsetRule()
+                    TapActionRow("Three fingers", settings.threeFingerTap, 20.dp, repo::setThreeFingerTap, THREE_FINGER_HINT)
+                }
+            }
+        }
     }
 }
 
@@ -1135,6 +1156,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
+    SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Notebooks › Finger taps", SettingsCategory.NOTEBOOKS, "gesture undo redo two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
     SettingsSearchEntry("hw_lang", "Handwriting language", "Handwriting & search", SettingsCategory.HANDWRITING, "english hindi language"),
     SettingsSearchEntry("hw_pdf", "Search text in imported PDFs", "Handwriting & search", SettingsCategory.HANDWRITING, "latin ocr pdf"),

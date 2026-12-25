@@ -46,6 +46,7 @@ import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.RecognitionModels
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.SettingsRepository
+import io.github.parthkinkar.openink.settings.TapAction
 import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 
@@ -141,6 +142,21 @@ fun SettingsPanel(
                     "Scribble back and forth over writing with the pen to erase strokes, typed words and shapes under it.",
                     settings.scribbleToErase, repo::setScribbleToErase,
                 )
+            }
+
+            PanelSection("Finger taps")
+            PanelCard {
+                PanelSwitchRow(
+                    "Tap with two or three fingers",
+                    "A quick tap on the page, without moving the fingers. Pinching and scrolling work as before.",
+                    settings.fingerTaps, repo::setFingerTaps,
+                )
+                if (settings.fingerTaps) {
+                    CardDivider()
+                    TapActionRow("Two fingers", settings.twoFingerTap, 16.dp, repo::setTwoFingerTap)
+                    CardDivider()
+                    TapActionRow("Three fingers", settings.threeFingerTap, 16.dp, repo::setThreeFingerTap, THREE_FINGER_HINT)
+                }
             }
 
             PanelSection("Handwriting")
@@ -312,6 +328,45 @@ private fun SmallPill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         content = content,
     )
+}
+
+/** Some tablets (Motorola, Xiaomi…) keep three-finger touches for themselves: apps never get them. */
+internal const val THREE_FINGER_HINT = "Nothing happens? Turn off the tablet's own three-finger gestures in Android's settings."
+
+/** "Two fingers … Undo ▾": what a tap with that many fingers does (both settings pages). */
+@Composable
+internal fun TapActionRow(title: String, current: TapAction, side: androidx.compose.ui.unit.Dp, onPick: (TapAction) -> Unit, hint: String? = null) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = side, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = aiText(14.5f, FontWeight.Medium), color = Oi.colors.text)
+            if (hint != null) Text(hint, style = aiText(12.5f, lineHeight = 17f), color = Oi.colors.textMuted)
+        }
+        Box {
+            SmallPill(onClick = { open = true }, height = 36.dp, padding = PaddingValues(start = 14.dp, end = 12.dp)) {
+                Text(current.label, style = OiType.Button.copy(fontSize = 13.5.sp), color = Oi.colors.text)
+                SymIcon(Sym.ExpandMore, size = 18.dp, tint = Oi.colors.textMuted)
+            }
+            OiMenu(expanded = open, onDismiss = { open = false }) {
+                OiMenuLabel("$title tap")
+                TapAction.entries.forEach { a ->
+                    val sym = when (a) {
+                        TapAction.UNDO -> Sym.Undo
+                        TapAction.REDO -> Sym.Redo
+                        TapAction.LAST_TOOL -> Sym.SwapHoriz
+                        TapAction.ERASER -> Sym.InkEraser
+                        TapAction.NIGHT -> Sym.DarkMode
+                        TapAction.NONE -> Sym.Block
+                    }
+                    OiMenuItem(a.label, sym, onClick = { onPick(a); open = false }, selected = a == current)
+                }
+            }
+        }
+    }
 }
 
 /** "Top ▾" pill that opens the Toolbar position menu. */

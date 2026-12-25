@@ -210,7 +210,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     protected fun notifyUserScroll() {
         onUserMovedViewport()
-        onUserScroll()
+        if (!fingerTaps.possible) onUserScroll() // a wobble in a tap isn't scrolling
     }
 
     /** When locked, pinching doesn't change the zoom (two fingers still scroll). */
@@ -683,6 +683,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (crop != null) { handleCropTouch(event); return true }
+        if (watchFingerTaps(event)) return true
         if (handleRulerTouch(event)) return true
         if (handleTaskMarkTouch(event)) return true
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
@@ -748,6 +749,60 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
         }
         return true
+    }
+
+    // Tapping with two or three fingers (undo, redo…). The fingers scroll, zoom or draw as usual
+    // meanwhile; when it turns out to be a tap, the view goes back to where it was.
+
+    /** Taps with two and three fingers are watched for. */
+    var fingerTapsOn = false
+    /** The page was tapped with that many fingers (2 or 3). */
+    var onFingersTapped: (Int) -> Unit = {}
+    private val fingerTaps by lazy {
+        FingerTaps(ViewConfiguration.get(context).scaledTouchSlop * 1.5f, TAP_FINGER_DP * density)
+    }
+    private val tapView = FloatArray(3)
+    private var tapHistory = 0
+
+    /** True when [event] ends such a tap (nothing else must handle it). */
+    private fun watchFingerTaps(event: MotionEvent): Boolean {
+        val i = event.actionIndex
+        val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tapView[0] = offsetX; tapView[1] = offsetY; tapView[2] = scale
+                tapHistory = undoStack.size
+                // With the pen over the page, a hand on the glass is most likely resting on it.
+                val penThere = isStylus(event.getToolType(0)) || event.eventTime - lastStylusTime < PEN_HOVER_MS
+                fingerTaps.start(event.getPointerId(0), event.x, event.y, event.touchMajor, event.eventTime, fingerTapsOn && !penThere)
+            }
+            MotionEvent.ACTION_POINTER_DOWN ->
+                if (isStylus(event.getToolType(i))) fingerTaps.cancel()
+                else fingerTaps.add(event.getPointerId(i), event.getX(i), event.getY(i), event.getTouchMajor(i), event.eventTime)
+            MotionEvent.ACTION_MOVE -> for (k in 0 until event.pointerCount) {
+                fingerTaps.move(event.getPointerId(k), event.getX(k), event.getY(k), event.getTouchMajor(k))
+            }
+            MotionEvent.ACTION_POINTER_UP -> fingerTaps.lift(event.eventTime, last = false, canceled)
+            MotionEvent.ACTION_CANCEL -> fingerTaps.cancel()
+            MotionEvent.ACTION_UP -> {
+                val fingers = fingerTaps.lift(event.eventTime, last = true, canceled)
+                if (fingers == 0 || rulerGesture) return false
+                removeCallbacks(longPress)
+                markTap = null
+                markGone = false
+                abortCurrent(event)
+                endPull(release = false)
+                // The first finger may have rubbed something out before the second one landed.
+                if (undoStack.size > tapHistory) undo()
+                offsetX = tapView[0]; offsetY = tapView[1]; scale = tapView[2]
+                clampViewport()
+                redraw()
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onFingersTapped(fingers)
+                return true
+            }
+        }
+        return false
     }
 
     private fun beginSinglePointer(event: MotionEvent, index: Int) {
@@ -3799,6 +3854,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val TEXT_HANDLE_TOUCH_DP = 28f
         const val PALM_DP = 40f
         const val PEN_NEARBY_MS = 1200L
+        /** The pen was over the page this recently: it still is. */
+        const val PEN_HOVER_MS = 200L
+        /** Broader touches than this aren't a tapping fingertip (about 11 mm). */
+        const val TAP_FINGER_DP = 70f
         const val PAGE_SIDE_MARGIN_DP = 20f
         /** A shape drag shorter than this (points) is ignored, so a stray tap draws nothing. */
         const val MIN_SHAPE_PT = 4f

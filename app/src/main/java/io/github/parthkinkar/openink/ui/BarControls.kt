@@ -29,12 +29,15 @@ fun BarButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** Shown while the pen hovers over the button. */
+    name: String? = null,
     content: @Composable () -> Unit,
 ) {
     val color = if (enabled) MaterialTheme.colorScheme.onSurface
     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     Box(
         modifier
+            .hoverName(name)
             .size(BarButtonSize)
             .clip(CircleShape)
             .clickable(

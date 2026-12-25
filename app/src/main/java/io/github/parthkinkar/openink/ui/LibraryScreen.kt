@@ -168,6 +168,7 @@ fun LibraryScreen(
     onOpenNotebook: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onImportPdfs: (List<Uri>, folderId: String?) -> Unit,
+    onImportFolder: (android.net.Uri, String?) -> Unit,
     onOpenSettingsAt: (SettingsCategory) -> Unit = { onOpenSettings() },
 ) {
     val context = LocalContext.current
@@ -268,6 +269,10 @@ fun LibraryScreen(
         if (uris.isNotEmpty()) onImportPdfs(uris.distinct(), currentId)
     }
 
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onImportFolder(uri, currentId)
+    }
+
     fun openNotebook(n: NotebookMeta) {
         contentHits[n.id]?.firstOrNull()?.takeIf { q.isNotEmpty() }?.let { SearchJump.pending = SearchJump.Target(q, it) }
         onOpenNotebook(n.id)
@@ -290,6 +295,7 @@ fun LibraryScreen(
             onNotebook = { newMenu = false; dialog = DialogState.NewNotebook(currentId, NotebookKind.PAGES) },
             onCanvas = { newMenu = false; dialog = DialogState.NewNotebook(currentId, NotebookKind.CANVAS) },
             onPdf = { newMenu = false; pickPdfs.launch(arrayOf("application/pdf")) },
+            onPdfFolder = { newMenu = false; pickFolder.launch(null) },
             onFolder = { newMenu = false; dialog = DialogState.NewFolder(currentId) },
         )
     }
