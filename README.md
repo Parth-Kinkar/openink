@@ -11,6 +11,16 @@ needed, and your notes stay on your device.
 > (Moto Pad 60 Pro), the only device it has been tested on. Expect rough edges, and back up anything
 > important.
 
+[![Watch the 46-second demo](docs/screenshots/video.webp)](https://parth-kinkar.github.io/openink/#demo)
+
+*[Watch the 46-second demo](https://parth-kinkar.github.io/openink/#demo). The page above is a PDF of handwritten notes, marked up in Openink.*
+
+| | |
+|---|---|
+| ![Library home with folders, notebooks and a task due today](docs/screenshots/library.webp) Library | ![Infinite canvas with shapes, sticky notes, a checklist and a table](docs/screenshots/canvas.webp) Infinite canvas |
+| ![Graph of notes joined by links, tags and key terms](docs/screenshots/graph.webp) Graph of your notes | ![To-do list with tasks due today](docs/screenshots/tasks.webp) Tasks |
+| ![A sticky note selected with the lasso](docs/screenshots/lasso.webp) Lasso | ![A page in night mode](docs/screenshots/night.webp) Night mode |
+
 ## Install
 
 1. On your tablet, download the `.apk` file from the latest [release](../../releases).

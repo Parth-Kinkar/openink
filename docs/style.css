@@ -8,3 +8,7 @@ a { color: var(--accent); }
 .lead { font-size: 1.15rem; }
 .button { display: inline-block; padding: 10px 20px; border-radius: 999px; background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
 footer { margin-top: 48px; color: var(--muted); font-size: .9rem; }
+video, .shots img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 16px; }
+figure { margin: 0; }
+figcaption { margin-top: 6px; color: var(--muted); font-size: .9rem; }
