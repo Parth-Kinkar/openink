@@ -19,7 +19,7 @@ needed, and your notes stay on your device.
 |---|---|
 | ![Library home with folders, notebooks and a task due today](docs/screenshots/library.webp) Library | ![Infinite canvas with shapes, sticky notes, a checklist and a table](docs/screenshots/canvas.webp) Infinite canvas |
 | ![Graph of notes joined by links, tags and key terms](docs/screenshots/graph.webp) Graph of your notes | ![To-do list with tasks due today](docs/screenshots/tasks.webp) Tasks |
-| ![A sticky note selected with the lasso](docs/screenshots/lasso.webp) Lasso | ![A page in night mode](docs/screenshots/night.webp) Night mode |
+| ![Key points of a handwritten page beside the page](docs/screenshots/ai-summary.webp) Optional AI summary, written on the tablet by a small model (it can misread handwriting) | ![A page in night mode](docs/screenshots/night.webp) Night mode |
 
 ## Install
 
