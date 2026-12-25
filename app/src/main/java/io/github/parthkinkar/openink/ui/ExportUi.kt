@@ -28,9 +28,8 @@ import io.github.parthkinkar.openink.export.PdfExporter
 import io.github.parthkinkar.openink.export.PngExporter
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
-import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.afterSaves
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class ExportFormat(val label: String) { PDF("PDF"), PNG("PNG pictures") }
@@ -64,7 +63,7 @@ fun ExportDialog(
     val png = format == ExportFormat.PNG
     val options = PdfExporter.Options(includeBackground, layout, pageIds)
     val allPictures by produceState<List<PngExporter.Picture>?>(null) {
-        value = withContext(DiskDispatcher) {
+        value = afterSaves {
             runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
         }
     }
@@ -78,7 +77,7 @@ fun ExportDialog(
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val ok = withContext(DiskDispatcher) {
+            val ok = afterSaves {
                 runCatching {
                     context.contentResolver.openOutputStream(uri)?.use { PdfExporter.export(app.notebookStore, notebookId, options, it) }
                 }.isSuccess
@@ -92,7 +91,7 @@ fun ExportDialog(
     val onShare = {
         busy = true
         scope.launch {
-            val file = withContext(DiskDispatcher) {
+            val file = afterSaves {
                 runCatching { exportToShareFolder(context, app, notebookId, fileName, options) }.getOrNull()
             }
             busy = false
@@ -202,7 +201,7 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
     }
 
     val pictures by produceState<List<PngExporter.Picture>?>(null, fileNames) {
-        value = withContext(DiskDispatcher) {
+        value = afterSaves {
             notebooks.indices.flatMap { i ->
                 runCatching { PngExporter.pictures(app.notebookStore, notebooks[i].id, fileNames[i].removeSuffix(".pdf")) }
                     .getOrDefault(emptyList())
@@ -215,7 +214,7 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
         var failed = 0
         notebooks.indices.forEach { i ->
             progress = i
-            val ok = withContext(DiskDispatcher) { runCatching { write(i, fileNames[i]) }.isSuccess }
+            val ok = afterSaves { runCatching { write(i, fileNames[i]) }.isSuccess }
             if (!ok) failed++
         }
         progress = null

@@ -1,7 +1,10 @@
 package io.github.parthkinkar.openink.storage
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.Executors
@@ -12,6 +15,16 @@ import java.util.concurrent.Executors
  */
 val DiskDispatcher: CoroutineDispatcher =
     Executors.newSingleThreadExecutor { r -> Thread(r, "openink-disk") }.asCoroutineDispatcher()
+
+/**
+ * Runs long work that only reads notebooks (exports) on a background thread, once the saves asked
+ * for so far are written. Never run it on [DiskDispatcher] itself: that blocks opening and saving
+ * notes until it's done.
+ */
+suspend fun <T> afterSaves(block: suspend CoroutineScope.() -> T): T {
+    withContext(DiskDispatcher) {}
+    return withContext(Dispatchers.IO, block)
+}
 
 /**
  * Writes [file] safely: data goes to a temporary file first, which then replaces the real one.

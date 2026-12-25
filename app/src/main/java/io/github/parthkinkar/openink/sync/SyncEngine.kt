@@ -6,6 +6,7 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.graph.GraphStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
@@ -401,7 +402,7 @@ class SyncEngine(
         val version = "${known.localModifiedAt}-${if (plainPdf) "plain" else "template"}-${quality.name.lowercase()}"
         val pdf = temp("$id-$version.pdf")
         val options = PdfExporter.Options(includeBackground = !plainPdf, pdfPagePxPerPt = quality.pxPerPt)
-        val exported = resuming("pdf:$id", version, pdf) || withContext(DiskDispatcher) {
+        val exported = resuming("pdf:$id", version, pdf) || afterSaves {
             runCatching { pdf.outputStream().use { PdfExporter.export(store, id, options, it) } }.isSuccess
         }
         if (exported) {

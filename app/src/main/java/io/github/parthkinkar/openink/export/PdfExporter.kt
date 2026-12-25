@@ -17,9 +17,11 @@ import io.github.parthkinkar.openink.canvas.PdfPageSource
 import io.github.parthkinkar.openink.canvas.SelectionMath
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.Paper
 import io.github.parthkinkar.openink.storage.NotebookStore
+import java.io.File
 import java.io.OutputStream
 import kotlin.math.ceil
 import kotlin.math.max
@@ -33,7 +35,8 @@ import kotlin.math.min
  * An infinite canvas is either split into A4 pages or exported as one tall page.
  *
  * Reads everything from disk, so it works from the library too. Slow for big notebooks: call it
- * on a background thread (the disk thread, so it runs after any pending save).
+ * with [io.github.parthkinkar.openink.storage.afterSaves], never on the disk thread, where opening
+ * a notebook would wait for it. Files are replaced whole, so reading during a save is safe.
  */
 object PdfExporter {
 
@@ -55,6 +58,9 @@ object PdfExporter {
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
     private const val PDF_PAGE_PX_PER_PT = 3f
 
+    private const val MAX_PART_BYTES = 150f * 1024 * 1024
+    private const val MAX_PART_PAGES = 50
+
     /** Margin around canvas content, points. */
     internal const val MARGIN = 24f
     /** Largest page side most PDF viewers accept (200 inches). */
@@ -64,25 +70,49 @@ object PdfExporter {
         val info = store.readInfo(notebookId)
         val renderer = Brushes.createOffscreenRenderer() // bitmap/PDF canvases can't draw GPU meshes
         val pictures = AssetCache(store.assetsDir(notebookId)).blocking
-        val doc = PdfDocument()
-        try {
-            when (info.kind) {
-                NotebookKind.PAGES -> PdfPageSource(store.assetsDir(notebookId)).use { pdfPages ->
-                    exportPages(doc, store, notebookId, info, options, renderer, pictures, pdfPages)
-                }
-                NotebookKind.CANVAS -> exportCanvas(doc, store, notebookId, info.style, options, renderer, pictures)
+        when (info.kind) {
+            NotebookKind.PAGES -> PdfPageSource(store.assetsDir(notebookId)).use { pdfPages ->
+                exportPages(store, notebookId, info, options, renderer, pictures, pdfPages, out)
             }
-            doc.writeTo(out)
-        } finally {
-            doc.close()
+            NotebookKind.CANVAS -> {
+                val doc = PdfDocument()
+                try {
+                    exportCanvas(doc, store, notebookId, info.style, options, renderer, pictures)
+                    doc.writeTo(out)
+                } finally {
+                    doc.close()
+                }
+            }
         }
+    }
+
+    /**
+     * Pages per part of a big export: PdfDocument holds every page's pictures uncompressed until
+     * it's written (18 MB for one A4 PDF page), so a long PDF must not be made in one go.
+     */
+    private fun parts(pages: List<Page>, pxPerPt: Float): List<List<Page>> {
+        val parts = mutableListOf<MutableList<Page>>(mutableListOf())
+        var bytes = 0f
+        for (page in pages) {
+            val size = if (page.pdf == null) 0f else {
+                val scale = PdfPageSource.wholeScale(page.style.width, page.style.height, pxPerPt, PdfPageSource.MAX_BLOCKING_PIXELS)
+                page.style.width * page.style.height * scale * scale * 4
+            }
+            if (parts.last().isNotEmpty() && (bytes + size > MAX_PART_BYTES || parts.last().size >= MAX_PART_PAGES)) {
+                parts += mutableListOf<Page>()
+                bytes = 0f
+            }
+            parts.last() += page
+            bytes += size
+        }
+        return parts
     }
 
     /**
      * Bytes one imported PDF page takes in an exported PDF at [pxPerPt] (the page alone, on white).
      * For the upload estimate in Settings → Google Drive.
      */
-    fun pdfPageBytes(store: NotebookStore, notebookId: String, page: io.github.parthkinkar.openink.model.Page, pxPerPt: Float): Long {
+    fun pdfPageBytes(store: NotebookStore, notebookId: String, page: Page, pxPerPt: Float): Long {
         val bg = page.pdf ?: return 0
         val doc = PdfDocument()
         try {
@@ -106,11 +136,42 @@ object PdfExporter {
     }
 
     private fun exportPages(
-        doc: PdfDocument, store: NotebookStore, id: String, info: NotebookStore.Info,
-        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
+        store: NotebookStore, id: String, info: NotebookStore.Info, options: Options,
+        renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource, out: OutputStream,
     ) {
         val chosen = options.pageIds?.let { ids -> info.pages.filter { it.id in ids } } ?: info.pages
-        chosen.forEachIndexed { i, page ->
+        val parts = parts(chosen, options.pdfPagePxPerPt)
+        fun write(pages: List<Page>, to: OutputStream) {
+            val doc = PdfDocument()
+            try {
+                drawPages(doc, store, id, pages, options, renderer, pictures, pdfPages)
+                doc.writeTo(to)
+            } finally {
+                doc.close()
+            }
+        }
+        if (parts.size == 1) return write(parts.first(), out)
+        // Parts left behind when Android stopped the app in the middle of an export.
+        File(System.getProperty("java.io.tmpdir").orEmpty()).listFiles().orEmpty()
+            .filter { it.name.startsWith("export-") && it.name.endsWith(".part") && System.currentTimeMillis() - it.lastModified() > 86_400_000L }
+            .forEach { it.delete() }
+        val files = mutableListOf<File>()
+        try {
+            for (pages in parts) {
+                val file = File.createTempFile("export-", ".part").also { files += it }
+                file.outputStream().use { write(pages, it) }
+            }
+            PdfJoiner.join(files, out)
+        } finally {
+            files.forEach { it.delete() }
+        }
+    }
+
+    private fun drawPages(
+        doc: PdfDocument, store: NotebookStore, id: String, pages: List<Page>,
+        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
+    ) {
+        pages.forEachIndexed { i, page ->
             // Each PDF page has the notebook page's own size (A3…A7).
             val style = page.style
             val outPage = doc.startPage(PdfDocument.PageInfo.Builder(style.width.toInt(), style.height.toInt(), i + 1).create())

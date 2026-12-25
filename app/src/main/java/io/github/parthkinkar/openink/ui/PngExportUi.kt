@@ -27,9 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.export.PngExporter
-import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.afterSaves
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 
@@ -60,14 +59,14 @@ fun PngActions(
 
     fun render(picture: PngExporter.Picture, out: OutputStream) = PngExporter.export(app.notebookStore, picture, options, out)
 
-    /** Makes the pictures one by one (each its own disk-thread job), then reports how many failed. */
+    /** Makes the pictures one by one (after any save under way), then reports how many failed. */
     fun run(write: (PngExporter.Picture) -> Unit, finished: (failed: Int) -> Unit) {
         scope.launch {
             var failed = 0
             pictures.forEachIndexed { i, picture ->
                 onProgress(if (pictures.size == 1) "Creating picture…" else "Creating picture ${i + 1} of ${pictures.size}…")
                 // runCatching also catches running out of memory on a huge picture.
-                if (!withContext(DiskDispatcher) { runCatching { write(picture) }.isSuccess }) failed++
+                if (!afterSaves { runCatching { write(picture) }.isSuccess }) failed++
             }
             onProgress(null)
             finished(failed)

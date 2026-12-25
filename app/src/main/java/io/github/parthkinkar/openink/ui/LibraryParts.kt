@@ -54,8 +54,8 @@ import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.Tag
-import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -105,7 +105,7 @@ internal fun folderIconColor(c: Color) = lerp(c, Color.White, 0.22f)
 internal fun notebookThumbnail(notebook: NotebookMeta): ImageBitmap? {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt) {
-        value = withContext(DiskDispatcher) {
+        value = withContext(Dispatchers.IO) {
             val file = app.notebookStore.thumbnailFile(notebook.id)
             if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
         }
@@ -124,7 +124,7 @@ internal fun notebookPageCount(notebook: NotebookMeta): Int? {
     val cached = pageCounts[notebook.id]?.takeIf { it.first == notebook.modifiedAt }?.second
     val count by produceState(cached, notebook.id, notebook.modifiedAt) {
         if (cached != null) { value = cached; return@produceState }
-        val n = withContext(DiskDispatcher) { runCatching { app.notebookStore.readInfo(notebook.id).pages.size }.getOrNull() }
+        val n = withContext(Dispatchers.IO) { runCatching { app.notebookStore.readInfo(notebook.id).pages.size }.getOrNull() }
         if (n != null) pageCounts[notebook.id] = notebook.modifiedAt to n
         value = n
     }

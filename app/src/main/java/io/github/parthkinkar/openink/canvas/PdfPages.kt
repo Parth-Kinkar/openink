@@ -64,7 +64,7 @@ class PdfPageSource(private val dir: File) : Closeable {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
         /** Largest whole-page bitmap for export, thumbnails and screenshots (64 MB). */
-        private const val MAX_BLOCKING_PIXELS = 16_000_000
+        const val MAX_BLOCKING_PIXELS = 16_000_000
 
         /** [wanted] pixels per point, lowered until a [width]×[height] pt page fits [maxPixels]. */
         fun wholeScale(width: Float, height: Float, wanted: Float, maxPixels: Int): Float =
