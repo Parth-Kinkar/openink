@@ -174,7 +174,7 @@ internal fun OiSlider(
 @Composable
 internal fun SmallRoundButton(sym: String, label: String, enabled: Boolean = true, size: Dp = 30.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Oi.colors.field).clickable(enabled = enabled, onClick = onClick),
+        Modifier.hoverName(label).size(size).clip(CircleShape).background(Oi.colors.field).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { SymIcon(sym, size = 16.dp, tint = if (enabled) Oi.colors.textMuted else Oi.colors.textFaint, contentDescription = label) }
 }
@@ -293,7 +293,7 @@ internal fun IconSegmented(items: List<Triple<String, String, Boolean>>, onClick
     ) {
         items.forEachIndexed { i, (sym, label, on) ->
             Box(
-                Modifier.width(34.dp).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (on) c.primarySoft else Color.Transparent).clickable { onClick(i) },
+                Modifier.hoverName(label).width(34.dp).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (on) c.primarySoft else Color.Transparent).clickable { onClick(i) },
                 contentAlignment = Alignment.Center,
             ) { SymIcon(sym, size = 18.dp, tint = if (on) c.onPrimarySoft else c.textMuted, contentDescription = label) }
         }

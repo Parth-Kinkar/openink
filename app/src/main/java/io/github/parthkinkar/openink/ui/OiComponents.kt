@@ -102,6 +102,7 @@ fun OiIconButton(
 ) {
     Box(
         modifier
+            .hoverName(contentDescription)
             .size(size)
             .clip(CircleShape)
             .background(background)

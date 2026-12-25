@@ -48,6 +48,16 @@ enum class LibrarySort(val label: String) {
     CUSTOM("Custom"),
 }
 
+/** What tapping the page with two or three fingers does. */
+enum class TapAction(val label: String) {
+    UNDO("Undo"),
+    REDO("Redo"),
+    LAST_TOOL("Last tool"),
+    ERASER("Eraser on/off"),
+    NIGHT("Night mode on/off"),
+    NONE("Nothing"),
+}
+
 enum class ToolbarPosition(val label: String) { TOP("Top"), BOTTOM("Bottom"), LEFT("Left"), RIGHT("Right") }
 
 /**
@@ -81,6 +91,10 @@ data class AppSettings(
     val eraserBackToPen: Boolean = true,
     /** Scribbling over writing with the pen erases it (off by default). */
     val scribbleToErase: Boolean = false,
+    /** Tapping the page with two or three fingers does [twoFingerTap] / [threeFingerTap]. */
+    val fingerTaps: Boolean = true,
+    val twoFingerTap: TapAction = TapAction.UNDO,
+    val threeFingerTap: TapAction = TapAction.REDO,
     /** The tablet doesn't dim or lock while a notebook is open. */
     val keepScreenOn: Boolean = false,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
@@ -154,6 +168,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
+    private val keyFingerTaps = booleanPreferencesKey("finger_taps")
+    private val keyTwoFingerTap = stringPreferencesKey("two_finger_tap")
+    private val keyThreeFingerTap = stringPreferencesKey("three_finger_tap")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyNightBlack = booleanPreferencesKey("night_black_paper")
@@ -201,6 +218,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
             scribbleToErase = this[keyScribble] ?: false,
+            fingerTaps = this[keyFingerTaps] ?: true,
+            twoFingerTap = TapAction.entries.firstOrNull { it.name == this[keyTwoFingerTap] } ?: TapAction.UNDO,
+            threeFingerTap = TapAction.entries.firstOrNull { it.name == this[keyThreeFingerTap] } ?: TapAction.REDO,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             nightInvertPictures = this[keyNightPictures] ?: false,
             nightBlackPaper = this[keyNightBlack] ?: false,
@@ -281,6 +301,12 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
+
+    fun setFingerTaps(on: Boolean) = save { it[keyFingerTaps] = on }
+
+    fun setTwoFingerTap(action: TapAction) = save { it[keyTwoFingerTap] = action.name }
+
+    fun setThreeFingerTap(action: TapAction) = save { it[keyThreeFingerTap] = action.name }
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
 

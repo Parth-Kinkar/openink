@@ -83,7 +83,7 @@ internal fun ContextButton(
 ) {
     val c = Oi.colors
     Box(
-        Modifier.size(38.dp).clip(CircleShape)
+        Modifier.hoverName(label).size(38.dp).clip(CircleShape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.dp, c.primary, CircleShape) else Modifier)
             .clickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = label },
@@ -183,7 +183,7 @@ internal fun PillChip(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun PillRoundButton(sym: String, label: String, selected: Boolean, onClick: () -> Unit) {
     val c = Oi.colors
     Box(
-        Modifier.size(30.dp).clip(CircleShape)
+        Modifier.hoverName(label).size(30.dp).clip(CircleShape)
             .background(if (selected) c.primarySoft else c.field)
             .then(if (selected) Modifier.border(1.dp, c.primary, CircleShape) else Modifier)
             .clickable(onClick = onClick)

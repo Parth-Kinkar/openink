@@ -205,7 +205,7 @@ internal fun TextOptions(
         Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(c.field).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size - 1).coerceAtLeast(MIN_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.hoverName("Smaller text").size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size - 1).coerceAtLeast(MIN_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
             SymIcon(Sym.Remove, size = 16.dp, tint = c.textMuted, contentDescription = "Smaller text")
         }
         Box {
@@ -220,7 +220,7 @@ internal fun TextOptions(
                 }
             }
         }
-        Box(Modifier.size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size + 1).coerceAtMost(MAX_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.hoverName("Larger text").size(26.dp).clip(CircleShape).clickable { onStyle(style.copy(size = (style.size + 1).coerceAtMost(MAX_TEXT_SIZE))) }, contentAlignment = Alignment.Center) {
             SymIcon(Sym.Add, size = 16.dp, tint = c.textMuted, contentDescription = "Larger text")
         }
     }

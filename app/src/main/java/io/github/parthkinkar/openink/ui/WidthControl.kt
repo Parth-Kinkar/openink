@@ -86,6 +86,7 @@ private fun WidthDot(kind: WidthKind, width: Float, selected: Boolean, onClick: 
     val dot = (9f * (width / kind.defaults[1]).pow(0.8f)).coerceIn(3f, 20f).dp
     Box(
         Modifier
+            .hoverName("Width ${formatWidth(width)} pt")
             .size(32.dp)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.dp, c.primary, CircleShape) else Modifier)

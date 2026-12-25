@@ -159,6 +159,8 @@ class MainActivity : ComponentActivity() {
                 // PDF import (library button or another app): import, then open the new notebook
                 // (or, when several notebooks were made, show them in the library).
                 var importRequest by remember { mutableStateOf<PdfImportRequest?>(null) }
+                // Library → New → Import folder: the picked folder, and the library folder it goes into.
+                var folderImport by remember { mutableStateOf<Pair<android.net.Uri, String?>?>(null) }
                 val shared = incomingPdfs
                 LaunchedEffect(shared) {
                     if (shared.isNotEmpty()) {
@@ -193,6 +195,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenNotebook = { openNotebookId = it },
                                 onOpenSettings = { settingsPage = SettingsPage.MAIN; settingsAt = null; showSettings = true },
                                 onImportPdfs = { uris, folder -> importRequest = PdfImportRequest(uris, folder) },
+                                onImportFolder = { tree, folder -> folderImport = tree to folder },
                                 onOpenSettingsAt = { settingsPage = SettingsPage.MAIN; settingsAt = it; showSettings = true },
                             )
                         }
@@ -229,6 +232,13 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    folderImport?.let { (tree, into) ->
+                        io.github.parthkinkar.openink.ui.FolderImportFlow(tree, into) { made ->
+                            folderImport = null
+                            if (made != null) { openNotebookId = null; folderId = made }
+                        }
+                    }
+                    io.github.parthkinkar.openink.ui.HoverNameHost()
                     if (showSettings) {
                         if (notebookId == null || fullSettings) {
                             LibrarySettingsScreen(

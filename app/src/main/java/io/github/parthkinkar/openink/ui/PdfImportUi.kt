@@ -186,7 +186,7 @@ private fun singleError(e: Exception) = when (e) {
 }
 
 /** Why one of several PDFs couldn't be imported, in a few words. */
-private fun reason(e: Exception) = when (e) {
+internal fun reason(e: Exception) = when (e) {
     is PdfPasswordException -> "password-protected"
     is SecurityException -> "not allowed to read it"
     else -> "can't be read"

@@ -174,6 +174,7 @@ internal fun PaletteButton(sym: String, label: String, kind: PaletteButtonKind, 
     }
     Box(
         Modifier
+            .hoverName(label)
             .size(28.dp)
             .clip(CircleShape)
             .background(background)

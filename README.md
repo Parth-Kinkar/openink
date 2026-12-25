@@ -80,6 +80,8 @@ is about 47 MB; AI models are separate, optional downloads.
 - **PDF import**: open any PDF as a notebook and write on it, sharp at any zoom. Use
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS
+- **Folder import**: pick a folder on the tablet and its subfolders come in as they are, with a
+  notebook for every PDF. You see what will be imported first, and can stop at any time
 - **Export** any notebook, or chosen pages, as PDF or as PNG pictures (with or without the paper
   background; PNGs can be transparent), to share, save, copy or put in the Gallery
 - **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
@@ -161,6 +163,10 @@ is about 47 MB; AI models are separate, optional downloads.
   saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
+- **Finger taps**: tap the page with two fingers to undo and with three to redo, or give them another
+  job (last tool, eraser, night mode, nothing). Some tablets keep three-finger touches for their own
+  gestures; switch those off in Android's settings to use them here
+- **Button names**: hold the pen just above a button in a notebook to see what it does
 - Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google

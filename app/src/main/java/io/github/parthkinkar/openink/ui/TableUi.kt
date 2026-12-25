@@ -543,14 +543,14 @@ internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (
         ValueChip("${size.roundToInt()}")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        BarButton(onClick = { val s = (size.roundToInt() - 1).coerceAtLeast(6).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }) { Icon(Icons.Outlined.Remove, "Smaller text") }
+        BarButton(onClick = { val s = (size.roundToInt() - 1).coerceAtLeast(6).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }, name = "Smaller text") { Icon(Icons.Outlined.Remove, "Smaller text") }
         Slider(
             value = size, valueRange = 6f..72f,
             onValueChange = { s -> size = s.roundToInt().toFloat(); onChange({ it.copy(fontSize = size) }, true) },
             onValueChangeFinished = onSlideDone,
             modifier = Modifier.weight(1f),
         )
-        BarButton(onClick = { val s = (size.roundToInt() + 1).coerceAtMost(72).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }) { Icon(Icons.Outlined.Add, "Larger text") }
+        BarButton(onClick = { val s = (size.roundToInt() + 1).coerceAtMost(72).toFloat(); size = s; onChange({ it.copy(fontSize = s) }, false) }, name = "Larger text") { Icon(Icons.Outlined.Add, "Larger text") }
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
     CardRow("Font") {

@@ -98,6 +98,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.settings.AppSettings
+import io.github.parthkinkar.openink.settings.TapAction
 import io.github.parthkinkar.openink.settings.ToolId
 import io.github.parthkinkar.openink.settings.ToolbarPosition
 import io.github.parthkinkar.openink.storage.DiskDispatcher
@@ -618,6 +619,36 @@ fun EditorScreen(
         }
     }
 
+    // The tool used before the current one (for the "Last tool" tap).
+    var currentTool by remember { mutableStateOf(tool) }
+    var lastTool by remember { mutableStateOf(tool) }
+    LaunchedEffect(tool) { if (tool != currentTool) { lastTool = currentTool; currentTool = tool } }
+    /** Eraser ⇄ the pen (or highlighter) used before it. */
+    fun flipEraser(visible: List<ToolId>) {
+        if (tool == Tool.ERASER) {
+            val back = toolBeforeEraser.takeIf { it.toolId() in visible }
+                ?: Tool.PEN.takeIf { it.toolId() in visible }
+            if (back != null) tool = back
+        } else if (ToolId.ERASER in visible) {
+            tool = Tool.ERASER
+        }
+    }
+    SideEffect {
+        surface.fingerTapsOn = settings.fingerTaps && (settings.twoFingerTap != TapAction.NONE || settings.threeFingerTap != TapAction.NONE)
+        surface.onFingersTapped = { fingers ->
+            val action = if (fingers == 2) settings.twoFingerTap else settings.threeFingerTap
+            // View-only: nothing that edits or picks a tool.
+            if (!viewOnly || action == TapAction.NIGHT) when (action) {
+                TapAction.UNDO -> { commitTyping(); surface.undo() }
+                TapAction.REDO -> { commitTyping(); surface.redo() }
+                TapAction.LAST_TOOL -> { commitTyping(); if (lastTool.toolId() in settings.visibleTools) tool = lastTool }
+                TapAction.ERASER -> { commitTyping(); flipEraser(settings.visibleTools) }
+                TapAction.NIGHT -> { nightMode = !nightMode; app.library.setNightMode(notebookId, nightMode) }
+                TapAction.NONE -> {}
+            }
+        }
+    }
+
     // Double click on the pen's side button: eraser ⇄ the pen (or highlighter) used before it.
     DisposableEffect(Unit) {
         StylusButtons.listening = true
@@ -626,15 +657,7 @@ fun EditorScreen(
     val currentSettings by rememberUpdatedState(settings)
     LaunchedEffect(Unit) {
         StylusButtons.doubleClicks.collect {
-            val visible = currentSettings.visibleTools
-            if (viewOnly) return@collect
-            if (tool == Tool.ERASER) {
-                val back = toolBeforeEraser.takeIf { it.toolId() in visible }
-                    ?: Tool.PEN.takeIf { it.toolId() in visible }
-                if (back != null) tool = back
-            } else if (ToolId.ERASER in visible) {
-                tool = Tool.ERASER
-            }
+            if (!viewOnly) flipEraser(currentSettings.visibleTools)
         }
     }
 
