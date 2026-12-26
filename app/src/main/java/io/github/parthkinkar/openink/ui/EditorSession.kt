@@ -31,8 +31,12 @@ class EditorSession(
     private val library: LibraryRepository,
     /** App-wide scope, so a save in flight finishes even after the screen closes. */
     private val scope: CoroutineScope,
+    /** Side notes: the notebook they belong to. They're listed in the library once something is written. */
+    private val notesOf: String? = null,
 ) {
     lateinit var surface: InkSurfaceView
+    /** Night mode of side notes that aren't in the library yet. */
+    var nightMode = false
 
     private val dirtyRegions = mutableSetOf<String>()
     private var structureDirty = false
@@ -93,7 +97,7 @@ class EditorSession(
         val thumbnail: ((Bitmap) -> Unit) -> Unit
         when (val s = surface) {
             is PagedCanvasView -> {
-                val pages = if (structureDirty) s.pageList() else null
+                val pages = if (structureDirty) s.savedPages() else null
                 val strokes = dirtyRegions.mapNotNull { id -> s.strokesOf(id)?.let { id to it } }
                 val elements = dirtyRegions.mapNotNull { id -> s.elementsOf(id)?.let { id to it } }
                 // The notebook's default style for new pages follows the first page.
@@ -130,7 +134,10 @@ class EditorSession(
                 bitmap.recycle()
             }
             // After the files are written, so the library reloads the new thumbnail.
-            withContext(Dispatchers.Main) { library.markModified(notebookId) }
+            withContext(Dispatchers.Main) {
+                notesOf?.let { library.addSideNotes(notebookId, it, nightMode) }
+                library.markModified(notebookId)
+            }
         }
     }
 

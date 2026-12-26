@@ -135,6 +135,8 @@ fun SelectionActionBar(
     onSummarize: () -> Unit,
     /** Lasso → Make task (null hides the button). */
     onMakeTask: (() -> Unit)? = null,
+    /** Lasso → Send to notes: to the notebook beside this one (null hides the button). */
+    onSend: (() -> Unit)? = null,
     /** Lasso → Link to note (null hides the button). */
     onLinkToNote: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
@@ -274,6 +276,7 @@ fun SelectionActionBar(
             if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
             }
+            if (onSend != null) ContextSymButton(Sym.MoveItem, "Send to notes") { closeSlider(); onSend() }
             if (revision >= 0 && onLinkToNote != null) {
                 ContextSymButton(Sym.AddLink, "Link to note") { closeSlider(); onLinkToNote() }
             }

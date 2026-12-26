@@ -41,6 +41,7 @@ import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableElement
@@ -138,6 +139,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Whether what's at this document point is currently shown in night colours. */
     fun showsNight(docX: Float, docY: Float) = nightMode && !paperDarkAt(docX, docY)
 
+    // ---- Hidden notes ------------------------------------------------------------------------
+
+    /** Only the paper and the PDF show: ink and objects are hidden (nothing changes in the file). */
+    var notesHidden = false
+        set(value) {
+            if (field == value) return
+            field = value
+            clearSelection()
+            clearTextSelection()
+            redraw()
+        }
+
     // ---- Settings from the toolbar -----------------------------------------------------------
 
     var tool: Tool = Tool.PEN
@@ -156,6 +169,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var stylusOnly: Boolean = false
     /** A pen touched the page or hovers over it. */
     var onPenSeen: () -> Unit = {}
+    /** The pen or a finger (not a palm) touched this view: with two notebooks side by side, it's the one in use now. */
+    var onTouched: (stylus: Boolean) -> Unit = {}
+    /** Whether the pen is in use in the notebook beside this one. */
+    var penElsewhere: () -> Boolean = { false }
+    /** A pen wrote or hovered here a moment ago. */
+    val penNear get() = SystemClock.uptimeMillis() - lastStylusTime < PEN_NEARBY_MS
     var selectMode: SelectMode = SelectMode.FREEHAND
     /** View-only mode: nothing can be drawn, erased or selected; pen and fingers only scroll and zoom. */
     var viewOnly: Boolean = false
@@ -589,6 +608,34 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         inProgressLayer.eagerInit()
     }
 
+    /**
+     * The live ink layer takes a new size only once it has settled. Every size it gets makes new
+     * screen-sized graphics buffers, and the old ones stay around: following the divider of two
+     * notebooks step by step filled gigabytes within seconds, until Android stopped the app.
+     */
+    private val settleInk = Runnable {
+        val lp = inProgressLayer.layoutParams
+        if (width > 0 && height > 0 && (lp.width != width || lp.height != height)) {
+            lp.width = width
+            lp.height = height
+            inProgressLayer.layoutParams = lp
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        val lp = inProgressLayer.layoutParams
+        if (lp.width <= 0 && w > 0 && h > 0) {
+            lp.width = w
+            lp.height = h
+        } else if (lp.width != w || lp.height != h) {
+            removeCallbacks(settleInk)
+            postDelayed(settleInk, INK_SETTLE_MS)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         for ((id, drawn) in strokes) {
             val real = strokeBrushes.remove(id)
@@ -718,7 +765,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) { lastTouchAt = SystemClock.uptimeMillis(); followAnim?.cancel() }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            lastTouchAt = SystemClock.uptimeMillis()
+            followAnim?.cancel()
+            val stylus = isStylus(event.getToolType(0))
+            if (stylus || event.touchMajor <= PALM_DP * density) onTouched(stylus)
+            settleInk.run() // the ink about to be drawn needs the whole surface
+            if (printedArea != null) { printedArea = null; redraw(); onSelectionChanged() }
+        }
         if (crop != null) { handleCropTouch(event); return true }
         if (watchFingerTaps(event)) return true
         if (handleRulerTouch(event)) return true
@@ -2383,10 +2437,56 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (crop != null) endCrop(commit = true)
         endImagePreview(commit = true)
         selection = emptyList()
+        loopArea = null
         hidden.clear()
         hiddenElements.clear()
         redraw()
         onSelectionChanged()
+    }
+
+    /** The lasso's box when it last picked something, until that's changed or put down. */
+    private var loopArea: RectF? = null
+    /** A part of a printed PDF page circled with nothing of the user's in it (document coordinates). */
+    private var printedArea: RectF? = null
+
+    /** The printed page under a document point, or null (no page there, or not a PDF one). */
+    protected open fun printedPageAt(docX: Float, docY: Float): RectF? = null
+
+    fun printedAreaScreenRect(): RectF? = printedArea?.let { RectF(it).also { r -> docToScreen.mapRect(r) } }
+
+    fun clearPrintedArea() {
+        if (printedArea == null) return
+        printedArea = null
+        redraw()
+        onSelectionChanged()
+    }
+
+    /** What "Send to notes" takes: a [picture] of a printed page, or copies of ink and objects; and where it's from. */
+    class SendJob(
+        val regionKey: String, val y: Float, val width: Float, val height: Float,
+        val picture: ((CanvasStrokeRenderer) -> Bitmap)?, val strokes: List<Stroke>, val elements: List<Element>,
+    )
+
+    fun sendJob(): SendJob? {
+        val base = printedArea ?: if (selection.isEmpty()) return null else selectionBounds
+        val key = printedArea?.let { viewAnchorKey(it.centerX(), it.centerY()) } ?: selection.firstOrNull()?.key ?: return null
+        val originY = region(key, create = false)?.originY ?: 0f
+        val sheet = printedPageAt(base.centerX(), base.centerY())
+        if (sheet != null) {
+            // On a printed page: what the page shows there, print and ink together.
+            val area = RectF(base).apply { if (printedArea == null) { loopArea?.let(::union); inset(-SHOT_PADDING, -SHOT_PADDING) } }
+            if (!area.intersect(sheet)) return null
+            val strokes = ArrayList<Triple<Stroke, Float, Float>>()
+            val elements = ArrayList<Triple<Element, Float, Float>>()
+            val r = RectF()
+            for (region in regionsIn(area.left, area.top, area.right, area.bottom)) {
+                region.elements.forEach { if (RectF.intersects(ElementGeometry.bounds(it, region.originX, region.originY, r), area)) elements += Triple(it, region.originX, region.originY) }
+                region.strokes.forEach { if (SelectionMath.bounds(it, region.originX, region.originY, r) && RectF.intersects(r, area)) strokes += Triple(it, region.originX, region.originY) }
+            }
+            return SendJob(key, area.top - originY, area.width(), area.height(), imageJob(area, strokes, elements, includeBackground = true), emptyList(), emptyList())
+        }
+        val (strokes, elements) = copiedSelection()
+        return SendJob(key, base.top - originY, base.width(), base.height(), null, strokes, elements)
     }
 
     private fun setSelection(items: List<Selected>) {
@@ -3080,6 +3180,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun copySelection() {
         if (selection.isEmpty()) return
+        val (strokes, elements) = copiedSelection()
+        InkClipboard.set(strokes, elements, assets?.dir, selectionBounds.width(), selectionBounds.height())
+        onCopied()
+        onSelectionChanged()
+    }
+
+    /** Copies of what's selected, the selection's top-left corner at 0,0. */
+    private fun copiedSelection(): Pair<List<Stroke>, List<Element>> {
         val toOrigin = Matrix().apply { setTranslate(-selectionBounds.left, -selectionBounds.top) }
         val strokes = ArrayList<Stroke>()
         val elements = ArrayList<Element>()
@@ -3092,9 +3200,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 elements += ElementGeometry.transformed(e, region.originX, region.originY, toOrigin, 0f, 0f)
             }
         }
-        InkClipboard.set(strokes, elements, assets?.dir, selectionBounds.width(), selectionBounds.height())
-        onCopied()
-        onSelectionChanged()
+        return strokes to elements
     }
 
     /** Something was copied (or cut) to [InkClipboard] (the editor adds it to the clipboard panel). */
@@ -3190,6 +3296,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val e = item.element ?: return@mapNotNull null
             region(item.key, create = false)?.let { Triple(e, it.originX, it.originY) }
         }
+        return imageJob(area, strokes, elements, includeBackground)
+    }
+
+    /** A picture of [area] with these things on it (each with its region's origin). */
+    private fun imageJob(
+        area: RectF, strokes: List<Triple<Stroke, Float, Float>>, elements: List<Triple<Element, Float, Float>>, includeBackground: Boolean,
+    ): (CanvasStrokeRenderer) -> Bitmap {
         val background = if (includeBackground) backgroundPainter(area) else null
         val dark = includeBackground && paperDarkAt(area.centerX(), area.centerY())
         val pictures = assets?.blocking
@@ -3293,11 +3406,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 }
             }
         }
+        val loop = RectF(minX, minY, maxX, maxY)
         if (picked.isEmpty()) {
+            // Nothing of the user's in it, but a part of a printed page: that can go to the notes.
+            printedArea = printedPageAt(loop.centerX(), loop.centerY())?.takeIf { it.intersect(loop) && it.width() >= MIN_PRINTED && it.height() >= MIN_PRINTED }
             redraw()
             onSelectionChanged()
         } else {
             setSelection(picked)
+            loopArea = loop
         }
     }
 
@@ -3314,6 +3431,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         color = SELECTION_COLOR
         pathEffect = DashPathEffect(floatArrayOf(8 * density, 6 * density), 0f)
     }
+    /** "Send to notes" is possible from here, so a circled part of a PDF page stays marked. */
+    var offersPrinted = false
     private val lassoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x143B5BDB }
     private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
     private val handleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3342,6 +3461,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             lassoPath.close()
             canvas.drawPath(lassoPath, lassoFill)
             canvas.drawPath(lassoPath, lassoStroke)
+        }
+        printedArea?.let { area ->
+            if (offersPrinted) {
+                frame.set(area)
+                docToScreen.mapRect(frame)
+                canvas.drawRect(frame, lassoFill)
+                canvas.drawRect(frame, lassoStroke)
+            }
         }
         if (selection.isEmpty() || crop != null) return
 
@@ -3431,7 +3558,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** Collects removed/added strokes and objects per region, then records them as one undo step. */
-    private inner class ChangeSet {
+    protected inner class ChangeSet {
         private val removed = LinkedHashMap<String, MutableList<Stroke>>()
         private val added = LinkedHashMap<String, MutableList<Stroke>>()
         private val removedElements = LinkedHashMap<String, MutableList<Element>>()
@@ -3694,6 +3821,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** The note that folds or opens with a tap at a screen point, with its region. */
     private fun stickyFoldAt(sx: Float, sy: Float, slopDp: Float): Pair<String, StickyElement>? {
+        if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
         val slop = slopDp * density / scale
@@ -3977,6 +4105,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** The tick under a screen point, with its region. */
     private fun taskMarkAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.TaskMarkElement>? {
+        if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
         val slop = 10f * density / scale
@@ -3989,6 +4118,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** The link badge under a screen point, with its region. */
     private fun linkMarkAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+        if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
         val slop = 8f * density / scale
@@ -4004,6 +4134,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * the box and where the paragraph starts.
      */
     private fun checklistAt(sx: Float, sy: Float): Triple<String, TextElement, Int>? {
+        if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
         val box = RectF()
@@ -4100,6 +4231,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private val longPress = Runnable {
+        if (penElsewhere()) return@Runnable // a hand resting here while the pen writes on the other side
         if (mode != Mode.PAN) return@Runnable
         val x = toDocX(longPressX)
         val y = toDocY(longPressY)
@@ -4501,7 +4633,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** A tap at a screen point: if there's writing of the playing recording, goes to its moment. */
     private fun tapPlayed(sx: Float, sy: Float, reachDp: Float): Boolean {
-        if (playId == null) return false
+        if (playId == null || notesHidden) return false
         val x = toDocX(sx)
         val y = toDocY(sy)
         // The nearest writing: the reach grows until something is hit.
@@ -4794,6 +4926,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
         clearSelection() // first: a slider still open adds its change as a step of its own
         val edit = from.removeLastOrNull() ?: return
+        if (edit.structure != null) beforePagesStep()
         edit.structure?.let { if (reverse) it.undo() else it.redo() }
         for (change in edit.changes) {
             val region = region(change.key, create = true) ?: continue
@@ -4808,6 +4941,44 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         to.addLast(edit)
         redraw()
         notifyHistory()
+    }
+
+    /** An undo or redo is about to change the page list. */
+    protected open fun beforePagesStep() {}
+
+    /** The size (points) something sent here gets in a space [maxW] × [maxH], and how much it's scaled. */
+    protected class SentFit(val width: Float, val height: Float, val scale: Float)
+
+    protected fun fitSent(note: SentNote, maxW: Float, maxH: Float): SentFit = when (note) {
+        is SentNote.Text -> {
+            // A long text gets smaller letters rather than running off the page.
+            var size = SentNote.FONT
+            fun height() = TextMeasure.height(TextElement(newId(), 0f, 0f, maxW, 0f, 0f, note.text, size, 0), maxW)
+            while (size > SentNote.MIN_FONT && height() > maxH) size -= 0.5f
+            SentFit(maxW, height(), size / SentNote.FONT)
+        }
+        is SentNote.Picture -> SentNote.fit(note.width, note.height, maxW, maxH).let { SentFit(note.width * it, note.height * it, it) }
+        is SentNote.Ink -> SentNote.fit(note.width, note.height, maxW, maxH).let { SentFit(note.width * it, note.height * it, it) }
+    }
+
+    /** What was sent as objects and ink with its top-left corner at [left], [top], and its link back at [badgeX]. */
+    protected fun makeSent(note: SentNote, fit: SentFit, left: Float, top: Float, badgeX: Float, paperArgb: Int, target: PageSource, targetY: Float?): Pair<List<Element>, List<Stroke>> {
+        val elements = ArrayList<Element>()
+        val strokes = ArrayList<Stroke>()
+        val cx = left + fit.width / 2
+        val cy = top + fit.height / 2
+        when (note) {
+            is SentNote.Text -> elements += TextElement(newId(), cx, cy, fit.width, fit.height, 0f, note.text, SentNote.FONT * fit.scale, textColorOn(paperArgb))
+            is SentNote.Picture -> elements += io.github.parthkinkar.openink.model.ImageElement(newId(), cx, cy, fit.width, fit.height, 0f, note.asset)
+            is SentNote.Ink -> {
+                val m = Matrix().apply { setScale(fit.scale, fit.scale); postTranslate(left, top) }
+                note.elements.mapTo(elements) { ElementGeometry.transformed(it, 0f, 0f, m, 0f, 0f).withNewId() }
+                note.strokes.mapNotNullTo(strokes) { SelectionMath.transformed(it, 0f, 0f, m, fit.scale, 0f, 0f) }
+            }
+        }
+        val size = SentNote.BADGE
+        elements += io.github.parthkinkar.openink.model.LinkMarkElement(newId(), badgeX, top + size / 2, size, size, 0f, target.notebookId, target.pageId.ifEmpty { null }, size, targetY)
+        return elements to strokes
     }
 
     private fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
@@ -4826,8 +4997,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private companion object {
+        /** How long a new size must last before the live ink layer follows. */
+        const val INK_SETTLE_MS = 300L
         /** Table selection: the column/row strips' thickness, and how far the move / + buttons sit from the corners. */
         const val TABLE_STRIP_DP = 10f
+        /** The smallest part of a printed page the lasso takes, points. */
+        const val MIN_PRINTED = 16f
         /** Link badge sizes, in points. */
         const val LINK_MARK_MIN = 13f
         const val LINK_MARK_MAX = 20f

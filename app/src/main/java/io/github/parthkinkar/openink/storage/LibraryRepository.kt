@@ -87,6 +87,9 @@ class LibraryRepository(
             return result
         }
 
+        /** The side notes of a notebook, if it has any (two tablets may each have made some: the first ones). */
+        fun notesOf(notebookId: String) = notebooks.filter { it.notesOf == notebookId }.minByOrNull { it.createdAt }
+
         /** Number of folders and notebooks directly inside [folderId]. */
         fun itemCount(folderId: String) =
             folders.count { it.parentId == folderId } + notebooks.count { it.folderId == folderId }
@@ -300,6 +303,18 @@ class LibraryRepository(
         return meta to failed
     }
 
+    /** Lists side notes in the library, once something is written in them (their files are made by the editor). */
+    fun addSideNotes(id: String, of: String, nightMode: Boolean) {
+        val s = _state.value
+        val source = s.notebook(of) ?: return
+        if (s.notebook(id) != null) return
+        val now = System.currentTimeMillis()
+        change {
+            it.copy(notebooks = it.notebooks + NotebookMeta(id, "${source.title.ifBlank { "Untitled" }} - Notes", source.folderId, now, now, PageTemplate.RULED,
+                nightMode = nightMode, position = s.nextNotebookPosition(source.folderId), notesOf = of))
+        }
+    }
+
     fun renameNotebook(id: String, title: String) = updateNotebook(id) { it.copy(title = title.trim()) }
 
     fun moveNotebook(id: String, folderId: String?) {
@@ -418,6 +433,7 @@ class LibraryRepository(
                     favorite = it.optBoolean("favorite", false),
                     tags = it.optJSONArray("tags").strings(),
                     position = it.optLong("position", 0),
+                    notesOf = it.optStringOrNull("notesOf"),
                 )
             }
             val tags = json.optJSONArray("tags").objects().map {
@@ -452,6 +468,7 @@ class LibraryRepository(
                     .put("favorite", it.favorite)
                     .put("position", it.position)
                     .put("tags", JSONArray(it.tags))
+                    .apply { it.notesOf?.let { of -> put("notesOf", of) } }
             }))
             .put("tags", JSONArray(state.tags.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("position", it.position)

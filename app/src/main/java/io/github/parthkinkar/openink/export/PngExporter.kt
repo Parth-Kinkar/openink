@@ -112,6 +112,7 @@ object PngExporter {
                         canvas.drawColor(Color.WHITE)
                         pdfPage(canvas)
                     }
+                    page.source?.let { PagePainter.drawSource(canvas, it.number, options.includeBackground && NightMode.isDarkPaper(style.paperArgb)) }
                     canvas.restoreToCount(save)
                 }
                 PdfExporter.drawContent(

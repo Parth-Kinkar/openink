@@ -14,6 +14,7 @@ import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.Paper
 import io.github.parthkinkar.openink.model.newId
@@ -57,6 +58,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     fun setPages(content: List<PageState>) {
         clearSelection()
+        draft = null
         pages.clear()
         pages += content
         relayout()
@@ -72,6 +74,166 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     fun pageList(): List<Page> = pages.map { it.page }
 
+    fun pageIdAt(index: Int): String? = pages.getOrNull(index)?.page?.id
+
+    // ---- Side notes ----------------------------------------------------------------------------
+    // Pages that belong to the pages of another notebook. A page without notes yet gets a draft: a
+    // blank page that is shown but not saved until something is put on it. There's one at a time.
+
+    private var draft: PageState? = null
+    /** An undo or redo took the draft away; the editor shows it again where it belongs. */
+    var onDraftGone: () -> Unit = {}
+
+    /** The pages to save: all but the draft. */
+    fun savedPages(): List<Page> = pages.filter { it !== draft }.map { it.page }
+
+    fun isDraft(pageId: String) = draft?.page?.id == pageId
+
+    fun hasPdf() = pages.any { it.page.pdf != null }
+
+    /** The page of the other notebook that the page on screen belongs to. */
+    fun currentSource(): PageSource? = pages.getOrNull(currentPageIndex())?.page?.source
+
+    /**
+     * Shows the notes of [source] (null: just a page to write on), as a draft if there are none.
+     * [order] is a page's place in the other notebook, to put the draft between the right notes.
+     */
+    fun showNotesOf(source: PageSource?, order: (pageId: String) -> Int) {
+        if (pages.isNotEmpty() && (source == null || currentSource()?.pageId == source.pageId)) return
+        val index = ensureNotesOf(source, order)
+        offsetY = padTop + 8 * density - tops[index] * scale
+        clampViewport()
+        redraw()
+    }
+
+    /** The first page with notes of [source] (a new draft if there's none). */
+    private fun ensureNotesOf(source: PageSource?, order: (String) -> Int): Int {
+        pages.indexOfFirst { it.page.source?.pageId == source?.pageId }.takeIf { it >= 0 }?.let { found ->
+            val state = pages[found]
+            if (state !== draft) dropDraft()
+            return pages.indexOf(state)
+        }
+        dropDraft()
+        val place = source?.let { order(it.pageId) } ?: 0
+        val at = pages.indexOfLast { p -> p.page.source?.let { order(it.pageId) in 0..place } == true } + 1
+        // Looks like the notes around it (the size of a PDF page isn't taken over).
+        val style = (pages.getOrNull(at - 1) ?: pages.firstOrNull())?.page?.style?.takeIf { !it.hasCustomSize }
+            ?: PageStyle(template = io.github.parthkinkar.openink.model.PageTemplate.RULED)
+        val first = pages.isEmpty()
+        val state = PageState(Page(newId(), style, source = source), mutableListOf())
+        draft = state
+        pages.add(at, state)
+        relayout()
+        if (first) resetViewport()
+        redraw()
+        return at
+    }
+
+    private fun dropDraft() {
+        val state = draft ?: return
+        draft = null
+        clearSelection()
+        pages.remove(state)
+        relayout()
+    }
+
+    /** The draft becomes a page like the others: something was put on it, or the pages were rearranged. */
+    private fun keepDraft() {
+        if (draft == null) return
+        draft = null
+        onStructureChanged()
+    }
+
+    fun keepPage(pageId: String) { if (isDraft(pageId)) keepDraft() }
+
+    override fun onRegionContentChanged(key: String) = keepPage(key)
+
+    override fun beforePagesStep() {
+        if (draft == null || pages.size < 2) return
+        dropDraft()
+        clampViewport()
+        post { onDraftGone() }
+    }
+
+    /** Page numbers as they are now in the other notebook ([number]: 1-based, null = that page is gone). */
+    fun renumberSources(number: (pageId: String) -> Int?) {
+        var changed = false
+        for (state in pages) {
+            val source = state.page.source ?: continue
+            val now = number(source.pageId) ?: continue
+            if (now == source.number) continue
+            state.page = state.page.copy(source = source.copy(number = now))
+            if (state !== draft) changed = true
+        }
+        if (changed) onStructureChanged()
+        redraw()
+    }
+
+    /**
+     * Puts something sent from [target] under what's on its notes page ([target] null-notes: the page
+     * on screen), on a further page when that one is full. One undo step. Shows it.
+     */
+    fun addSent(note: SentNote, target: PageSource, targetY: Float?, sideNotes: Boolean, order: (String) -> Int) {
+        if (sideNotes) ensureNotesOf(target.takeIf { it.pageId.isNotEmpty() }, order)
+        var index = if (sideNotes) pages.indexOfFirst { it.page.source?.pageId == target.pageId.ifEmpty { null } } else currentPageIndex()
+        if (index !in pages.indices) return
+        clearSelection()
+        fun fitOn(state: PageState, top: Float): SentFit {
+            val style = state.page.style
+            return fitSent(note, style.width - 2 * SentNote.MARGIN - SentNote.BADGE - 4f, style.height - SentNote.BOTTOM - top)
+        }
+        fun topOn(state: PageState): Float {
+            val r = RectF()
+            var bottom = 0f
+            state.elements.forEach { bottom = maxOf(bottom, ElementGeometry.bounds(it, 0f, 0f, r).bottom) }
+            state.strokes.forEach { if (SelectionMath.bounds(it, 0f, 0f, r)) bottom = maxOf(bottom, r.bottom) }
+            return if (bottom == 0f) SentNote.TOP else bottom + SentNote.GAP
+        }
+        fun make(state: PageState, top: Float) = fitOn(state, top).let { fit ->
+            val style = state.page.style
+            makeSent(note, fit, SentNote.MARGIN, top, style.width - SentNote.MARGIN + 2f - SentNote.BADGE / 2, style.paperArgb, target, targetY)
+        }
+        // The first page of these notes with room for it at (nearly) its full size.
+        while (true) {
+            val state = pages[index]
+            val top = topOn(state)
+            val full = fitOn(state, SentNote.TOP)
+            if (top <= SentNote.TOP || (state.page.style.height - SentNote.BOTTOM - top >= full.height)) {
+                val (elements, strokes) = make(state, top)
+                val key = state.page.id
+                state.elements += elements
+                state.strokes += strokes
+                ChangeSet().apply { elements.forEach { addElement(key, it) }; strokes.forEach { add(key, it) } }.commit()
+                showSent(index, top, elements)
+                return
+            }
+            val next = pages.getOrNull(index + 1)
+            if (state.page.source == null || next?.page?.source?.pageId != state.page.source?.pageId) break
+            index++
+        }
+        val model = pages[index].page
+        val state = PageState(Page(newId(), model.style.let { if (it.hasCustomSize) PageStyle(template = it.template) else it }, source = model.source), mutableListOf())
+        val (elements, strokes) = make(state, SentNote.TOP)
+        state.elements += elements
+        state.strokes += strokes
+        addPage(index + 1, state)
+        showPlaceOnPage(index + 1, SentNote.TOP)
+    }
+
+    /** Lights up what was just added; scrolls only if it isn't in view. */
+    private fun showSent(index: Int, top: Float, elements: List<Element>) {
+        val r = RectF(lefts[index] + SentNote.MARGIN, tops[index] + top, lefts[index] + pages[index].page.style.width - SentNote.MARGIN, 0f)
+        r.bottom = tops[index] + elements.maxOf { it.cy + it.height / 2 }
+        if (screenY(r.top) < padTop + 50 * density || screenY(r.bottom) > height - padBottom - 60 * density) showPlaceOnPage(index, top - 20f)
+        flashPlace(r)
+    }
+
+    override fun printedPageAt(docX: Float, docY: Float): RectF? {
+        val i = pageIndexAt(docY)
+        val page = pages.getOrNull(i)?.page?.takeIf { it.pdf != null } ?: return null
+        return RectF(lefts[i], tops[i], lefts[i] + page.style.width, tops[i] + page.style.height).takeIf { it.contains(docX, docY) }
+    }
+
     /** Copy of a page's strokes for saving on a background thread. */
     fun strokesOf(pageId: String): List<Stroke>? = pages.firstOrNull { it.page.id == pageId }?.strokes?.toList()
 
@@ -79,14 +241,14 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId }?.elements?.toList()
 
     /** Snapshot of page 1 (the library thumbnail), rendered later on a background thread. */
-    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(0)
+    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(pages.indexOfFirst { it !== draft })
 
     /** Snapshot of the page with id [pageId] for a thumbnail (null if it's gone). */
     fun pageThumbnailJob(pageId: String) = pageThumbnailJob(pages.indexOfFirst { it.page.id == pageId })
 
     /** Snapshot of page [index] for a thumbnail, rendered later on a background thread. */
     fun pageThumbnailJob(index: Int): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
-        val state = pages.getOrNull(index) ?: return null
+        val state = pages.getOrNull(index)?.takeIf { it !== draft } ?: return null
         val style = state.page.style
         val strokes = state.strokes.toList()
         val elements = state.elements.toList()
@@ -136,7 +298,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     override fun splitToNewPage(key: String, strokes: List<Stroke>, elements: List<Element>): StructureUndo? {
         val at = pages.indexOfFirst { it.page.id == key } + 1
         if (at == 0) return null
-        val state = PageState(Page(newId(), pages[at - 1].page.style), strokes.toMutableList(), elements.toMutableList())
+        val state = PageState(Page(newId(), pages[at - 1].page.style, source = pages[at - 1].page.source), strokes.toMutableList(), elements.toMutableList())
         fun put() {
             if (state in pages) return
             pages.add(at.coerceAtMost(pages.size), state)
@@ -157,7 +319,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             docX >= lefts[i] && docX <= lefts[i] + style.width && docY >= tops[i] && docY <= tops[i] + style.height
         } ?: return null
         val state = pages[i]
-        return RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
+        return if (notesHidden) RegionSnapshot(state.page.id, emptyList(), emptyList(), state.page.pdf, state.page.style.width)
+        else RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
     }
 
     override fun pdfLinksAt(docX: Float, docY: Float): Triple<List<PdfLink>, Float, Float>? {
@@ -267,8 +430,11 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     private fun setOrder(order: List<PageState>, show: PageState) {
+        // Notes pages that came since then stay, after the page they followed.
+        val since = pages.withIndex().filter { it.value !in order }.map { it.value to pages.getOrNull(it.index - 1) }
         pages.clear()
         pages += order
+        for ((state, after) in since) pages.add(pages.indexOf(after) + 1, state)
         structureChanged()
         goToPage(pages.indexOf(show))
     }
@@ -282,7 +448,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         if (pages.isEmpty()) return
         val at = index.coerceIn(0, pages.size)
         val model = pages[(at - 1).coerceAtLeast(0)].page
-        addPage(at, PageState(Page(newId(), model.style), mutableListOf()))
+        addPage(at, PageState(Page(newId(), model.style, source = model.source), mutableListOf()))
     }
 
     /**
@@ -314,7 +480,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             val b = box(chunk)
             val h = TextMeasure.height(b, width)
             val placed = b.copy(cx = margin + width / 2, cy = margin + h / 2, height = h)
-            addPage(after + 1 + i, PageState(Page(newId(), style), mutableListOf(), mutableListOf(placed)))
+            addPage(after + 1 + i, PageState(Page(newId(), style, source = model.source), mutableListOf(), mutableListOf(placed)))
         }
         goToPage(after + 1)
         return chunks.size
@@ -379,6 +545,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val state = pages.getOrNull(index) ?: return
         if (state.page.bookmarked == bookmarked) return
         state.page = state.page.copy(bookmarked = bookmarked)
+        keepPage(state.page.id)
         onStructureChanged()
     }
 
@@ -448,6 +615,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     private fun structureChanged() {
+        draft = null // part of the page list from now on, so undo and redo find it there
         relayout()
         clampViewport()
         redraw()
@@ -550,7 +718,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     override fun onPullReleased(pull: Float) {
         if (pull < pullToAdd) return
         // The new page looks like the last one (a page after a PDF page gets its size, not the PDF).
-        val state = PageState(Page(newId(), pages.last().page.style), mutableListOf())
+        val state = PageState(Page(newId(), pages.last().page.style, source = pages.last().page.source), mutableListOf())
         pages.add(state)
         structureChanged()
         goToPage(pages.lastIndex)
@@ -764,6 +932,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                     { c -> pdf.draw(c, bg, style.width, style.height) }
                 } else null)
             }
+            state.page.source?.let { PagePainter.drawSource(canvas, it.number, night || paperDark(state.page)) }
+            if (notesHidden) { canvas.restoreToCount(save); continue }
             drawElements(canvas, state.elements, night)
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {

@@ -58,6 +58,8 @@ data class NotebookMeta(
     val tags: List<String> = emptyList(),
     /** Place in the hand-made ("Custom") order among the notebooks of its folder; 0 = not placed yet. */
     val position: Long = 0,
+    /** Set on side notes: the notebook they belong to (its pages say which page, see [Page.source]). */
+    val notesOf: String? = null,
 )
 
 /** Paper sizes, in points (1/72 inch), portrait. */
@@ -109,6 +111,9 @@ data class PageStyle(
  */
 data class PdfBackground(val asset: String, val pageIndex: Int)
 
+/** What a page of side notes belongs to: page [pageId], number [number] (1-based, as last seen), of [notebookId]. */
+data class PageSource(val notebookId: String, val pageId: String, val number: Int)
+
 /** One page of a notebook. Its strokes live in their own file, keyed by [id]. */
 data class Page(
     val id: String,
@@ -117,6 +122,8 @@ data class Page(
     val pdf: PdfBackground? = null,
     /** Bookmarked in the page manager (a coloured ribbon on its thumbnail). */
     val bookmarked: Boolean = false,
+    /** Set on pages of side notes. */
+    val source: PageSource? = null,
 ) {
     val template: PageTemplate get() = style.template
 }

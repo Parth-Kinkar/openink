@@ -29,7 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import io.github.parthkinkar.openink.ui.EditorScreen
+import io.github.parthkinkar.openink.ui.SplitEditor
 import io.github.parthkinkar.openink.ui.LibraryScreen
 import io.github.parthkinkar.openink.ui.SettingsPanel
 import io.github.parthkinkar.openink.ui.LibrarySettingsScreen
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         // key: switching notebooks (note picker) builds a fresh editor for the new one.
                         key(notebookId) {
-                            EditorScreen(
+                            SplitEditor(
                                 notebookId = notebookId,
                                 settings = settings,
                                 onClose = { io.github.parthkinkar.openink.ui.NoteJump.clear(); openNotebookId = null },

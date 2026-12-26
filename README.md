@@ -103,6 +103,12 @@ is about 47 MB; AI models are separate, optional downloads.
 - **PDF import**: open any PDF as a notebook and write on it, sharp at any zoom. Use
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS
+- **PDF and notes side by side**: one button puts notes beside a PDF (above and below in portrait).
+  Each PDF page has its own notes page, made when you first write on it, and the notes follow as you
+  scroll; or pick any other notebook or canvas. Drag the divider, swap the sides, and use one toolbar
+  for both. **Send to notes** puts selected PDF text or a circled part into your notes with a link back
+  to its place. The notes are a normal notebook, so search, sync and export work, and a PDF can be
+  exported with its notes next to each page. **Hide my notes** shows the plain PDF
 - **Folder import**: pick a folder on the tablet and its subfolders come in as they are, with a
   notebook for every PDF. You see what will be imported first, and can stop at any time
 - **Export** any notebook, the page you're on, or chosen pages (1-3, 5) as PDF or as PNG pictures (with or without the paper
