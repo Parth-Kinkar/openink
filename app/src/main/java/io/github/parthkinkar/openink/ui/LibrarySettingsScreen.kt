@@ -886,6 +886,16 @@ private fun NotebooksCategoryContent(
                         highlighted = highlightedId == "notebooks_hold_straight",
                     )
                 }
+                SettingsInsetRule()
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_pdf_links")) {
+                    SettingsSwitchRow(
+                        title = "Open PDF links with the pen",
+                        hint = "Tap a web address or a table of contents entry in an imported PDF to open it. Off: only fingers that scroll open links, and the pen in view only.",
+                        checked = settings.penOpensLinks,
+                        onChange = repo::setPenOpensLinks,
+                        highlighted = highlightedId == "notebooks_pdf_links",
+                    )
+                }
             }
         }
 
@@ -1206,6 +1216,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
     SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "straight line ruler shape"),
+    SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "hyperlink table of contents url tap web"),
     SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Notebooks › Finger taps", SettingsCategory.NOTEBOOKS, "gesture undo redo two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
     SettingsSearchEntry("hw_lang", "Handwriting language", "Handwriting & search", SettingsCategory.HANDWRITING, "english hindi language"),

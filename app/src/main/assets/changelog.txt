@@ -1,3 +1,9 @@
+# 2.14.0
+- Links inside imported PDFs: tap an entry in a table of contents to jump there, and tap "Back to p. ..." at the bottom left to return
+- The pen opens PDF links too, with a quick tap. Writing, underlining and highlighting over a link work as before. Can be switched off in Settings > Notebooks
+- Hold the pen above a link to see where it leads
+- PDF links work on every Android version Openink runs on, no longer only Android 15
+
 # 2.13.0
 - Fold sticky notes: tap the small bar in a note's corner and it becomes a little marker; tap the marker to open it again. Hold the pen above a marker to peek at the note. Page options and Canvas options fold or open all notes at once. Exports show folded notes open
 - Pure black: a switch under Settings > Appearance makes the dark theme true black

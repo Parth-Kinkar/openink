@@ -56,7 +56,15 @@ class PdfPageSource(private val dir: File) : Closeable {
         }
     }.getOrNull()
 
+    private val links = PdfLinks.Reader(dir)
+
+    /** Reads the clickable links of a page, for [PdfLinks.of]. */
+    fun readLinks(bg: PdfBackground) {
+        renderer(bg.asset)?.let { links.read(bg, it) }
+    }
+
     override fun close() {
+        links.close()
         open.values.forEach { (fd, pdf) -> runCatching { pdf.close(); fd.close() } }
         open.clear()
     }
@@ -139,6 +147,7 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
             }
             base.put(next, bitmap)
             main.post { if (!closed) onReady() }
+            source.readLinks(next)
         }
     }
 

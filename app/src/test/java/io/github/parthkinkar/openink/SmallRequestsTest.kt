@@ -31,6 +31,6 @@ class SmallRequestsTest {
     @Test fun changelogStartsWithTheBuiltVersion() {
         val list = Changelog.parse(File("src/main/assets/changelog.txt").readText())
         assertTrue(list.all { it.changes.isNotEmpty() })
-        assertEquals("2.13.0", list.first().version)
+        assertEquals("2.14.0", list.first().version)
     }
 }
