@@ -1,0 +1,53 @@
+# 2.9.0
+- Each tool keeps its own colour: pen, highlighter and shapes no longer share one
+- Pressure can be switched off, so the pen always draws at the width you picked (pen settings, or Settings > Notebooks)
+- "Stylus only" switches itself on the first time you use a pen, so a resting hand doesn't draw. The hand button at the top left changes it back
+- Export just the page you're on, or pages like 1-3, 5
+- The eraser removes link badges, and "Not a link" stops Openink from treating a piece of text as a link
+- What's new and a feedback link in Settings > About
+
+# 2.8.0
+- Tap with two fingers to undo and three to redo, or pick another action in Settings > Notebooks
+- Import a whole folder of PDFs, with its subfolders
+- Hold the pen above a button to see its name
+
+# 2.7.3
+- Night mode keeps the colours you pick
+- A pure black background for night mode
+
+# 2.7.2
+- Better AI summaries of handwriting
+
+# 2.7.1
+- Notes open right away while Google Drive is syncing a big notebook
+- Exporting big PDFs needs much less memory
+
+# 2.7.0
+- Links between notes and pages
+- A graph of your library, and a Related notes panel
+
+# 2.6.0
+- Find more on-device AI models, with a recommendation for your tablet
+
+# 2.5.1
+- Fixed: AI model downloads failed with "The file has the wrong size"
+
+# 2.5.0
+- Settings rebuilt, with categories and search
+- Storage and privacy: see what takes space and what leaves the tablet
+
+# 2.4.0
+- Mix up to three focus sounds, with nature sounds and your own files
+
+# 2.3.0
+- Focus sounds
+
+# 2.2.0
+- Focus timer
+
+# 2.1.0
+- To-do list with reminders, tasks from handwriting and Todoist sync
+
+# 2.0.0
+- A new look for the whole app
+- Editable colour palettes

@@ -91,6 +91,10 @@ data class AppSettings(
     val eraserBackToPen: Boolean = true,
     /** Scribbling over writing with the pen erases it (off by default). */
     val scribbleToErase: Boolean = false,
+    /** The pen's width follows how hard it's pressed. */
+    val penPressure: Boolean = true,
+    /** Addresses the user marked "Not a link" (as Links.key), on this tablet. */
+    val ignoredLinks: Set<String> = emptySet(),
     /** Tapping the page with two or three fingers does [twoFingerTap] / [threeFingerTap]. */
     val fingerTaps: Boolean = true,
     val twoFingerTap: TapAction = TapAction.UNDO,
@@ -168,6 +172,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
+    private val keyPenPressure = booleanPreferencesKey("pen_pressure")
+    private val keyIgnoredLinks = stringPreferencesKey("ignored_links")
     private val keyFingerTaps = booleanPreferencesKey("finger_taps")
     private val keyTwoFingerTap = stringPreferencesKey("two_finger_tap")
     private val keyThreeFingerTap = stringPreferencesKey("three_finger_tap")
@@ -218,6 +224,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
             eraserBackToPen = this[keyEraserBack] ?: true,
             scribbleToErase = this[keyScribble] ?: false,
+            penPressure = this[keyPenPressure] ?: true,
+            ignoredLinks = this[keyIgnoredLinks].orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
             fingerTaps = this[keyFingerTaps] ?: true,
             twoFingerTap = TapAction.entries.firstOrNull { it.name == this[keyTwoFingerTap] } ?: TapAction.UNDO,
             threeFingerTap = TapAction.entries.firstOrNull { it.name == this[keyThreeFingerTap] } ?: TapAction.REDO,
@@ -301,6 +309,13 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
+
+    fun setPenPressure(on: Boolean) = save { it[keyPenPressure] = on }
+
+    /** "Not a link" for one address ([key] = Links.key). */
+    fun ignoreLink(key: String) = save { it[keyIgnoredLinks] = (it[keyIgnoredLinks].orEmpty().split('\n').filter(String::isNotEmpty) + key).distinct().joinToString("\n") }
+
+    fun clearIgnoredLinks() = save { it.remove(keyIgnoredLinks) }
 
     fun setFingerTaps(on: Boolean) = save { it[keyFingerTaps] = on }
 

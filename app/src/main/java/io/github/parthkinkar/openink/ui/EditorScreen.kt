@@ -126,12 +126,15 @@ private val BarSpan = 52.dp
  * they survive an app restart. The tool itself isn't kept: every notebook opens with the pen.
  */
 private object ToolMemory {
-    var color = InkColors[0]
+    /** The colour of the pen, highlighter and shapes tools, each its own. */
+    var colors = mapOf(WidthKind.PEN to InkColors[0], WidthKind.HIGHLIGHTER to InkColors[4], WidthKind.SHAPE to InkColors[0])
     /** The width circles of the pen, highlighter and shapes tools. */
     var widths = WidthKind.entries.associateWith { WidthPresets(it.defaults) }
     var eraserMode = EraserMode.PARTIAL
     var eraserSize = EraserSize.MEDIUM
     var stylusOnly = false
+    /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
+    var penSeen = false
     var selectMode = SelectMode.FREEHAND
     var shapeKind = ShapeKind.LINE
     var lineStyle = LineStyle.SOLID
@@ -151,7 +154,12 @@ private object ToolMemory {
         loaded = true
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return
         fun <E : Enum<E>> pick(key: String, values: Array<E>, default: E) = values.firstOrNull { it.name == o.optString(key) } ?: default
-        if (o.has("color")) color = Color(o.getInt("color"))
+        // Before 2.9.0 one colour covered all three tools.
+        val oldColor = if (o.has("color")) Color(o.getInt("color")) else null
+        val savedColors = o.optJSONObject("colors")
+        colors = colors.mapValues { (kind, d) ->
+            if (savedColors?.has(kind.name) == true) Color(savedColors.getInt(kind.name)) else oldColor ?: d
+        }
         // Before widths were numbers, one choice of fine/medium/bold covered all three tools.
         val oldChoice = listOf("FINE", "MEDIUM", "BOLD").indexOf(o.optString("penSize")).takeIf { it >= 0 }
         widths = WidthKind.entries.associateWith { kind ->
@@ -163,6 +171,7 @@ private object ToolMemory {
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
+        penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
@@ -232,14 +241,14 @@ private object ToolMemory {
     }
 
     fun toJson(): String = JSONObject()
-        .put("color", color.toArgb())
+        .put("colors", JSONObject().apply { colors.forEach { (kind, c) -> put(kind.name, c.toArgb()) } })
         .put("widths", JSONObject().apply {
             widths.forEach { (kind, p) ->
                 put(kind.name, JSONObject().put("values", JSONArray(p.values.map { it.toDouble() })).put("selected", p.selected))
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
-        .put("stylusOnly", stylusOnly).put("selectMode", selectMode.name)
+        .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
         .put("laser", JSONObject()
             .put("mode", laser.mode.name).put("size", laser.size).put("color", laser.colorArgb)
@@ -313,7 +322,13 @@ fun EditorScreen(
     remember { ToolMemory.load(app.settings.toolChoices) }
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
     var tool by remember { mutableStateOf(Tool.PEN) }
-    var color by remember { mutableStateOf(ToolMemory.color) }
+    var colors by remember { mutableStateOf(ToolMemory.colors) }
+    val colorKind = when (tool) {
+        Tool.HIGHLIGHTER -> WidthKind.HIGHLIGHTER
+        Tool.SHAPE -> WidthKind.SHAPE
+        else -> WidthKind.PEN
+    }
+    val color = colors.getValue(colorKind)
     var widths by remember { mutableStateOf(ToolMemory.widths) }
     var eraserMode by remember { mutableStateOf(ToolMemory.eraserMode) }
     var eraserSize by remember { mutableStateOf(ToolMemory.eraserSize) }
@@ -422,7 +437,7 @@ fun EditorScreen(
             val pdf = snap.pdf
             if (pdf != null) scope.launch {
                 val uri = withContext(DiskDispatcher) { io.github.parthkinkar.openink.ai.PdfLinks.at(app.notebookStore.assetsDir(notebookId), pdf, x, y) }
-                if (uri != null) pdfLink = uri
+                if (uri != null && io.github.parthkinkar.openink.ai.Links.key(uri) !in app.settings.state.value.ignoredLinks) pdfLink = uri
             }
         }
     }
@@ -831,8 +846,8 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, color, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
-        ToolMemory.color = color
+    LaunchedEffect(surface, tool, colors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+        ToolMemory.colors = colors
         ToolMemory.widths = widths
         ToolMemory.eraserMode = eraserMode
         ToolMemory.eraserSize = eraserSize
@@ -858,12 +873,27 @@ fun EditorScreen(
         surface.laser = laser
         surface.ruler = ruler
         rulerAngle = ruler.angle
-        surface.shapeColorArgb = color.toArgb()
+        surface.shapeColorArgb = colors.getValue(WidthKind.SHAPE).toArgb()
         surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
         val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
-        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current, lineStyle)
+        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current, lineStyle, settings.penPressure)
+    }
+
+    // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
+    SideEffect {
+        surface.onPenSeen = {
+            if (!ToolMemory.penSeen && !viewOnly) {
+                ToolMemory.penSeen = true
+                if (!stylusOnly) {
+                    stylusOnly = true
+                    surface.stylusOnly = true
+                    Toast.makeText(context, "Stylus only is on: fingers scroll, only the pen draws. Change it with the hand button.", Toast.LENGTH_LONG).show()
+                }
+                app.settings.saveToolChoices(ToolMemory.also { it.stylusOnly = stylusOnly }.toJson())
+            }
+        }
     }
 
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
@@ -874,7 +904,7 @@ fun EditorScreen(
     LaunchedEffect(paletteId) {
         val light = palettes.colors(PaletteId.INK_LIGHT)
         val dark = palettes.colors(PaletteId.INK_DARK)
-        color = color.inPalette(light, dark, palette)
+        colors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
         textColor = textColor.inPalette(light, dark, palette)
     }
 
@@ -1027,13 +1057,14 @@ fun EditorScreen(
 
     val toolbarState = ToolbarState(
         tool = tool, onTool = { tool = it },
-        color = color, onColor = { color = it }, palette = palette, paletteId = paletteId,
+        color = color, onColor = { colors = colors + (colorKind to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         lineStyle = lineStyle, onLineStyle = { lineStyle = it },
         night = nightShown,
         eraserMode = eraserMode, onEraserMode = { eraserMode = it },
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
         scribbleToErase = settings.scribbleToErase, onScribbleToErase = app.settings::setScribbleToErase,
+        penPressure = settings.penPressure, onPenPressure = app.settings::setPenPressure,
         eraserBackToPen = settings.eraserBackToPen, onEraserBackToPen = app.settings::setEraserBackToPen,
         clearLabel = if (surface is InfiniteCanvasView) "Clear canvas" else "Clear current page",
         onClear = {
@@ -1129,7 +1160,7 @@ fun EditorScreen(
         SideCluster(
             onBack = onClose,
             viewOnly = viewOnly,
-            stylusOnly = stylusOnly, onStylusOnly = { stylusOnly = it },
+            stylusOnly = stylusOnly, onStylusOnly = { ToolMemory.penSeen = true; stylusOnly = it },
             onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
             onSettings = onOpenSettings,
             onSearch = {

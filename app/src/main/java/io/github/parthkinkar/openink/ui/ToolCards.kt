@@ -437,6 +437,7 @@ internal fun PenCardContent(
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
+    pressure: Boolean, onPressure: (Boolean) -> Unit,
     scribble: Boolean, onScribble: (Boolean) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
@@ -458,6 +459,7 @@ internal fun PenCardContent(
             }
         }
     }
+    SwitchRow("Pressure", "Press harder for a thicker line", on = pressure, onChange = onPressure)
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)

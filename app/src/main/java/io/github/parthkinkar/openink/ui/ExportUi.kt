@@ -21,9 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.export.PageRanges
 import io.github.parthkinkar.openink.export.PdfExporter
 import io.github.parthkinkar.openink.export.PngExporter
 import io.github.parthkinkar.openink.model.NotebookKind
@@ -47,7 +49,7 @@ fun ExportDialog(
     onDismiss: () -> Unit,
     /** Export only these pages (from the page manager's selection); null = the whole notebook. */
     pageIds: Set<String>? = null,
-    /** The page on screen: PNG offers "This page" (preselected) or "All pages". */
+    /** The page on screen, offered as "This page" (preselected for PNG). */
     currentPageId: String? = null,
 ) {
     val context = LocalContext.current
@@ -57,20 +59,36 @@ fun ExportDialog(
     var layout by remember { mutableStateOf(PdfExporter.CanvasLayout.SPLIT_PAGES) }
     var format by remember { mutableStateOf(ExportFormat.PDF) }
     var quality by remember { mutableStateOf(PngExporter.Quality.HIGH) }
-    var allPages by remember { mutableStateOf(false) }
+    // Null = not chosen yet: PDF starts with all pages, PNG with the page on screen.
+    var pickedScope by remember { mutableStateOf<PageScope?>(null) }
+    var pagesText by remember { mutableStateOf(TextFieldValue("")) }
     var busy by remember { mutableStateOf(false) }
     var pngProgress by remember { mutableStateOf<String?>(null) }
     val png = format == ExportFormat.PNG
-    val options = PdfExporter.Options(includeBackground, layout, pageIds)
     val allPictures by produceState<List<PngExporter.Picture>?>(null) {
         value = afterSaves {
             runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
         }
     }
-    val canPickPages = pageIds == null && currentPageId != null && (allPictures?.size ?: 0) > 1
-    val wanted = pageIds ?: currentPageId?.takeIf { canPickPages && !allPages }?.let { setOf(it) }
+    val pageCount = allPictures?.size ?: 0
+    val canPickPages = pageIds == null && pageCount > 1
+    val scopes = PageScope.entries.filter { it != PageScope.THIS || currentPageId != null }
+    val pageScope = pickedScope ?: if (png && currentPageId != null) PageScope.THIS else PageScope.ALL
+    val typedPages = PageRanges.parse(pagesText.text, pageCount)
+    // Null = all pages; empty = "Choose pages" without a valid choice yet.
+    val wanted = pageIds ?: if (!canPickPages) null else when (pageScope) {
+        PageScope.THIS -> setOfNotNull(currentPageId)
+        PageScope.CHOOSE -> typedPages.orEmpty().mapNotNull { allPictures?.getOrNull(it - 1)?.pageId }.toSet()
+        PageScope.ALL -> null
+    }
+    val options = PdfExporter.Options(includeBackground, layout, wanted)
+    val ready = wanted == null || wanted.isNotEmpty()
     val pictures = allPictures?.filter { wanted == null || it.pageId in wanted }
-    val fileName = safeFileName(title) + (pageIds?.let { " (${pagesLabel(it.size)})" } ?: "") + ".pdf"
+    val fileName = safeFileName(title) + when {
+        wanted == null -> ""
+        pageIds == null && wanted.size == 1 -> " (page ${(allPictures?.indexOfFirst { it.pageId in wanted } ?: 0) + 1})"
+        else -> " (${pagesLabel(wanted.size)})"
+    } + ".pdf"
 
     // Android's own "save as" screen: the user picks a folder (Downloads, Drive, …).
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
@@ -109,11 +127,20 @@ fun ExportDialog(
         DlgTitle(if (pageIds == null) "Export" else "Export ${pagesLabel(pageIds.size)}")
         ExportBody {
             FormatChoice(format, enabled = !busy && pngProgress == null) { format = it }
-            if (png && canPickPages) {
+            if (canPickPages) {
+                val bad = pageScope == PageScope.CHOOSE && pagesText.text.isNotBlank() && typedPages == null
                 ChoiceGroup(
-                    "Pages", listOf("This page", "All ${allPictures?.size} pages"), if (allPages) 1 else 0,
-                    hint = pictureCountHint(kind, pictures), enabled = pngProgress == null,
-                ) { allPages = it == 1 }
+                    "Pages", scopes.map { if (it == PageScope.ALL) "All $pageCount pages" else it.label }, scopes.indexOf(pageScope),
+                    hint = when {
+                        pageScope == PageScope.CHOOSE && typedPages == null -> "Page numbers from 1 to $pageCount, for example 1-3, 5"
+                        png -> pictureCountHint(kind, pictures)
+                        else -> if (wanted == null) "The whole notebook in one PDF." else "${pagesLabel(wanted.size)} in one PDF."
+                    },
+                    enabled = !busy && pngProgress == null,
+                    field = if (pageScope != PageScope.CHOOSE) null else ({
+                        OiTextField(pagesText, { pagesText = it }, placeholder = "1-3, 5", error = bad)
+                    }),
+                ) { pickedScope = scopes[it] }
             } else if (png) {
                 DlgHint(pictureCountHint(kind, pictures))
             }
@@ -131,12 +158,15 @@ fun ExportDialog(
             )
         } else {
             DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, enabled = !busy) }) {
-                DlgButton("Save…", { saveLauncher.launch(fileName) }, DlgKind.Secondary, sym = Sym.IosShare, enabled = !busy)
-                DlgButton("Share", onShare, DlgKind.Primary, sym = Sym.Share, enabled = !busy)
+                DlgButton("Save…", { saveLauncher.launch(fileName) }, DlgKind.Secondary, sym = Sym.IosShare, enabled = !busy && ready)
+                DlgButton("Share", onShare, DlgKind.Primary, sym = Sym.Share, enabled = !busy && ready)
             }
         }
     }
 }
+
+/** Which pages an export takes. */
+private enum class PageScope(val label: String) { THIS("This page"), CHOOSE("Choose pages"), ALL("All pages") }
 
 private fun pictureCountHint(kind: NotebookKind, pictures: List<PngExporter.Picture>?) = when {
     kind == NotebookKind.CANVAS -> "One picture of everything on the canvas."
@@ -305,10 +335,11 @@ private fun FormatChoice(format: ExportFormat, enabled: Boolean, onPick: (Export
 
 /** "PAGES" / "QUALITY": caps label, segmented pill, hint. */
 @Composable
-private fun ChoiceGroup(label: String, options: List<String>, selected: Int, hint: String, enabled: Boolean = true, onPick: (Int) -> Unit) {
+private fun ChoiceGroup(label: String, options: List<String>, selected: Int, hint: String, enabled: Boolean = true, field: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DlgCaps(label)
         SettingsSegmented(options, selected, fontSize = 13.5f, enabled = enabled, onSelect = onPick)
+        field?.invoke()
         DlgHint(hint)
     }
 }
