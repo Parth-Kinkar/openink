@@ -563,7 +563,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val slide = contentSlide
             val saved = canvas.save()
             if (slide != 0f) canvas.translate(0f, -slide)
+            inkCache.begin(scale, offsetX, offsetY)
             drawContent(canvas)
+            inkCache.end()
             drawSearch(canvas)
             drawTextSelection(canvas)
             drawSelection(canvas)
@@ -1832,6 +1834,38 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
         for (s in strokes) if (!InkOrder.isHighlighter(s)) drawOne(s)
         endInk(canvas)
+    }
+
+    /** The ink of one region to draw: its strokes as stored, and as they look now. */
+    protected class RegionInk(val key: String, val strokes: List<Stroke>, val shown: List<Stroke>)
+
+    private val inkCache = InkCache(renderer)
+
+    /**
+     * Draws the finished ink of [regions] in its order (see [InkOrder]), with a straight line being
+     * drawn ([line]) last. The canvas is in the regions' coordinates, [toScreen] is its transform.
+     */
+    protected fun drawFinished(canvas: Canvas, regions: List<RegionInk>, line: Stroke?, night: Boolean, dark: Boolean, toScreen: Matrix) {
+        val lineShown = line?.let { if (night) NightMode.ink(it) else it }
+        if (playId != null || !InkCache.supported) {
+            // While a recording plays, the look of each stroke changes with time.
+            val strokes = regions.flatMap { it.strokes } + listOfNotNull(line)
+            val looks = regions.flatMap { it.shown } + listOfNotNull(lineShown)
+            var i = 0
+            val shown = java.util.IdentityHashMap<Stroke, Stroke>(strokes.size * 2)
+            for (s in strokes) shown[s] = looks[i++]
+            drawInOrder(canvas, strokes, dark) { if (!inkCache.offScreen(canvas, it)) drawInk(canvas, it, shown.getValue(it), toScreen) }
+            return
+        }
+        val lineMarks = line != null && InkOrder.isHighlighter(line)
+        val (marks, pen) = regions.map { r -> r.key to r.shown.partition(InkOrder::isHighlighter) }
+            .let { parts -> parts.map { it.first to it.second.first } to parts.map { it.first to it.second.second } }
+        if (lineMarks || marks.any { it.second.isNotEmpty() }) InkOrder.highlights(canvas, dark) {
+            for ((key, strokes) in marks) inkCache.draw(canvas, "h|$key", strokes, scale, toScreen)
+            if (lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
+        }
+        for ((key, strokes) in pen) inkCache.draw(canvas, key, strokes, scale, toScreen)
+        if (line != null && !lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
     }
 
     // ---- Insert space ---------------------------------------------------------------------------

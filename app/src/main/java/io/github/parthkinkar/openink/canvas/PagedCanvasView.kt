@@ -241,20 +241,26 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId }?.elements?.toList()
 
     /** Snapshot of page 1 (the library thumbnail), rendered later on a background thread. */
-    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(pages.indexOfFirst { it !== draft })
+    fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(pages.indexOfFirst { it !== draft }, coverPdf)
+
+    /** The page the notebook's thumbnail shows. */
+    fun isCover(pageId: String) = pages.firstOrNull { it !== draft }?.page?.id == pageId
+
+    /** The cover's PDF page as drawn for the last thumbnail, so saving doesn't render it again. */
+    private val coverPdf = PagePainter.PdfMemo()
 
     /** Snapshot of the page with id [pageId] for a thumbnail (null if it's gone). */
     fun pageThumbnailJob(pageId: String) = pageThumbnailJob(pages.indexOfFirst { it.page.id == pageId })
 
     /** Snapshot of page [index] for a thumbnail, rendered later on a background thread. */
-    fun pageThumbnailJob(index: Int): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
+    fun pageThumbnailJob(index: Int, memo: PagePainter.PdfMemo? = null): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
         val state = pages.getOrNull(index)?.takeIf { it !== draft } ?: return null
         val style = state.page.style
         val strokes = state.strokes.toList()
         val elements = state.elements.toList()
         val pictures = assets?.blocking
         val pdf = state.page.pdf?.let { bg -> assetsDir?.let { it to bg } }
-        return { renderer, widthPx -> PagePainter.renderThumbnail(style, strokes, elements, pictures, renderer, widthPx, pdf) }
+        return { renderer, widthPx -> PagePainter.renderThumbnail(style, strokes, elements, pictures, renderer, widthPx, pdf, memo) }
     }
 
     /** Index of the page nearest the vertical middle of the free screen area. */
@@ -938,13 +944,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {
                 val dim = TaskMarks.dimmer(state.elements)
-                val drawOne = { stroke: Stroke ->
-                    if (!isHidden(stroke)) {
-                        val shown = if (night) NightMode.ink(stroke) else stroke
-                        drawInk(canvas, stroke, dim?.invoke(shown) ?: shown, pageToScreen)
-                    }
-                }
-                drawInOrder(canvas, if (line != null) state.strokes + line else state.strokes, paperDark(state.page) != night, drawOne)
+                val strokes = state.strokes.filter { !isHidden(it) }
+                val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
+                drawFinished(canvas, listOf(RegionInk(state.page.id, strokes, shown)), line, night, paperDark(state.page) != night, pageToScreen)
             }
             canvas.restoreToCount(save)
         }

@@ -39,7 +39,7 @@ import kotlin.math.roundToInt
 @SuppressLint("ViewConstructor")
 class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
 
-    private class Tile(val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf()) {
+    private class Tile(val key: String, val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf()) {
         /** Union of the bounds of the tile's ink and objects; null when empty. Recomputed when stale. */
         var bounds: RectF? = null
         var boundsValid = false
@@ -61,7 +61,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         this.style = style
         clearSelection()
         tiles.clear()
-        for ((key, c) in content) tiles[key] = Tile(c.strokes.toMutableList(), c.elements.toMutableList())
+        for ((key, c) in content) tiles[key] = Tile(key, c.strokes.toMutableList(), c.elements.toMutableList())
         contentBoundsValid = false
         clearHistory()
         resetViewport()
@@ -245,7 +245,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun regionForNewStroke(docX: Float, docY: Float): RegionAccess {
         val key = tileKey(docX, docY)
-        return access(key, tiles.getOrPut(key) { Tile(mutableListOf()) })
+        return access(key, tiles.getOrPut(key) { Tile(key, mutableListOf()) })
     }
 
     override fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess> =
@@ -259,7 +259,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     override fun allRegionKeys(): List<String> = tiles.keys.toList()
 
     override fun region(key: String, create: Boolean): RegionAccess? {
-        val tile = if (create) tiles.getOrPut(key) { Tile(mutableListOf()) } else tiles[key]
+        val tile = if (create) tiles.getOrPut(key) { Tile(key, mutableListOf()) } else tiles[key]
         return tile?.let { access(key, it) }
     }
 
@@ -281,7 +281,6 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     private val visible = RectF()
-    private val strokeRect = RectF()
 
     override fun drawContent(canvas: Canvas) {
         val night = nightOn(style.paperArgb)
@@ -300,22 +299,13 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
         val line = lineOn(null)
         if (line != null || shown.any { it.strokes.isNotEmpty() }) {
-            val strokes = ArrayList<Stroke>()
-            val dims = HashMap<Stroke, Stroke>()
-            for (tile in shown) {
+            // All ink of a tile, also the part off screen: what's drawn from the cache mustn't change while panning.
+            val inks = shown.filter { it.strokes.isNotEmpty() }.map { tile ->
                 val dim = TaskMarks.dimmer(tile.elements)
-                for (stroke in tile.strokes) {
-                    val sb = stroke.shape.computeBoundingBox() ?: continue
-                    strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
-                    if (isHidden(stroke) || !RectF.intersects(strokeRect, visible)) continue
-                    strokes += stroke
-                    if (dim != null) dims[stroke] = dim(if (night) NightMode.ink(stroke) else stroke)
-                }
+                val strokes = tile.strokes.filter { !isHidden(it) }
+                RegionInk(tile.key, strokes, if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } })
             }
-            if (line != null) strokes += line
-            drawInOrder(canvas, strokes, night || NightMode.isDarkPaper(style.paperArgb)) { stroke ->
-                drawInk(canvas, stroke, dims[stroke] ?: if (night) NightMode.ink(stroke) else stroke, docToScreen)
-            }
+            drawFinished(canvas, inks, line, night, night || NightMode.isDarkPaper(style.paperArgb), docToScreen)
         }
         canvas.restoreToCount(save)
     }

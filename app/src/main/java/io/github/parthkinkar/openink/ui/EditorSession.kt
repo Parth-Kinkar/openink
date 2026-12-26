@@ -68,7 +68,8 @@ class EditorSession(
 
     fun regionModified(key: String) {
         dirtyRegions += key
-        thumbnailDirty = true
+        // A page notebook's thumbnail shows its first page only.
+        if ((surface as? PagedCanvasView)?.isCover(key) != false) thumbnailDirty = true
         schedule()
     }
 
