@@ -164,3 +164,7 @@ refresh
 travel_explore
 hub
 add_link
+mic
+stop
+replay_10
+forward_10

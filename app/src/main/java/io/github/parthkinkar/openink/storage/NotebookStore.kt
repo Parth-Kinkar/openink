@@ -5,7 +5,11 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.audio.InkMarkBlock
+import io.github.parthkinkar.openink.audio.Recording
+import io.github.parthkinkar.openink.audio.RecordingIndex
 import io.github.parthkinkar.openink.canvas.Brushes
+import io.github.parthkinkar.openink.canvas.InkMarks
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageStyle
@@ -247,6 +251,20 @@ class NotebookStore(root: File) {
 
     fun assetsDir(id: String) = File(dir(id), "assets")
 
+    // ---- Audio recordings ------------------------------------------------------------------------
+
+    /** The sound files of a notebook's recordings (not in the synced zip: they're big). */
+    fun recordingsDir(id: String) = File(dir(id), RECORDINGS)
+    private fun recordingsFile(id: String) = File(dir(id), "$RECORDINGS.json")
+
+    fun readRecordings(id: String): List<Recording> {
+        val f = recordingsFile(id)
+        return if (f.exists()) runCatching { RecordingIndex.parse(f.readText()) }.getOrDefault(emptyList()) else emptyList()
+    }
+
+    fun writeRecordings(id: String, list: List<Recording>) =
+        writeAtomically(recordingsFile(id)) { it.write(RecordingIndex.write(list).toByteArray()) }
+
     /**
      * Copies a picture into the notebook. It's decoded once (which also applies the photo's
      * rotation from its EXIF data), shrunk so the longest side is at most [MAX_IMAGE_PX], and saved
@@ -289,9 +307,11 @@ class NotebookStore(root: File) {
         dir(id).deleteRecursively()
     }
 
-    private companion object {
-        const val OBJECTS = ".objects.json"
-        const val MAX_IMAGE_PX = 2400
+    companion object {
+        /** Name of the recordings folder (and, with `.json`, of their list) in a notebook's folder. */
+        const val RECORDINGS = "recordings"
+        private const val OBJECTS = ".objects.json"
+        private const val MAX_IMAGE_PX = 2400
     }
 }
 
@@ -307,6 +327,7 @@ class NotebookStore(root: File) {
  *   int   colour (ARGB)
  *   float size, float epsilon
  *   int   byte length, then Ink's own compressed encoding of the pen samples
+ * optional: when strokes were written during an audio recording ([InkMarkBlock])
  * ```
  *
  * The raw pen samples (position, pressure, tilt, timing) are saved, not a rendered image, so
@@ -333,6 +354,7 @@ object StrokeCodec {
             out.writeInt(buffer.size())
             buffer.writeTo(out)
         }
+        InkMarkBlock.write(out, strokes.map(InkMarks::of))
         out.flush()
     }
 
@@ -342,7 +364,7 @@ object StrokeCodec {
         val version = data.readInt()
         require(version <= VERSION) { "Page was saved by a newer app version ($version)" }
         val count = data.readInt()
-        return List(count) {
+        val strokes = List(count) {
             val family = Brushes.familyOf(data.readUTF())
             val color = data.readInt()
             val size = data.readFloat()
@@ -351,6 +373,8 @@ object StrokeCodec {
             val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
             Stroke(Brush.createWithColorIntArgb(family, color, size, epsilon), inputs)
         }
+        for ((i, mark) in InkMarkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.set(it, mark) }
+        return strokes
     }
 }
 

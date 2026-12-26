@@ -55,6 +55,10 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Tidy up handwriting**: lasso your writing and tap Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes
+- **Audio recordings linked to your writing**: record a lecture while you take notes, then play it back
+  and tap any word to hear what was said when you wrote it. Writing from later moments is pale and
+  appears as the recording gets there. Recording goes on with the screen off, with a notification to
+  stop it. Skip 10 seconds, play at 0.75× to 2×, share the sound as an .m4a file. All on the tablet
 - **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
   lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
   saved. Pick colour, size, trail length and fade-out delay from its settings card
@@ -91,7 +95,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Export** any notebook, the page you're on, or chosen pages (1-3, 5) as PDF or as PNG pictures (with or without the paper
   background; PNGs can be transparent), to share, save, copy or put in the Gallery
 - **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
-  an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere (with the
+  an "Openink" folder in your own Drive (audio recordings only if you switch that on), together with a PDF copy you can open anywhere (with the
   page template, or plain ink on white). Imported PDF pages in those copies can be Full,
   Smaller or Smallest quality, with an estimate of the upload size for each.
   Interrupted uploads carry on where they stopped instead of starting over.

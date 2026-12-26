@@ -68,6 +68,8 @@ class SyncState(
         var pdfOf: Long = localModifiedAt,
         /** [io.github.parthkinkar.openink.settings.DrivePdfQuality] of the PDF copy (older records: FULL). */
         var pdfQuality: String = "FULL",
+        /** Sound files of recordings that are both in Drive and on this device. */
+        val recordings: MutableSet<String> = ConcurrentHashMap.newKeySet(),
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -87,7 +89,8 @@ class SyncState(
             for ((id, n) in notebooks) put(id, JSONObject()
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
                 .put("localModifiedAt", n.localModifiedAt).put("remoteStamp", n.remoteStamp)
-                .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain).put("pdfOf", n.pdfOf).put("pdfQuality", n.pdfQuality))
+                .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain).put("pdfOf", n.pdfOf).put("pdfQuality", n.pdfQuality)
+                .put("recordings", JSONArray(n.recordings.toList())))
         })
 
     companion object {
@@ -107,7 +110,8 @@ class SyncState(
                     Synced(n.str("zipId"), n.str("pdfId"), modified, n.str("remoteStamp"),
                         ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) }, n.optBoolean("pdfPlain"),
                         // Older records only finished a notebook once its PDF copy was up too.
-                        n.optLong("pdfOf", modified), n.optString("pdfQuality", "FULL"))
+                        n.optLong("pdfOf", modified), n.optString("pdfQuality", "FULL"),
+                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("recordings")) })
                 }.let { ConcurrentHashMap(it) }
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }

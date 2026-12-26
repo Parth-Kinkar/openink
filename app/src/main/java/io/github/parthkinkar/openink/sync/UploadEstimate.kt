@@ -36,7 +36,8 @@ object UploadEstimate {
         for (meta in library.notebooks) {
             val dir = store.notebookDir(meta.id)
             val assetsDir = store.assetsDir(meta.id)
-            dir.walkTopDown().filter { it.isFile }.forEach { f ->
+            val recordings = store.recordingsDir(meta.id) // counted apart: only synced when switched on
+            dir.walkTopDown().filter { it.isFile && !it.startsWith(recordings) }.forEach { f ->
                 if (f.startsWith(assetsDir)) assets += f.length() else data += f.length()
             }
             val info = runCatching { store.readInfo(meta.id) }.getOrNull() ?: continue

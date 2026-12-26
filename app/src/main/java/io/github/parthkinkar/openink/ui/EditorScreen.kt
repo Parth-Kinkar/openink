@@ -441,6 +441,17 @@ fun EditorScreen(
             }
         }
     }
+    // Audio recordings: strokes written while this notebook records note when; a tap on a word of the
+    // recording being played goes to its moment.
+    val recordings = remember(notebookId) { RecordingsState() }
+    val recordingNow by app.recordings.live.collectAsState()
+    SideEffect {
+        surface.recordClock = { app.recordings.live.value?.takeIf { it.notebookId == notebookId }?.mark() }
+        surface.onPlayedTap = { ms -> app.recordings.seek(io.github.parthkinkar.openink.audio.InkPlayback.startFor(ms)); app.recordings.play() }
+    }
+    DisposableEffect(notebookId) {
+        onDispose { if (app.recordings.player.value?.notebookId == notebookId) app.recordings.closePlayer() }
+    }
     // Set further down (paste needs the clipboard state); a long press with no words under it offers to paste.
     val offerPasteHook = remember { java.util.concurrent.atomic.AtomicReference<() -> Boolean> { false } }
     SideEffect {
@@ -796,7 +807,7 @@ fun EditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush(); saveViewNow() }
+            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush(); saveViewNow(); app.recordings.pause() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -1142,6 +1153,7 @@ fun EditorScreen(
             },
             layoutMenu = layoutMenu,
             compact = compactClusters,
+            record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
             onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) { relatedPanel = false; aiPanel = null } },
             relatedOpen = relatedPanel,
@@ -1153,6 +1165,7 @@ fun EditorScreen(
             onFocus = { commitTyping(); focusCard = !focusCard },
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
+        RecordingsCard(recordings, notebookId, viewOnly)
        }
       }
     }
@@ -1421,6 +1434,19 @@ fun EditorScreen(
                 }
             }
         }
+
+        // The recording being played: at the bottom, above a toolbar there (and the zoom chip in portrait).
+        if (loaded) RecordingPlayerBar(
+            surface, notebookId,
+            Modifier.align(Alignment.BottomCenter).padding(
+                start = 12.dp, end = 12.dp,
+                bottom = when {
+                    position == ToolbarPosition.BOTTOM && !viewOnly -> BarSpan * (if (optionsOpen) 2 else 1) + 14.dp
+                    compactClusters -> 60.dp
+                    else -> 12.dp
+                },
+            ),
+        )
 
         // The text box being typed into, right on the page (above the canvas, below the bars).
         textEditing?.let { ed ->

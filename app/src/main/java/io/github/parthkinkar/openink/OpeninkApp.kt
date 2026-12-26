@@ -67,6 +67,10 @@ class OpeninkApp : Application() {
     lateinit var clipboard: io.github.parthkinkar.openink.storage.ClipboardHistory
         private set
 
+    /** Audio recordings of notebooks: recording, playing, their lists. */
+    lateinit var recordings: io.github.parthkinkar.openink.audio.RecordingManager
+        private set
+
     /** New versions from GitHub: checked only on request, or daily if switched on. */
     lateinit var updates: UpdateManager
         private set
@@ -100,10 +104,13 @@ class OpeninkApp : Application() {
         }
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
+        recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
+        recordings.recover()
         library.onItemsDeleted = { ids -> sync.itemsDeleted(ids) }
         library.onNotebooksDeleted = { ids ->
             sync.notebooksDeleted(ids)
             tasks.unlinkNotebooks(ids)
+            recordings.notebooksDeleted(ids)
             appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids) }
         }
     }

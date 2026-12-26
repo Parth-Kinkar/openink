@@ -1190,7 +1190,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("ai_mobile_data", "Download over mobile data too", "AI › On this tablet", SettingsCategory.AI, "hotspot wifi metered"),
     SettingsSearchEntry("ai_summary_model", "Summaries model", "AI › Summaries", SettingsCategory.AI, "gemma qwen speed test download import"),
     SettingsSearchEntry("ai_cloud", "Claude and Gemini API keys", "AI › Cloud AI", SettingsCategory.AI, "anthropic google key picture"),
-    SettingsSearchEntry("drive_sync", "Google Drive backup", "Google Drive", SettingsCategory.DRIVE, "connect sync pdf copies quality template dpi"),
+    SettingsSearchEntry("drive_sync", "Google Drive backup", "Google Drive", SettingsCategory.DRIVE, "connect sync pdf copies quality template dpi audio recordings"),
     SettingsSearchEntry("todo_sync", "Sync tasks with Todoist", "To-do", SettingsCategory.TODO, "token project none disconnect"),
     SettingsSearchEntry("focus_length", "Focus length", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),
     SettingsSearchEntry("focus_short_break", "Short break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),

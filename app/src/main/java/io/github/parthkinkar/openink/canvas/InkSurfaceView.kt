@@ -1,5 +1,9 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.audio.InkPlayback
+import io.github.parthkinkar.openink.audio.InkMark
+import android.os.SystemClock
+import android.animation.ValueAnimator
 import io.github.parthkinkar.openink.storage.ViewStates
 import android.annotation.SuppressLint
 import android.content.Context
@@ -552,6 +556,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val strokeRegions = mutableMapOf<InProgressStrokeId, String>()
     /** Strokes being drawn in night colours → the real brush to store them with. */
     private val strokeBrushes = mutableMapOf<InProgressStrokeId, Brush>()
+    /** When strokes being drawn were begun, while recording. */
+    private val strokeMarks = mutableMapOf<InProgressStrokeId, InkMark>()
 
     init {
         addView(contentLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -568,6 +574,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val real = strokeBrushes.remove(id)
             val key = strokeRegions.remove(id) ?: continue
             val stroke = if (real != null) drawn.copy(real) else drawn
+            InkMarks.set(stroke, strokeMarks.remove(id))
+            // A still tap on writing of the recording being played: go there, no dot of ink.
+            if (penTapOnPlayed(key, stroke)) { scribbleStrokes.remove(id); continue }
             val region = region(key, create = true) ?: continue
             // A pen scribble over writing erases it and isn't kept itself.
             if (scribbleStrokes.remove(id) && eraseUnderScribble(region, stroke)) continue
@@ -663,6 +672,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     protected fun markModified(key: String) {
         clearTextSelection() // the words may have moved or gone
+        playList = null
         onRegionContentChanged(key)
         onRegionModified(key)
     }
@@ -688,6 +698,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) { lastTouchAt = SystemClock.uptimeMillis(); followAnim?.cancel() }
         if (crop != null) { handleCropTouch(event); return true }
         if (watchFingerTaps(event)) return true
         if (handleRulerTouch(event)) return true
@@ -1532,6 +1543,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
         strokeRegions[id] = region.key
         if (night) strokeBrushes[id] = brush
+        recordClock?.invoke()?.let { strokeMarks[id] = it }
         if (scribbleToErase && tool == Tool.PEN && snap == null) scribbleStrokes += id
         activeStrokeId = id
         mode = Mode.DRAW
@@ -2350,7 +2362,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (s != null) {
                 val brush = stroke(s.brush)
                 if (brush == s.brush) { result += item; continue }
-                val restyled = s.copy(brush)
+                val restyled = InkMarks.carry(s, s.copy(brush))
                 val i = region.strokes.indexOf(s)
                 if (i < 0) continue
                 region.strokes[i] = restyled
@@ -3473,6 +3485,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     taskMarkAt(event.x, event.y)?.let { (key, mark) -> onTaskMarkTap(key, mark); return }
                     linkMarkAt(event.x, event.y)?.let { (key, mark) -> onLinkMarkTap(key, mark, event.x, event.y); return }
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
+                    if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
                     // A still finger tap (fingers scroll): the editor checks for a PDF link there.
                     val docX = toDocX(event.x)
                     val docY = toDocY(event.y)
@@ -3568,6 +3581,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             batch.add(StrokeInput.create(x = box.left + ox - to.originX + inset, y = y, elapsedTimeMillis = 0L, toolType = InputToolType.MOUSE))
             batch.add(StrokeInput.create(x = box.right + ox - to.originX - inset, y = y, elapsedTimeMillis = 50L, toolType = InputToolType.MOUSE))
             val stroke = Stroke(Brushes.create(Tool.HIGHLIGHTER, colorArgb, height * 0.9f), batch)
+            InkMarks.set(stroke, recordClock?.invoke())
             to.strokes.add(stroke)
             changes.add(to.key, stroke)
         }
@@ -3669,6 +3683,167 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.drawRoundRect(r, 4 * density, 4 * density, if (i == searchCurrent) searchCurrentFill else searchFill)
             if (i == searchCurrent) canvas.drawRoundRect(r, 4 * density, 4 * density, searchOutline)
         }
+    }
+
+    // ---- Audio recordings -----------------------------------------------------------------------
+    // While one records, each stroke notes when it was begun (InkMarks). While one plays, writing of
+    // later moments is pale, the view follows the writing, and a tap on a word goes to its moment.
+
+    /** While this notebook records: the recording and how far it is. Null when not recording. */
+    var recordClock: (() -> InkMark?)? = null
+    /** A word of the playing recording was tapped: when it was begun. */
+    var onPlayedTap: (ms: Long) -> Unit = {}
+
+    private class Played(val key: String, val stroke: Stroke, val piece: InkPlayback.Piece)
+
+    private var playId: String? = null
+    private var playMs = 0L
+    /** The strokes of the playing recording by time (null = to be listed again) and their times. */
+    private var playList: List<Played>? = null
+    private var playTimes = LongArray(0)
+    /** The stroke the view last followed to, and from which moment on it follows again. */
+    private var followed = -1
+    private var followFrom = 0L
+    private var lastTouchAt = 0L
+    private var followAnim: ValueAnimator? = null
+
+    private fun playedStrokes(): List<Played> = playList ?: run {
+        val list = ArrayList<Played>()
+        for (key in allRegionKeys()) for (s in region(key, create = false)?.strokes.orEmpty()) {
+            val mark = InkMarks.of(s)?.takeIf { it.recording == playId } ?: continue
+            val b = s.shape.computeBoundingBox() ?: continue
+            list += Played(key, s, InkPlayback.Piece(mark.ms, b.xMin, b.yMin, b.xMax, b.yMax))
+        }
+        list.sortBy { it.piece.ms }
+        playTimes = LongArray(list.size) { list[it].piece.ms }
+        followed = -1
+        list.also { playList = it }
+    }
+
+    /** The recording open in the player and where it is; null = none (all writing in full colour). */
+    fun setPlayback(recording: String?, ms: Long) {
+        if (recording != playId) {
+            playId = recording
+            playList = null
+            playMs = ms
+            followFrom = 0
+            redraw()
+        }
+        if (recording == null) return
+        playedStrokes()
+        if (InkPlayback.changes(playTimes, playMs, ms)) redraw()
+        playMs = ms
+        follow()
+    }
+
+    /** Whether any writing belongs to the recording being played. */
+    fun hasPlayedInk() = playId != null && playedStrokes().isNotEmpty()
+
+    /** Brings the writing of the current moment into view, unless the user just moved the page. */
+    private fun follow() {
+        val now = InkPlayback.countUpTo(playTimes, playMs) - 1
+        if (now < 0 || now == followed || playMs < followFrom) return
+        if (SystemClock.uptimeMillis() - lastTouchAt < FOLLOW_PAUSE_MS || activePointerId != MotionEvent.INVALID_POINTER_ID) return
+        followed = now
+        val p = playedStrokes()[now]
+        val (ox, oy) = regionOrigin(p.key) ?: return
+        val r = RectF(p.piece.left + ox, p.piece.top + oy, p.piece.right + ox, p.piece.bottom + oy).also { docToScreen.mapRect(it) }
+        val margin = 24 * density
+        val x = r.centerX()
+        val y = r.centerY()
+        val outX = x < chrome.left + margin || x > width - chrome.right - margin
+        val outY = y < chrome.top + margin || y > height - chrome.bottom - FOLLOW_BOTTOM_DP * density
+        if (!outX && !outY) return
+        val fromX = toDocX((width + chrome.left - chrome.right) / 2f)
+        val fromY = toDocY((height + chrome.top - chrome.bottom) / 2f)
+        val toX = if (outX) toDocX(x) else fromX
+        // A little above the middle: what comes next is usually below.
+        val toY = if (outY) toDocY(y) + height * 0.15f / scale else fromY
+        followAnim?.cancel()
+        followAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            addUpdateListener { a ->
+                val t = a.animatedValue as Float
+                centerOn(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t)
+            }
+            start()
+        }
+    }
+
+    private var paleLayer = -1
+    private var paleLayers = 0
+
+    /**
+     * Draws [shown] ([stroke] as it looks now) on a canvas in document or region coordinates; paler
+     * when it was written later than what is playing. Finish a run of strokes with [endInk].
+     */
+    protected fun drawInk(canvas: Canvas, stroke: Stroke, shown: Stroke, toScreen: Matrix) {
+        val id = playId
+        val a = if (id == null) 1f else InkMarks.of(stroke)?.takeIf { it.recording == id }?.let { InkPlayback.alpha(it.ms, playMs) } ?: 1f
+        // Neighbours to come share one see-through layer, so letters don't show where strokes cross.
+        if (a == InkPlayback.PALE && (paleLayer >= 0 || paleLayers < MAX_PALE_LAYERS)) {
+            if (paleLayer < 0) { paleLayer = canvas.saveLayerAlpha(null, (a * 255).toInt()); paleLayers++ }
+            renderer.draw(canvas, shown, toScreen)
+            return
+        }
+        closePaleLayer(canvas)
+        if (a >= 1f) { renderer.draw(canvas, shown, toScreen); return }
+        val argb = shown.brush.colorIntArgb
+        val faded = (((argb ushr 24) * a).toInt().coerceIn(0, 255) shl 24) or (argb and 0xFFFFFF)
+        renderer.draw(canvas, shown.copy(shown.brush.copyWithColorIntArgb(faded)), toScreen)
+    }
+
+    private fun closePaleLayer(canvas: Canvas) {
+        if (paleLayer >= 0) canvas.restoreToCount(paleLayer)
+        paleLayer = -1
+    }
+
+    protected fun endInk(canvas: Canvas) {
+        closePaleLayer(canvas)
+        paleLayers = 0
+    }
+
+    /** A tap at a screen point: if there's writing of the playing recording, goes to its moment. */
+    private fun tapPlayed(sx: Float, sy: Float, reachDp: Float): Boolean {
+        if (playId == null) return false
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        // The nearest writing: the reach grows until something is hit.
+        for (step in 1..3) {
+            val reach = reachDp * step / 3 * density / scale
+            for (region in regionsIn(x - reach, y - reach, x + reach, y + reach)) {
+                val lx = x - region.originX
+                val ly = y - region.originY
+                val mine = region.strokes.filter { !isHidden(it) && InkMarks.of(it)?.recording == playId }
+                val hit = Eraser.strokesTouched(mine, lx, ly, lx, ly, reach).minByOrNull { InkMarks.of(it)!!.ms } ?: continue
+                val here = playedStrokes().filter { it.key == region.key }
+                val i = here.indexOfFirst { it.stroke === hit }
+                if (i < 0) continue
+                val ms = InkPlayback.wordStart(here.map { it.piece }, i)
+                // Stay here: the seconds before the word may have been written on another page.
+                followFrom = ms
+                lastTouchAt = 0
+                onPlayedTap(ms)
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The slider or the skip buttons moved the sound: the view follows at once. */
+    fun followPlayback() {
+        followFrom = 0
+        followed = -1
+        lastTouchAt = 0
+    }
+
+    private fun penTapOnPlayed(key: String, stroke: Stroke): Boolean {
+        if (playId == null || stroke.inputs.size == 0) return false
+        val b = stroke.shape.computeBoundingBox() ?: return false
+        val still = PLAYED_TAP_DP * density / scale + stroke.brush.size
+        if (stroke.inputs.getDurationMillis() > ViewConfiguration.getLongPressTimeout() || b.width > still || b.height > still) return false
+        val (ox, oy) = regionOrigin(key) ?: return false
+        return tapPlayed((stroke.inputs[0].x + ox) * scale + offsetX, (stroke.inputs[0].y + oy) * scale + offsetY, PLAYED_PEN_DP)
     }
 
     // ---- Shapes and text boxes ------------------------------------------------------------------
@@ -4001,6 +4176,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val SNAP_DEGREES = 4f
         /** Padding around ink in selection screenshots, in points. */
         const val SHOT_PADDING = 10f
+        /** How near a tap must be to writing of the playing recording; how still a pen tap must be. */
+        const val PLAYED_FINGER_DP = 16f
+        const val PLAYED_PEN_DP = 6f
+        /** Layers of pale writing in one drawing pass (each costs graphics memory). */
+        const val MAX_PALE_LAYERS = 6
+        const val PLAYED_TAP_DP = 4f
+        /** The player bar's room at the bottom; how long the view stays where the user moved it. */
+        const val FOLLOW_BOTTOM_DP = 90f
+        const val FOLLOW_PAUSE_MS = 6000L
     }
 }
 

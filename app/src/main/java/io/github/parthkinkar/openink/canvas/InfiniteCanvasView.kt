@@ -272,10 +272,11 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
                 strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
                 if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) {
                     val ink = if (night) NightMode.ink(stroke) else stroke
-                    renderer.draw(canvas, dim?.invoke(ink) ?: ink, docToScreen)
+                    drawInk(canvas, stroke, dim?.invoke(ink) ?: ink, docToScreen)
                 }
               }
             }
+            endInk(canvas)
         }
         canvas.restoreToCount(save)
     }

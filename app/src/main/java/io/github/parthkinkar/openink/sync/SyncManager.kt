@@ -39,6 +39,11 @@ import java.util.concurrent.TimeUnit
 /** Notebooks open in the editor right now; sync never replaces or deletes these underneath the user. */
 object OpenNotebooks {
     val ids: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Notebooks an audio recording is being made for or saved to (open or not). */
+    val recording: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Whether sync must leave notebook [id] alone for now. */
+    fun busy(id: String) = id in ids || id in recording
 }
 
 /**

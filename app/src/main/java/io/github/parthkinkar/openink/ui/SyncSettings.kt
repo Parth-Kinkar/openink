@@ -248,6 +248,19 @@ fun DriveSyncCard() {
             }
         }
         SettingsInsetRule()
+        SettingsSwitchRow(
+            "Sync recordings",
+            "Audio recordings go to Drive too, about 30 MB an hour. Off: their sound stays on this tablet.",
+            settings.driveRecordings,
+            { on ->
+                app.settings.setDriveRecordings(on)
+                if (on) scope.launch {
+                    app.settings.state.first { it.driveRecordings }
+                    app.sync.requestSync(0)
+                }
+            },
+        )
+        SettingsInsetRule()
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
