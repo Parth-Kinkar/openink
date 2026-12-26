@@ -1965,6 +1965,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun clearSelection() {
         if (selection.isEmpty() && hidden.isEmpty() && hiddenElements.isEmpty()) return
         if (sliderRotating) endRotatePreview(commit = true) // tapping away keeps the slider's rotation
+        endTidyPreview(commit = true)
         if (crop != null) endCrop(commit = true)
         endImagePreview(commit = true)
         selection = emptyList()
@@ -2157,6 +2158,99 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         onSelectionChanged()
     }
 
+    // ---- Tidy up (handwriting) -----------------------------------------------------------------
+
+    /** How each selected item moves when fully tidy (null = stays), while the Tidy up slider is open. */
+    private var tidyMoves: List<Tidy.Move?>? = null
+    private var tidyStrength = 0f
+    /** Strokes of resized words with a pen width that makes up for the resizing, by index (and that size in 1/20ths). */
+    private val tidyInk = HashMap<Int, Pair<Int, Stroke>>()
+
+    /**
+     * Works out how to tidy the selected handwriting and starts its live preview (nothing changes
+     * until [endTidyPreview]). Highlighter and link or task marks go along with the words they're
+     * on; other objects stay. False if there are no lines of writing in the selection.
+     */
+    fun beginTidyPreview(): Boolean {
+        if (tidyMoves != null) return true
+        val point = StrokeInput()
+        val inks = arrayOfNulls<Tidy.Ink>(selection.size)
+        val origins = selection.map { region(it.key, create = false) }
+        selection.forEachIndexed { i, item ->
+            val inputs = item.stroke?.inputs ?: return@forEachIndexed
+            val o = origins[i] ?: return@forEachIndexed
+            if (inputs.size == 0) return@forEachIndexed
+            val xs = FloatArray(inputs.size)
+            val ys = FloatArray(inputs.size)
+            for (k in xs.indices) { inputs.populate(k, point); xs[k] = point.x + o.originX; ys[k] = point.y + o.originY }
+            inks[i] = Tidy.Ink(xs, ys)
+        }
+        val pens = selection.indices.filter { i -> inks[i] != null && !Brushes.isHighlighter(selection[i].stroke!!.brush.family) }
+        val plan = Tidy.plan(pens.map { inks[it]!! }, ::printedLinesAt, ::writingEdgeAt)
+        if (plan.lineCount == 0) return false
+        val moves = arrayOfNulls<Tidy.Move>(selection.size)
+        pens.forEachIndexed { k, i -> moves[i] = plan.moves[k] }
+        selection.forEachIndexed { i, item ->
+            val o = origins[i] ?: return@forEachIndexed
+            val at = when (val e = item.element) {
+                is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.circleCenter(e)
+                is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.circleCenter(e)
+                else -> null
+            }
+            if (at != null) moves[i] = plan.follow(at.first + o.originX, at.second + o.originY, 40f)
+            else if (i !in pens) inks[i]?.let { moves[i] = plan.follow(it, 8f) }
+        }
+        tidyMoves = moves.toList()
+        tidyStrength = 0f
+        hidden.clear()
+        hiddenElements.clear()
+        selection.forEachIndexed { i, item ->
+            if (moves[i] == null) return@forEachIndexed
+            item.stroke?.let { hidden += it }
+            item.element?.let { hiddenElements += it.id }
+        }
+        redraw()
+        return true
+    }
+
+    /** Shows the writing tidied by [strength]: 0 = as written, 1 = fully. */
+    fun setTidyPreview(strength: Float) {
+        if (tidyMoves == null) return
+        tidyStrength = strength.coerceIn(0f, 1f)
+        redraw()
+    }
+
+    /** Ends the slider: keeps the tidied writing (one undo step), or puts it back with [commit] = false. */
+    fun endTidyPreview(commit: Boolean) {
+        val moves = tidyMoves ?: return
+        tidyMoves = null
+        tidyInk.clear()
+        hidden.clear()
+        hiddenElements.clear()
+        if (commit && tidyStrength > 0f) {
+            val t = tidyStrength
+            applyTransforms { i -> moves[i]?.let { tidyMatrix(it, t) } }
+        } else redraw()
+        onSelectionChanged()
+    }
+
+    /** The stroke to draw for item [index] while tidying: resizing a word must not make its lines bolder. */
+    private fun tidyPreviewStroke(index: Int, stroke: Stroke): Stroke {
+        val m = tidyMoves?.getOrNull(index) ?: return stroke
+        val step = ((1 + (m.scale - 1) * tidyStrength) * 20).roundToInt()
+        if (step == 20) return stroke
+        tidyInk[index]?.let { (at, ink) -> if (at == step) return ink }
+        val b = stroke.brush
+        return stroke.copy(b.copy(size = (b.size * 20f / step).coerceIn(0.05f, 400f))).also { tidyInk[index] = step to it }
+    }
+
+    private fun tidyMatrix(m: Tidy.Move, t: Float) = Matrix().apply {
+        val s = 1 + (m.scale - 1) * t
+        setScale(s, s, m.px, m.py)
+        postRotate(m.degrees * t, m.px, m.py)
+        postTranslate(m.dx * t, m.dy * t)
+    }
+
     /**
      * Copies the selection a little down and to the right and selects the copy, ready to drag
      * anywhere. Objects get new ids. One undo step.
@@ -2201,14 +2295,19 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * objects get a new box; each item moves to whichever region (page or tile) it now sits in.
      * One undo step.
      */
-    private fun applyTransform(transform: Matrix, sizeScale: Float) {
+    private fun applyTransform(transform: Matrix, sizeScale: Float) = applyTransforms(sizeScale) { transform }
+
+    /** [applyTransform] with its own transform for each selected item (by index; null = it stays). */
+    private fun applyTransforms(sizeScale: Float = 1f, transformOf: (Int) -> Matrix?) {
         val changes = ChangeSet()
         val result = ArrayList<Selected>(selection.size)
         val r = RectF()
         val center = FloatArray(2)
-        for (item in selection) {
+        for ((index, item) in selection.withIndex()) {
             val from = region(item.key, create = false) ?: continue
             if (!itemBounds(item, r)) continue
+            val transform = transformOf(index)
+            if (transform == null) { result += item; continue }
             center[0] = r.centerX(); center[1] = r.centerY()
             transform.mapPoints(center)
             val to = regionForNewStroke(center[0], center[1]) ?: from
@@ -2829,10 +2928,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         // Selected items being dragged, drawn with the live transform (objects first, ink on top).
         if (hidden.isNotEmpty() || hiddenElements.isNotEmpty()) {
             val m = Matrix()
-            for (pass in 0..1) for (item in selection) {
+            val tidy = tidyMoves
+            for (pass in 0..1) for ((index, item) in selection.withIndex()) {
                 val region = region(item.key, create = false) ?: continue
                 m.setTranslate(region.originX, region.originY)
-                m.postConcat(live)
+                // Tidying: items that stay are drawn with the page as usual.
+                if (tidy != null) m.postConcat(tidyMatrix(tidy.getOrNull(index) ?: continue, tidyStrength)) else m.postConcat(live)
                 m.postConcat(docToScreen)
                 val save = canvas.save()
                 canvas.concat(m)
@@ -2840,10 +2941,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (pass == 0) item.element?.let { e ->
                     NightMode.drawElements(canvas, listOf(e), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
                 }
-                if (pass == 1) item.stroke?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
+                if (pass == 1) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
                 canvas.restoreToCount(save)
             }
         }
+
+        if (tidyMoves != null) return // no frame or handles over the lines being compared
 
         // Frame (follows the live transform, so it rotates with the ink) and handles.
         screenFrame(frame)
@@ -3001,6 +3104,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** What a link badge is put beside: an area in document coordinates and the badge's size. */
     class LinkAnchor(val area: RectF, val markSize: Float)
+
+    /** The paper's printed lines (ruled, grid) around a document point, in document coordinates. */
+    protected abstract fun printedLinesAt(docX: Float, docY: Float): Tidy.Guide?
+
+    /** How far right writing may go at a document point (the page's edge); null on the infinite canvas. */
+    protected open fun writingEdgeAt(docX: Float, docY: Float): Float? = null
 
     /** The width of region [key], or null where it has none (canvas tiles). */
     protected open fun regionWidth(key: String): Float? = null
@@ -3812,8 +3921,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun redo() = step(redoStack, undoStack, reverse = false)
 
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
+        clearSelection() // first: a slider still open adds its change as a step of its own
         val edit = from.removeLastOrNull() ?: return
-        clearSelection()
         edit.structure?.let { if (reverse) it.undo() else it.redo() }
         for (change in edit.changes) {
             val region = region(change.key, create = true) ?: continue

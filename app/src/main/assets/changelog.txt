@@ -1,3 +1,6 @@
+# 2.10.0
+- Tidy up handwriting: select it with the lasso and tap the magic wand. Lines become level, words get an even size and even gaps, and lines sit on ruled or grid paper. The slider sets how much, and your letters keep their shapes
+
 # 2.9.0
 - Each tool keeps its own colour: pen, highlighter and shapes no longer share one
 - Pressure can be switched off, so the pen always draws at the width you picked (pen settings, or Settings > Notebooks)

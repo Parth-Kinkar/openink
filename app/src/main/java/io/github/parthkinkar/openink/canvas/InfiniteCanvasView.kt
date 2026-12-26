@@ -220,6 +220,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             if (b.right < left || b.left > right || b.bottom < top || b.top > bottom) null else access(key, tile)
         }
 
+    override fun printedLinesAt(docX: Float, docY: Float) = PagePainter.printedLines(style, page = false, nearY = docY)
+
     override fun allRegionKeys(): List<String> = tiles.keys.toList()
 
     override fun region(key: String, create: Boolean): RegionAccess? {
