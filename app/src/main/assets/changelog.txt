@@ -1,3 +1,10 @@
+# 2.12.0
+- Highlighter always lies under your writing and under a PDF's printed text, so text stays clear. This also goes for notes you already have
+- Straight lines: a switch in the highlighter's settings. Lines that are nearly level or upright become exactly that
+- Hold to straighten: draw a line with the pen or highlighter and keep the pen still before lifting. Can be switched off in the pen's settings
+- Insert space: a new toolbar button. Drag down to push everything below down, up to close a gap. What no longer fits on a page goes to a new page after it
+- Steady lines: a slider in the pen's settings that evens out small shakes (off at first)
+
 # 2.11.0
 - Record audio while you write: the microphone button at the top right. Play a recording back and tap a word to hear what was said when you wrote it; writing from later moments is pale until the sound gets there
 - Recordings go on with the screen off, can be skipped, sped up and shared, and stay on this tablet unless you switch on Settings > Google Drive > Sync recordings

@@ -126,6 +126,29 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
 
+    /** Whether a page is dark by itself (not because of night mode): its PDF page, or its paper colour. */
+    private fun paperDark(page: Page) = PdfTones.isDark(assetsDir, page.pdf) ?: NightMode.isDarkPaper(page.style.paperArgb)
+
+    override fun paperDarkAt(docX: Float, docY: Float) = pages.getOrNull(pageIndexAt(docY))?.let { paperDark(it.page) } ?: false
+
+    override fun splitToNewPage(key: String, strokes: List<Stroke>, elements: List<Element>): StructureUndo? {
+        val at = pages.indexOfFirst { it.page.id == key } + 1
+        if (at == 0) return null
+        val state = PageState(Page(newId(), pages[at - 1].page.style), strokes.toMutableList(), elements.toMutableList())
+        fun put() {
+            if (state in pages) return
+            pages.add(at.coerceAtMost(pages.size), state)
+            structureChanged()
+            markModified(state.page.id)
+        }
+        put()
+        // The view stays where it is: the page being worked on doesn't move.
+        return object : StructureUndo {
+            override fun undo() { if (pages.size > 1 && pages.remove(state)) structureChanged() }
+            override fun redo() = put()
+        }
+    }
+
     override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot? {
         val i = pages.indices.firstOrNull { i ->
             val style = pages[i].page.style
@@ -436,6 +459,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun regionWidth(key: String): Float? = pages.firstOrNull { it.page.id == key }?.page?.style?.width
 
+    override fun regionHeight(key: String): Float? = pages.firstOrNull { it.page.id == key }?.page?.style?.height
+
     override fun printedLinesAt(docX: Float, docY: Float): Tidy.Guide? {
         val i = pageIndexAt(docY)
         val g = pages.getOrNull(i)?.page?.style?.let { PagePainter.printedLines(it, page = true, nearY = docY) } ?: return null
@@ -712,13 +737,16 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                 } else null)
             }
             drawElements(canvas, state.elements, night)
-            if (state.strokes.isNotEmpty()) {
+            val line = lineOn(state.page.id)
+            if (state.strokes.isNotEmpty() || line != null) {
                 val dim = TaskMarks.dimmer(state.elements)
-                for (stroke in state.strokes) if (!isHidden(stroke)) {
-                    val shown = if (night) NightMode.ink(stroke) else stroke
-                    drawInk(canvas, stroke, dim?.invoke(shown) ?: shown, pageToScreen)
+                val drawOne = { stroke: Stroke ->
+                    if (!isHidden(stroke)) {
+                        val shown = if (night) NightMode.ink(stroke) else stroke
+                        drawInk(canvas, stroke, dim?.invoke(shown) ?: shown, pageToScreen)
+                    }
                 }
-                endInk(canvas)
+                drawInOrder(canvas, if (line != null) state.strokes + line else state.strokes, paperDark(state.page) != night, drawOne)
             }
             canvas.restoreToCount(save)
         }

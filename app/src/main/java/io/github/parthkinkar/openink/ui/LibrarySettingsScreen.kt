@@ -866,6 +866,16 @@ private fun NotebooksCategoryContent(
                         highlighted = highlightedId == "notebooks_scribble_erase",
                     )
                 }
+                SettingsInsetRule()
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_hold_straight")) {
+                    SettingsSwitchRow(
+                        title = "Hold to straighten",
+                        hint = "Draw a line and keep the pen still before lifting: it turns straight. Works for the pen and the highlighter.",
+                        checked = settings.holdToStraighten,
+                        onChange = repo::setHoldToStraighten,
+                        highlighted = highlightedId == "notebooks_hold_straight",
+                    )
+                }
             }
         }
 
@@ -917,6 +927,7 @@ private fun notebookToolSym(id: ToolId): String = when (id) {
     ToolId.RULER -> Sym.Straighten
     ToolId.CLIPBOARD -> Sym.ContentPaste
     ToolId.TABLE -> Sym.TableChart
+    ToolId.SPACE -> Sym.Expand
 }
 
 @Composable
@@ -1183,6 +1194,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
+    SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "straight line ruler shape"),
     SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Notebooks › Finger taps", SettingsCategory.NOTEBOOKS, "gesture undo redo two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
     SettingsSearchEntry("hw_lang", "Handwriting language", "Handwriting & search", SettingsCategory.HANDWRITING, "english hindi language"),

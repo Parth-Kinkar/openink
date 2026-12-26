@@ -46,6 +46,12 @@ is about 47 MB; AI models are separate, optional downloads.
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them).
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
+- **Highlighter under the ink**: it always lies below your writing and a PDF's printed text, so text
+  stays clear. A switch makes every highlight a straight line, exactly level or upright when nearly so
+- **Straight and steady lines**: keep the pen still at the end of a line and it turns straight, and a
+  slider evens out small shakes (off at first)
+- **Insert space**: drag down to push everything below down, or up to close a gap, on pages and on the
+  canvas. What no longer fits on a page goes to a new page right after it
 - **Shapes**: lines, arrows, rectangles and ellipses
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and

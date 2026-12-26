@@ -288,6 +288,7 @@ private fun Tool.toolId() = when (this) {
     Tool.LASER -> ToolId.LASER
     Tool.STICKY -> ToolId.STICKY
     Tool.TABLE -> ToolId.TABLE
+    Tool.SPACE -> ToolId.SPACE
 }
 
 /** A tapped link badge: its page or tile, and where on the screen it was tapped. */
@@ -948,6 +949,11 @@ fun EditorScreen(
     }
     LaunchedEffect(surface, zoomLocked) { surface.zoomLocked = zoomLocked }
     LaunchedEffect(surface, settings.scribbleToErase) { surface.scribbleToErase = settings.scribbleToErase }
+    LaunchedEffect(surface, settings.straightHighlighter, settings.holdToStraighten, settings.penSmoothing) {
+        surface.straightHighlighter = settings.straightHighlighter
+        surface.holdToStraighten = settings.holdToStraighten
+        surface.penSmoothing = settings.penSmoothing
+    }
     LaunchedEffect(scrollTick, chipMenuOpen) {
         if (scrollTick == 0) return@LaunchedEffect
         chipVisible = true
@@ -1076,6 +1082,9 @@ fun EditorScreen(
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
         scribbleToErase = settings.scribbleToErase, onScribbleToErase = app.settings::setScribbleToErase,
         penPressure = settings.penPressure, onPenPressure = app.settings::setPenPressure,
+        straightHighlighter = settings.straightHighlighter, onStraightHighlighter = app.settings::setStraightHighlighter,
+        holdToStraighten = settings.holdToStraighten, onHoldToStraighten = app.settings::setHoldToStraighten,
+        penSmoothing = settings.penSmoothing, onPenSmoothing = app.settings::setPenSmoothing,
         eraserBackToPen = settings.eraserBackToPen, onEraserBackToPen = app.settings::setEraserBackToPen,
         clearLabel = if (surface is InfiniteCanvasView) "Clear canvas" else "Clear current page",
         onClear = {

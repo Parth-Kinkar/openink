@@ -65,6 +65,7 @@ object Sym {
     const val Edit = "\uE150"
     const val Error = "\uE000"
     const val EventUpcoming = "\uF238"
+    const val Expand = "\uE94F"
     const val ExpandLess = "\uE5CE"
     const val ExpandMore = "\uE5CF"
     const val Fireplace = "\uEA43"

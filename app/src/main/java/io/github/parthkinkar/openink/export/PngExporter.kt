@@ -8,8 +8,10 @@ import android.graphics.RectF
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import io.github.parthkinkar.openink.canvas.AssetCache
 import io.github.parthkinkar.openink.canvas.Brushes
+import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.PagePainter
 import io.github.parthkinkar.openink.canvas.PdfPageSource
+import io.github.parthkinkar.openink.canvas.PdfTones
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Paper
 import io.github.parthkinkar.openink.storage.NotebookStore
@@ -115,6 +117,7 @@ object PngExporter {
                 PdfExporter.drawContent(
                     canvas, Matrix().apply { setScale(scale, scale) },
                     store.readPageElements(id, pageId), store.readStrokes(id, pageId), renderer, assets,
+                    dark = PdfTones.isDark(store.assetsDir(id), page.pdf) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb)),
                 )
             }
         }

@@ -186,7 +186,9 @@ object PagePainter {
         }
         NightMode.drawElements(canvas, elements, night, invertPictures) { ElementPainter.draw(canvas, it, assets) }
         val dim = TaskMarks.dimmer(elements)
-        for (stroke in strokes) (if (night) NightMode.ink(stroke) else stroke).let { renderer.draw(canvas, dim?.invoke(it) ?: it, matrix) }
+        InkOrder.draw(canvas, strokes, dark = night || isDark(style.paperArgb)) { stroke ->
+            (if (night) NightMode.ink(stroke) else stroke).let { renderer.draw(canvas, dim?.invoke(it) ?: it, matrix) }
+        }
         return bitmap
     }
 
@@ -211,7 +213,8 @@ object PagePainter {
         drawPaper(canvas, style, pxPerPt = scale, background = background) // pxPerPt keeps lines visible when small
         for (e in elements) ElementPainter.draw(canvas, e, assets)
         val dim = TaskMarks.dimmer(elements)
-        for (stroke in strokes) renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, matrix)
+        val dark = PdfTones.isDark(pdf?.first, pdf?.second) ?: isDark(style.paperArgb)
+        InkOrder.draw(canvas, strokes, dark) { renderer.draw(canvas, dim?.invoke(it) ?: it, matrix) }
         return bitmap
     }
 }

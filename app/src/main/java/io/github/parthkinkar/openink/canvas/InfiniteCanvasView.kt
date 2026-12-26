@@ -264,19 +264,24 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val shown = tiles.values.filter { tile -> tileBounds(tile)?.let { RectF.intersects(it, visible) } == true }
         drawElements(canvas, shown.flatMap { it.elements }, night)
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
-        if (shown.any { it.strokes.isNotEmpty() }) {
+        val line = lineOn(null)
+        if (line != null || shown.any { it.strokes.isNotEmpty() }) {
+            val strokes = ArrayList<Stroke>()
+            val dims = HashMap<Stroke, Stroke>()
             for (tile in shown) {
-              val dim = TaskMarks.dimmer(tile.elements)
-              for (stroke in tile.strokes) {
-                val sb = stroke.shape.computeBoundingBox() ?: continue
-                strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
-                if (!isHidden(stroke) && RectF.intersects(strokeRect, visible)) {
-                    val ink = if (night) NightMode.ink(stroke) else stroke
-                    drawInk(canvas, stroke, dim?.invoke(ink) ?: ink, docToScreen)
+                val dim = TaskMarks.dimmer(tile.elements)
+                for (stroke in tile.strokes) {
+                    val sb = stroke.shape.computeBoundingBox() ?: continue
+                    strokeRect.set(sb.xMin, sb.yMin, sb.xMax, sb.yMax)
+                    if (isHidden(stroke) || !RectF.intersects(strokeRect, visible)) continue
+                    strokes += stroke
+                    if (dim != null) dims[stroke] = dim(if (night) NightMode.ink(stroke) else stroke)
                 }
-              }
             }
-            endInk(canvas)
+            if (line != null) strokes += line
+            drawInOrder(canvas, strokes, night || NightMode.isDarkPaper(style.paperArgb)) { stroke ->
+                drawInk(canvas, stroke, dims[stroke] ?: if (night) NightMode.ink(stroke) else stroke, docToScreen)
+            }
         }
         canvas.restoreToCount(save)
     }
