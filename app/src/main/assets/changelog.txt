@@ -1,3 +1,7 @@
+# 2.11.0
+- Record audio while you write: the microphone button at the top right. Play a recording back and tap a word to hear what was said when you wrote it; writing from later moments is pale until the sound gets there
+- Recordings go on with the screen off, can be skipped, sped up and shared, and stay on this tablet unless you switch on Settings > Google Drive > Sync recordings
+
 # 2.10.0
 - Tidy up handwriting: select it with the lasso and tap the magic wand. Lines become level, words get an even size and even gaps, and lines sit on ruled or grid paper. The slider sets how much, and your letters keep their shapes
 

@@ -24,6 +24,12 @@ Android's clipboard only when you tap Paste after pressing and holding the page.
 Your settings, including colour palettes you edit, stay on this device too; they are not part of
 Google Drive sync.
 
+Audio recordings are made only when you tap Record in a notebook, and Android shows its microphone
+sign while one runs, also when you leave the app or the screen is off. The sound is stored with the
+notebook on your device. It leaves the device only if you share it, or if you connect Google Drive
+and also switch on **Sync recordings** (off by default). Openink doesn't turn the sound into text or
+analyse it. Ask the people you record; the law may require it.
+
 ## Google Drive sync (optional, off by default)
 
 Nothing is sent to Google by Openink unless you connect Drive in Settings.
@@ -32,6 +38,8 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
   created itself, not the rest of your Drive.
 - It stores your notebooks, your to-do list, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
+  Recordings: their names, dates and lengths are part of the notebook; the sound itself is stored
+  there only with **Sync recordings** on.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not
   shared with or sold to anyone, or used for advertising or training.
@@ -139,7 +147,7 @@ never uploaded or synced.
 
 Internet and network state (Drive sync, Todoist sync, update checks, model and focus sound downloads, and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
+WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer; and a running recording), the microphone (only for audio recordings; Android asks you the first time you tap Record; while one runs, a microphone foreground service with a notification keeps it going), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
 PDFs and your own sound files are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data

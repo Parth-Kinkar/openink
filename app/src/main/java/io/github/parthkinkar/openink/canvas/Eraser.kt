@@ -79,7 +79,7 @@ object Eraser {
             runCatching {
                 val batch = MutableStrokeInputBatch()
                 for (s in samples) batch.add(s)
-                Stroke(stroke.brush, batch)
+                InkMarks.carry(stroke, Stroke(stroke.brush, batch))
             }.getOrNull()
         }
     }

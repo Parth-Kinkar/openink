@@ -1,10 +1,12 @@
 package io.github.parthkinkar.openink.sync
 
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.audio.Recording
 import io.github.parthkinkar.openink.export.PdfExporter
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
+import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.graph.GraphStore
@@ -101,7 +103,7 @@ class SyncEngine(
             val local = library.state.value.notebook(id) ?: continue
             val known = st.notebooks[id]
             val unchanged = known != null && local.modifiedAt == known.localModifiedAt
-            if (unchanged && id !in OpenNotebooks.ids) {
+            if (unchanged && !OpenNotebooks.busy(id)) {
                 withContext(Dispatchers.Main) { library.deleteFromSync(id) }
                 st.notebooks.remove(id)
                 save()
@@ -140,7 +142,7 @@ class SyncEngine(
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
         for ((id, zip) in remoteZips) {
-            if (id in st.pendingDeletes || id in st.tombstones || id in OpenNotebooks.ids) continue
+            if (id in st.pendingDeletes || id in st.tombstones || OpenNotebooks.busy(id)) continue
             val stamp = zip.props["stamp"] ?: zip.md5
             val local = library.state.value.notebook(id)
             val known = st.notebooks[id]
@@ -164,7 +166,7 @@ class SyncEngine(
             when {
                 local == null && known == null -> download(drive, id, zip, stamp, remoteMeta, asCopy = false)
                 local == null -> st.pendingDeletes += id // deleted here while sync was off or interrupted
-                id in OpenNotebooks.ids -> Unit // try again after the notebook is closed
+                OpenNotebooks.busy(id) -> Unit // try again after the notebook is closed
                 known == null -> {
                     // Same notebook on both sides but no record (e.g. reconnected): equal → just remember it.
                     if (stamp == local.modifiedAt.toString()) {
@@ -205,6 +207,9 @@ class SyncEngine(
             }
             save()
         }
+
+        // 4b. Audio recordings, last: they're big, and the notes themselves are safe by now.
+        syncRecordings(drive)
 
         // 5 + 6 again, for what changed meanwhile.
         sendDeletes(drive, remoteZips)
@@ -352,6 +357,74 @@ class SyncEngine(
         return driveFolder.id
     }
 
+    // ---- Audio recordings --------------------------------------------------------------------
+
+    /**
+     * The sound files of recordings (their list is part of the notebook's zip). Sent and fetched only
+     * with "Sync recordings" on (Settings -> Google Drive); a recording deleted from its list leaves
+     * Drive in any case.
+     */
+    private suspend fun syncRecordings(drive: DriveApi) {
+        val on = app.settings.state.value.driveRecordings
+        class Job(val id: String, val rec: Recording, val known: SyncState.Synced, val file: File)
+        val up = mutableListOf<Job>()
+        val down = mutableListOf<Job>()
+        for (meta in library.state.value.notebooks) {
+            val known = st.notebooks[meta.id] ?: continue
+            if (known.zipId == null || OpenNotebooks.busy(meta.id) && meta.id in OpenNotebooks.recording) continue
+            val list = withContext(DiskDispatcher) { store.readRecordings(meta.id) }
+            // Only when this list is the one in Drive: a list changed since says nothing about Drive's yet.
+            if (meta.modifiedAt == known.localModifiedAt) {
+                val names = list.map { it.fileName }.toSet()
+                // Deleted on another device: its sound here goes too.
+                val gone = store.recordingsDir(meta.id).listFiles().orEmpty().filter { it.isFile && it.name !in names && it.name in known.recordings }
+                gone.forEach { it.delete() }
+                for (name in known.recordings.filter { it !in names }) {
+                    for (f in remoteRecordings(drive, meta.id)) if (f.props["name"] == name) ignoreMissing { drive.trash(f.id) }
+                    known.recordings -= name
+                    save()
+                }
+            }
+            if (!on) continue
+            for (rec in list) {
+                val file = File(store.recordingsDir(meta.id), rec.fileName)
+                val job = Job(meta.id, rec, known, file)
+                if (!file.exists()) down += job
+                else if (rec.fileName !in known.recordings) { up += job; bytesTotal += file.length() }
+            }
+        }
+        report(force = true)
+        for (job in up) {
+            val name = job.rec.fileName
+            // Another run may have sent it just before it was stopped.
+            if (remoteRecordings(drive, job.id).none { it.props["name"] == name }) {
+                sendResumable(drive, "recording:${job.id}/$name", "${job.file.length()}-${job.file.lastModified()}", job.file, "audio/mp4") {
+                    drive.startUpload("${job.id}-$name", "audio/mp4", st.assetsId!!, mapOf(KIND to "recording", "notebookId" to job.id, "name" to name), null)
+                }
+            }
+            job.known.recordings += name
+            save()
+        }
+        for ((id, jobs) in down.groupBy { it.id }) {
+            val remote = remoteRecordings(drive, id).associateBy { it.props["name"] }
+            for (job in jobs) {
+                val from = remote[job.rec.fileName] ?: continue // the other device doesn't send its sound
+                bytesTotal += from.size
+                job.file.parentFile?.mkdirs()
+                // Named properly only once complete, so a stopped download is never taken for the sound.
+                val part = File(job.file.path + ".part")
+                drive.download(from.id, part)
+                if (!part.renameTo(job.file)) continue
+                job.known.recordings += job.rec.fileName
+                save()
+                app.recordings.reload(id)
+            }
+        }
+    }
+
+    private fun remoteRecordings(drive: DriveApi, id: String) =
+        drive.list("'${st.assetsId}' in parents and appProperties has { key='notebookId' and value=${DriveApi.q(id)} }").filter { it.props[KIND] == "recording" }
+
     // ---- Upload ----------------------------------------------------------------------------
 
     private suspend fun upload(drive: DriveApi, meta: NotebookMeta, before: SyncState.Synced?) {
@@ -376,7 +449,7 @@ class SyncEngine(
         val dir = store.notebookDir(id)
         if (!resuming("zip:$id", stamp, zip)) withContext(DiskDispatcher) { zipNotebook(dir, zip) }
         // The progress total counted the unzipped files: use the zip's real size instead.
-        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && !it.relativeTo(dir).invariantSeparatorsPath.startsWith("assets/") }.sumOf { it.length() }
+        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && inZip(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
         val props = mapOf(KIND to "notebook", "notebookId" to id, "stamp" to stamp, "title" to meta.title.take(60))
         val uploaded = uploadOrCreate(known.zipId) { existing ->
             sendResumable(drive, "zip:$id", stamp, zip, "application/zip") {
@@ -516,7 +589,7 @@ class SyncEngine(
             if (known != null && known.zipId != null && meta.modifiedAt == known.localModifiedAt) continue
             estimated += meta.id
             val dir = store.notebookDir(meta.id)
-            bytesTotal += dir.walkTopDown().filter { it.isFile && !it.relativeTo(dir).invariantSeparatorsPath.startsWith("assets/") }.sumOf { it.length() }
+            bytesTotal += dir.walkTopDown().filter { it.isFile && inZip(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
             bytesTotal += store.assetsDir(meta.id).listFiles()?.filter { it.isFile && it.name !in known?.assets.orEmpty() }?.sumOf { it.length() } ?: 0
         }
     }
@@ -525,6 +598,7 @@ class SyncEngine(
         val targetId = if (asCopy) newId() else id
         val assetsDir = store.assetsDir(targetId).apply { mkdirs() }
         val remoteAssets = drive.list("'${st.assetsId}' in parents and appProperties has { key='notebookId' and value=${DriveApi.q(id)} }")
+            .filter { it.props[KIND] != "recording" }
         bytesTotal += remoteAssets.filter { a -> a.props["name"]?.let { !File(assetsDir, it).exists() } == true }.sumOf { it.size }
         for (asset in remoteAssets) {
             val name = asset.props["name"] ?: continue
@@ -554,6 +628,13 @@ class SyncEngine(
             tags = remoteMeta?.tags ?: emptyList(),
             position = remoteMeta?.position ?: 0,
         )
+        if (asCopy) withContext(DiskDispatcher) {
+            // The copy lists the same recordings: give it their sound, as far as it's here.
+            for (rec in store.readRecordings(targetId)) {
+                val from = File(store.recordingsDir(id), rec.fileName)
+                if (from.exists()) from.copyTo(File(store.recordingsDir(targetId).apply { mkdirs() }, rec.fileName), overwrite = true)
+            }
+        }
         withContext(Dispatchers.Main) { library.upsertFromSync(meta) }
         if (!asCopy) {
             val known = st.notebooks.getOrPut(id) { SyncState.Synced(zip.id, null, modifiedAt, stamp) }
@@ -570,12 +651,15 @@ class SyncEngine(
 
     private fun temp(name: String) = File(app.cacheDir, "sync").apply { mkdirs() }.let { File(it, name) }
 
-    /** Zips a notebook folder, leaving out assets (uploaded separately). */
+    /** Pictures, PDFs and the sound of recordings are uploaded on their own, not in the zip. */
+    private fun inZip(path: String) = !path.startsWith("assets/") && !path.startsWith("${NotebookStore.RECORDINGS}/")
+
+    /** Zips a notebook folder, leaving out assets and recordings (uploaded separately). */
     private fun zipNotebook(dir: File, to: File) {
         ZipOutputStream(to.outputStream().buffered()).use { out ->
             dir.walkTopDown().filter { it.isFile }.forEach { file ->
                 val path = file.relativeTo(dir).invariantSeparatorsPath
-                if (path.startsWith("assets/")) return@forEach
+                if (!inZip(path)) return@forEach
                 out.putNextEntry(ZipEntry(path))
                 file.inputStream().use { it.copyTo(out) }
                 out.closeEntry()
@@ -583,10 +667,10 @@ class SyncEngine(
         }
     }
 
-    /** Replaces a notebook folder's files (except assets) with the zip's contents. */
+    /** Replaces a notebook folder's files (except assets and recordings) with the zip's contents. */
     private fun unzipNotebook(zip: File, dir: File) {
         dir.mkdirs()
-        dir.listFiles()?.filter { it.name != "assets" }?.forEach { it.deleteRecursively() }
+        dir.listFiles()?.filter { it.name != "assets" && it.name != NotebookStore.RECORDINGS }?.forEach { it.deleteRecursively() }
         val root = dir.canonicalFile
         ZipInputStream(zip.inputStream().buffered()).use { input ->
             while (true) {

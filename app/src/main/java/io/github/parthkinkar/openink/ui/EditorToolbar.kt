@@ -258,6 +258,8 @@ internal fun RightCluster(
     /** The Related notes panel: whether it's open, and its button. */
     relatedOpen: Boolean = false,
     onRelated: (() -> Unit)? = null,
+    /** Audio recordings: the microphone button (a red timer while recording) and whether its card is open. */
+    record: RecordButtonUi? = null,
     /** Focus timer chip/button and portrait panel row. */
     focus: FocusTimerUi? = null,
     focusOpen: Boolean = false,
@@ -276,10 +278,17 @@ internal fun RightCluster(
             // In view-only the moon and the eye stay out of the ⋯ panel, even in portrait, so
             // leaving view-only is one tap (FigCraft "View-Only · Portrait").
             if (compact && !viewOnly) {
-                if (focus != null && focus.status != FocusStatus.IDLE && onFocus != null) {
+                val focusOn = focus != null && focus.status != FocusStatus.IDLE && onFocus != null
+                if (focusOn || record?.live != null) {
                     BarLine(vertical = false, dock = true) {
-                        EditorFocusChip(focus, onClick = onFocus)
-                        BarDivider(vertical = false, dock = true)
+                        if (record?.live != null) {
+                            RecordTrigger(record)
+                            BarDivider(vertical = false, dock = true)
+                        }
+                        if (focusOn) {
+                            EditorFocusChip(focus!!, onClick = onFocus!!)
+                            BarDivider(vertical = false, dock = true)
+                        }
                         PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
                     }
                 } else {
@@ -291,6 +300,10 @@ internal fun RightCluster(
                 BarLine(vertical = false, dock = true) {
                     if (onFocus != null) {
                         EditorFocusTrigger(focus ?: FocusTimerUi(), open = focusOpen, onClick = onFocus)
+                        BarDivider(vertical = false, dock = true)
+                    }
+                    if (record != null) {
+                        RecordTrigger(record)
                         BarDivider(vertical = false, dock = true)
                     }
                     if (onTasks != null) {
@@ -321,6 +334,10 @@ internal fun RightCluster(
                         "Start ${focus?.focusMinutes ?: 25}-min session"
                     }
                     PanelRow(Sym.Timer, "Focus timer", fSub, chevron = true) { panel = false; onFocus() }
+                    CardDivider()
+                }
+                if (record != null) {
+                    PanelRow(Sym.Mic, "Audio recording", if (record.live != null) "Recording now" else "Linked to your writing", chevron = true) { panel = false; record.onClick() }
                     CardDivider()
                 }
                 if (onTasks != null) {
@@ -362,7 +379,7 @@ private fun PanelTrigger(sym: String, label: String, open: Boolean, dot: Boolean
 
 /** A cluster's panel: a 2.0 card just below the cluster, lined up with its outer edge. */
 @Composable
-private fun ClusterPanel(alignEnd: Boolean, width: Dp, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ClusterPanel(alignEnd: Boolean, width: Dp, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val room = 24.dp
     val provider = remember(alignEnd, density) {

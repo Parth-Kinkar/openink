@@ -276,7 +276,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         // New stroke and object instances: strokes are matched by identity (selection, undo).
         val copy = PageState(
             source.page.copy(id = newId(), bookmarked = false),
-            source.strokes.map { Stroke(it.brush, it.inputs) }.toMutableList(),
+            source.strokes.map { InkMarks.carry(it, Stroke(it.brush, it.inputs)) }.toMutableList(),
             source.elements.map { it.withNewId() }.toMutableList(),
         )
         addPage(index + 1, copy)
@@ -716,8 +716,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                 val dim = TaskMarks.dimmer(state.elements)
                 for (stroke in state.strokes) if (!isHidden(stroke)) {
                     val shown = if (night) NightMode.ink(stroke) else stroke
-                    renderer.draw(canvas, dim?.invoke(shown) ?: shown, pageToScreen)
+                    drawInk(canvas, stroke, dim?.invoke(shown) ?: shown, pageToScreen)
                 }
+                endInk(canvas)
             }
             canvas.restoreToCount(save)
         }

@@ -89,7 +89,7 @@ internal object SelectionMath {
             )
         }
         val newBrush = if (sizeScale == 1f) brush else brush.copy(size = (brush.size * sizeScale).coerceIn(0.05f, 400f))
-        Stroke(newBrush, batch)
+        InkMarks.carry(stroke, Stroke(newBrush, batch))
     }.getOrNull()
 
     private const val MAX_SAMPLES = 48
