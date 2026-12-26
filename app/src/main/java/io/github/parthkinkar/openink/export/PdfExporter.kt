@@ -17,6 +17,7 @@ import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.PagePainter
 import io.github.parthkinkar.openink.canvas.PdfPageSource
 import io.github.parthkinkar.openink.canvas.PdfTones
+import io.github.parthkinkar.openink.canvas.StickyFold
 import io.github.parthkinkar.openink.canvas.SelectionMath
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.NotebookKind
@@ -253,7 +254,7 @@ object PdfExporter {
         }
         // Skip what's entirely outside this page.
         val r = RectF()
-        val visibleElements = elements.filter { RectF.intersects(ElementGeometry.bounds(it, 0f, 0f, r), visible) }
+        val visibleElements = StickyFold.opened(elements).filter { RectF.intersects(ElementGeometry.bounds(it, 0f, 0f, r), visible) }
         val visibleStrokes = strokes.filter { SelectionMath.bounds(it, 0f, 0f, r) && RectF.intersects(r, visible) }
         drawContent(canvas, m, visibleElements, visibleStrokes, renderer, pictures, dark = includeBackground && NightMode.isDarkPaper(style.paperArgb))
     }
@@ -265,7 +266,7 @@ object PdfExporter {
     ) {
         val save = canvas.save()
         canvas.concat(m)
-        for (e in elements) ElementPainter.draw(canvas, e, pictures)
+        for (e in StickyFold.opened(elements)) ElementPainter.draw(canvas, e, pictures) // folded notes show their text
         canvas.restoreToCount(save)
         val dim = io.github.parthkinkar.openink.canvas.TaskMarks.dimmer(elements)
         InkOrder.draw(canvas, strokes, dark) { stroke ->
@@ -283,7 +284,7 @@ object PdfExporter {
             if (!SelectionMath.bounds(s, 0f, 0f, r)) continue
             if (union == null) union = RectF(r) else union.union(r)
         }
-        for (e in elements) {
+        for (e in StickyFold.opened(elements)) {
             ElementGeometry.bounds(e, 0f, 0f, r)
             if (union == null) union = RectF(r) else union.union(r)
         }

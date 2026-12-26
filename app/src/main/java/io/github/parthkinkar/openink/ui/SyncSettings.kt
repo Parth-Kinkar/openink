@@ -291,7 +291,7 @@ fun DriveSyncCard() {
     if (confirmDisconnect) {
         AiConfirmDialog(
             "Stop syncing with Google Drive?",
-            "Your notebooks stay on this tablet, and everything already in Drive stays there. Openink's access to your Drive is withdrawn.",
+            "Your notebooks stay on this tablet, and everything already in Drive stays there. Openink's access to your Drive is withdrawn. If you connect this account again, notes you deleted on this tablet in the meantime move to Drive's bin.",
             "Disconnect",
             onConfirm = {
                 confirmDisconnect = false

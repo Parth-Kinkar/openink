@@ -242,6 +242,13 @@ private fun phasePalette(phase: FocusPhase, status: FocusStatus): PhasePalette {
     }
 }
 
+/** The chips' text: the time left, or what just finished (then there's no time to show). */
+internal fun focusChipLabel(state: FocusTimerUi) = when (state.status) {
+    FocusStatus.FOCUS_DONE -> "Focus done"
+    FocusStatus.BREAK_OVER -> "Break over"
+    else -> formatFocusClock(state.remainingSeconds)
+}
+
 internal fun formatFocusClock(seconds: Int): String {
     val clamped = seconds.coerceAtLeast(0)
     val h = clamped / 3600
@@ -1931,7 +1938,7 @@ fun EditorFocusChip(
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(pal.accent))
         Text(
-            formatFocusClock(state.remainingSeconds),
+            focusChipLabel(state),
             style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFeatureSettings = "tnum"),
             color = pal.onSoft,
             maxLines = 1,
@@ -1982,7 +1989,7 @@ fun LibraryFocusTopButton(
     ) {
         SymIcon(Sym.Timer, size = 18.dp, tint = if (active) pal.onSoft else c.textMuted)
         Text(
-            if (active) formatFocusClock(state.remainingSeconds) else "Focus",
+            if (active) focusChipLabel(state) else "Focus",
             style = OiType.Button.copy(fontSize = 13.5.sp, fontFeatureSettings = "tnum"),
             color = if (active) pal.onSoft else c.text,
             maxLines = 1,
@@ -2004,7 +2011,9 @@ fun SidebarFocusBar(
     val c = Oi.colors
     val pal = phasePalette(state.phase, state.status)
     val paused = state.status == FocusStatus.PAUSED
-    val title = "${if (paused) "Paused" else state.phase.label} · ${formatFocusClock(state.remainingSeconds)}"
+    val finished = state.status == FocusStatus.FOCUS_DONE || state.status == FocusStatus.BREAK_OVER
+    val title = if (finished) focusChipLabel(state)
+    else "${if (paused) "Paused" else state.phase.label} · ${formatFocusClock(state.remainingSeconds)}"
     val sub = buildString {
         append("${state.sessionIndex} of ${state.sessionsPerCycle}")
         state.linkedTask?.title?.takeIf { state.linkTasksEnabled && it.isNotBlank() }?.let {
@@ -2035,8 +2044,13 @@ fun SidebarFocusBar(
             Text(sub, style = OiType.Meta.copy(fontSize = 11.sp), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         OiIconButton(
-            sym = if (paused) Sym.PlayArrow else Sym.Pause,
-            contentDescription = if (paused) "Resume focus" else "Pause focus",
+            sym = if (paused || finished) Sym.PlayArrow else Sym.Pause,
+            contentDescription = when {
+                state.status == FocusStatus.FOCUS_DONE -> "Start break"
+                state.status == FocusStatus.BREAK_OVER -> "Start focus"
+                paused -> "Resume focus"
+                else -> "Pause focus"
+            },
             onClick = onPauseResume,
             size = 28.dp,
             iconSize = 16.dp,
@@ -2079,7 +2093,7 @@ fun RailFocusBadge(
             }
         }
         Text(
-            formatFocusClock(state.remainingSeconds),
+            focusChipLabel(state),
             style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, fontFeatureSettings = "tnum"),
             color = pal.onSoft,
             maxLines = 1,

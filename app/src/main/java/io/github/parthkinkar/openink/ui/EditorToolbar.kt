@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
+import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.LaserSettings
@@ -330,7 +333,8 @@ internal fun RightCluster(
             ClusterPanel(alignEnd = true, width = 264.dp, onDismiss = { panel = false }) {
                 if (onFocus != null) {
                     val fSub = if (focus != null && focus.status != FocusStatus.IDLE) {
-                        "${formatFocusClock(focus.remainingSeconds)} left · ${focus.phase.label}"
+                        if (focus.status == FocusStatus.FOCUS_DONE || focus.status == FocusStatus.BREAK_OVER) focusChipLabel(focus)
+                        else "${formatFocusClock(focus.remainingSeconds)} left · ${focus.phase.label}"
                     } else {
                         "Start ${focus?.focusMinutes ?: 25}-min session"
                     }
@@ -533,6 +537,8 @@ private fun PanelSwitchRow(sym: String, title: String, sub: String, on: Boolean,
 /** State and actions the toolbar needs. Grouped so the call site stays readable. */
 internal class ToolbarState(
     val tool: Tool, val onTool: (Tool) -> Unit,
+    /** The pen's button (or eraser end) is erasing right now: the eraser lights up, the tool stays picked. */
+    val penErasing: Boolean,
     val color: Color, val onColor: (Color) -> Unit,
     /** Preset pen colours; they follow the paper colour (light inks on dark paper). */
     val palette: List<Color>,
@@ -648,8 +654,14 @@ internal fun Toolbar(
                         onRuler(ruler.copy(on = !ruler.on))
                         if (!ruler.on) onRulerBar(true)
                     }) { outline -> ToolGlyph(id, outline) }
-                    else -> ToolButton(id.label, selected = mode != null && tool == mode, onClick = { if (mode != null) onTool(mode) }) { outline ->
-                        ToolGlyph(id, outline)
+                    else -> {
+                        val eraser = ToolId.ERASER in tools
+                        val current = mode != null && tool == mode
+                        // With the eraser hidden from the toolbar, the current tool's button shows it.
+                        val selected = if (penErasing && eraser) id == ToolId.ERASER else current
+                        ToolButton(id.label, selected, onClick = { if (mode != null) onTool(mode) }) { outline ->
+                            ToolGlyph(if (penErasing && !eraser && current) ToolId.ERASER else id, outline)
+                        }
                     }
                 }
             }
@@ -695,11 +707,12 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
 @Composable
 private fun ToolButton(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
     val c = Oi.colors
+    val glow by animateFloatAsState(if (selected) 1f else 0f, tween(140), label = "tool")
     BarButton(
         onClick = onClick,
         name = label,
         modifier = Modifier
-            .then(if (selected) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier)
+            .then(if (glow > 0f) Modifier.background(c.primarySoft.copy(alpha = glow), CircleShape).border(1.dp, c.primary.copy(alpha = glow), CircleShape) else Modifier)
             .semantics { contentDescription = label },
     ) {
         icon(if (selected) c.onPrimarySoft else c.text)
@@ -1071,7 +1084,18 @@ internal fun Color.inkAt(night: Boolean): Color = if (night && this != Color.Uns
 internal fun Color.pickedAt(night: Boolean): Color = if (night) Color(NightMode.pickedInk(toArgb())) else this
 
 /** How a surface of this colour (a text box's background, a note) shows on the page. */
-internal fun Color.shownAt(night: Boolean): Color = if (night) Color(NightMode.color(toArgb())) else this
+internal fun Color.fillAt(night: Boolean): Color = if (night) Color(NightMode.fill(toArgb())) else this
+
+/** Text on a fill of colour [fillArgb], as the document shows it. */
+internal fun Color.onFillAt(night: Boolean, fillArgb: Int): Color = if (night) Color(NightMode.onFill(toArgb(), fillArgb)) else this
+
+/** "Fold all" and "Open all" sticky notes, each only when there is something for it to do. */
+@Composable
+private fun FoldNotesItems(surface: InkSurfaceView, close: () -> Unit) {
+    val (open, folded) = remember { surface.stickyCounts() }
+    if (open > 0) OiMenuItem("Fold all sticky notes", Sym.StickyNote2, onClick = { close(); surface.foldAllStickies(true) })
+    if (folded > 0) OiMenuItem("Open all sticky notes", Sym.StickyNote2, onClick = { close(); surface.foldAllStickies(false) })
+}
 
 /** Menu for the infinite canvas: zoom to fit, background, export, clear. */
 @Composable
@@ -1087,6 +1111,7 @@ internal fun CanvasMenu(canvas: InfiniteCanvasView, onExport: () -> Unit, onEdit
             OiMenuItem("Zoom to fit all ink", Sym.AllOut, onClick = { canvas.zoomToFit(); open = false })
             OiMenuItem("Export…", Sym.IosShare, onClick = { open = false; onExport() })
             OiMenuItem("Canvas template…", Sym.Palette, onClick = { open = false; onEditTemplate() })
+            FoldNotesItems(canvas) { open = false }
             OiMenuDivider()
             OiMenuItem("Clear canvas", Sym.InkEraser, enabled = !canvas.isEmpty(), onClick = { confirmClear = true; open = false })
         }
@@ -1118,6 +1143,7 @@ internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExport: () -
             OiMenuLabel("Page ${pageIndex + 1} of $pageCount")
             OiMenuItem("Export…", Sym.IosShare, onClick = { open = false; onExport() })
             OiMenuItem("Page template…", Sym.Palette, onClick = { open = false; onEditTemplate() })
+            FoldNotesItems(canvas) { open = false }
             OiMenuDivider()
             OiMenuItem("Clear page", Sym.InkEraser, onClick = { confirmClear = true; open = false })
             OiMenuItem("Delete page", Sym.Delete, danger = true, enabled = pageCount > 1, onClick = { confirmDelete = true; open = false })

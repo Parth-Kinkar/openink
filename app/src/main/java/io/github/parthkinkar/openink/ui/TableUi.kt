@@ -90,6 +90,7 @@ import io.github.parthkinkar.openink.canvas.TableLooks
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.ElementPainter
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.Tables
 import io.github.parthkinkar.openink.model.TableElement
 import kotlin.math.roundToInt
@@ -415,9 +416,11 @@ internal fun TableCellEditOverlay(surface: InkSurfaceView, typing: TableTyping, 
     val geo = surface.tableCellScreen(typing.row, typing.col) ?: return
     val scale = surface.pxPerPt
     val cell = t.cell(typing.row, typing.col)
-    val back = cell.fillArgb ?: t.fillArgb ?: surface.currentPaperArgb()
+    val night = surface.showsNight(t.cx, t.cy)
+    val fill = cell.fillArgb ?: t.fillArgb
+    val back = fill?.let { Color(it).fillAt(night) } ?: Color(surface.currentPaperArgb()).let { if (night) Color(NightMode.color(it.toArgb())) else it }
     val style = TextStyle(
-        color = Color(cell.textArgb ?: t.textArgb),
+        color = Color(cell.textArgb ?: t.textArgb).let { if (fill == null) it.inkAt(night) else it.onFillAt(night, fill) },
         fontSize = with(density) { (t.fontSize * scale).toSp() },
         fontWeight = if (cell.bold || Tables.isHeader(t, typing.row, typing.col)) FontWeight.Bold else FontWeight.Normal,
         textAlign = when (cell.align) { "CENTER" -> TextAlign.Center; "RIGHT" -> TextAlign.Right; else -> TextAlign.Left },
@@ -430,7 +433,7 @@ internal fun TableCellEditOverlay(surface: InkSurfaceView, typing: TableTyping, 
             .width(with(density) { geo[2].toDp() })
             .heightIn(min = with(density) { geo[3].toDp() })
             .graphicsLayer { rotationZ = geo[4]; transformOrigin = TransformOrigin(0f, 0f) }
-            .background(Color(back))
+            .background(back)
             .border(2.dp, MaterialTheme.colorScheme.primary)
             .padding(with(density) { (Tables.CELL_PAD * scale).toDp() })
             .focusRequester(focus),

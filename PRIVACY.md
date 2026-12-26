@@ -46,6 +46,10 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 Settings → Google Drive → Disconnect withdraws access and forgets the account. Your notes stay on
 the device and in your Drive; delete the "Openink" folder there to remove the Drive copies.
+So that deleted notes don't come back if you connect the same account again, Openink keeps a list of
+the internal numbers of notes, folders and tags deleted on the device, with a scrambled code that
+recognises the account but doesn't contain its address. On connecting again, the Drive copies of those
+notes move to Drive's bin and the list is erased.
 
 Openink's use of information received from Google APIs follows the
 [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),

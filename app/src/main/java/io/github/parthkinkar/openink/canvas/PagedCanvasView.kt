@@ -126,6 +126,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
 
+    override fun currentPaperDark() = pages.getOrNull(currentPageIndex())?.let { paperDark(it.page) } ?: false
+
     /** Whether a page is dark by itself (not because of night mode): its PDF page, or its paper colour. */
     private fun paperDark(page: Page) = PdfTones.isDark(assetsDir, page.pdf) ?: NightMode.isDarkPaper(page.style.paperArgb)
 
@@ -730,7 +732,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             canvas.clipRect(0f, 0f, style.width, style.height)
             val bg = state.page.pdf
             val pdf = pdfPages
-            val night = nightOn(style.paperArgb)
+            val night = nightMode && !paperDark(state.page)
             NightMode.draw(canvas, night) {
                 PagePainter.drawPaper(canvas, style, background = if (bg != null && pdf != null) {
                     { c -> pdf.draw(c, bg, style.width, style.height) }

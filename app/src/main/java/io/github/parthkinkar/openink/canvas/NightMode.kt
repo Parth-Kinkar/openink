@@ -1,7 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
@@ -9,6 +8,8 @@ import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.ShapeElement
+import io.github.parthkinkar.openink.model.StickyElement
+import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.TextElement
 import java.util.WeakHashMap
 import kotlin.math.pow
@@ -19,9 +20,9 @@ import kotlin.math.roundToInt
  * is inverted but hues are kept (red stays reddish, blue stays bluish): an invert followed by a
  * 180° hue turn, squeezed into [PAPER]…[INK] so it's neither pure black nor pure white.
  *
- * Paper, PDF pages, sticky notes and tables go through that colour filter. Ink, shapes and text on
- * the bare page don't: a colour that reads well on dark paper is shown exactly as picked, and only
- * darker ones are lightened ([ink]).
+ * Paper and PDF pages go through that colour filter. Ink, shapes and text on the bare page don't: a
+ * colour that reads well on dark paper is shown exactly as picked, and only darker ones are
+ * lightened ([ink]). Sticky notes and other filled objects keep their colour, dimmed ([fill]).
  *
  * All of it happens on the way to the screen only. Nothing stored or exported changes.
  */
@@ -62,15 +63,17 @@ object NightMode {
     private val greyPaint by lazy { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(greyMatrix)) } }
     private val blackPaint by lazy { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(blackMatrix)) } }
 
+    private fun argb(a: Int, r: Int, g: Int, b: Int) = (a shl 24) or (r shl 16) or (g shl 8) or b
+
     /** How one colour looks in night mode (the same maths as the filter), keeping its alpha. */
     fun color(argb: Int): Int {
         val matrix = matrix
-        val r = Color.red(argb)
-        val g = Color.green(argb)
-        val b = Color.blue(argb)
+        val r = (argb shr 16 and 0xFF)
+        val g = (argb shr 8 and 0xFF)
+        val b = (argb and 0xFF)
         fun channel(row: Int) =
             (matrix[row * 5] * r + matrix[row * 5 + 1] * g + matrix[row * 5 + 2] * b + matrix[row * 5 + 4]).roundToInt().coerceIn(0, 255)
-        return Color.argb(Color.alpha(argb), channel(0), channel(1), channel(2))
+        return argb((argb ushr 24), channel(0), channel(1), channel(2))
     }
 
     /** The least contrast with the dark paper at which ink keeps its own colour. */
@@ -119,15 +122,56 @@ object NightMode {
         }
     }
 
-    /** Shapes and text on the bare page follow [ink]; null for objects that go through the filter. */
-    private fun inkElement(e: Element): Element? = when {
-        e is ShapeElement && e.fillArgb == null -> ink(e.strokeArgb).let { if (it == e.strokeArgb) e else e.copy(strokeArgb = it) }
-        e is TextElement && e.backgroundArgb == null -> ink(e.colorArgb).let { if (it == e.colorArgb) e else e.copy(colorArgb = it) }
+    // ---- Filled objects (sticky notes, tables, text boxes and shapes with a fill) --------------
+
+    /** White and near-white fills are paper: they turn dark like the page does. */
+    private fun isPaperLike(argb: Int) = minOf((argb shr 16 and 0xFF), (argb shr 8 and 0xFF), (argb and 0xFF)) >= 0xF0
+
+    /** A fill so dark that it would vanish on the night page: it turns light, as black ink does. */
+    private fun vanishes(argb: Int) = contrast(argb, PAPER_ARGB) < 1.35
+
+    /** How much of a fill's brightness stays: all of it for dark colours, 70% for bright ones. */
+    private fun dim(argb: Int) = 1.0 - 0.3 * ((luminance(argb) - 0.15) / 0.35).coerceIn(0.0, 1.0)
+
+    private fun scaled(argb: Int, by: Double) = argb(
+        (argb ushr 24), ((argb shr 16 and 0xFF) * by).roundToInt(), ((argb shr 8 and 0xFF) * by).roundToInt(), ((argb and 0xFF) * by).roundToInt(),
+    )
+
+    /** How a fill looks in night mode: the colour that was picked, dimmed so it doesn't glare. */
+    fun fill(argb: Int): Int = if (isPaperLike(argb) || vanishes(argb)) color(argb) else scaled(argb, dim(argb))
+
+    /** How text or a line of colour [argb] looks on a fill of colour [fillArgb], which is shown as [fill]. */
+    fun onFill(argb: Int, fillArgb: Int): Int = when {
+        isPaperLike(fillArgb) -> ink(argb)
+        vanishes(fillArgb) -> color(argb)
+        // Darker than its fill: dimmed as much as the fill, so it stays as readable as in the day.
+        luminance(argb) < luminance(fillArgb) -> scaled(argb, dim(fillArgb))
+        else -> argb
+    }
+
+    /** Objects drawn in their own night colours; null for objects that go through the filter. */
+    fun nightElement(e: Element): Element? = when (e) {
+        is ShapeElement -> e.copy(strokeArgb = ink(e.strokeArgb), fillArgb = e.fillArgb?.let(::fill))
+        is TextElement -> e.copy(
+            colorArgb = e.backgroundArgb?.let { onFill(e.colorArgb, it) } ?: ink(e.colorArgb),
+            backgroundArgb = e.backgroundArgb?.let(::fill),
+        )
+        is StickyElement -> e.copy(textArgb = onFill(e.textArgb, e.fillArgb), fillArgb = fill(e.fillArgb))
+        is TableElement -> {
+            fun on(argb: Int, fillArgb: Int?) = fillArgb?.let { onFill(argb, it) } ?: ink(argb)
+            e.copy(
+                borderArgb = on(e.borderArgb, e.fillArgb), textArgb = on(e.textArgb, e.fillArgb), fillArgb = e.fillArgb?.let(::fill),
+                cells = e.cells.map { c ->
+                    if (c.fillArgb == null && c.textArgb == null) c
+                    else c.copy(fillArgb = c.fillArgb?.let(::fill), textArgb = on(c.textArgb ?: e.textArgb, c.fillArgb ?: e.fillArgb))
+                },
+            )
+        }
         else -> null
     }
 
     fun isDarkPaper(argb: Int): Boolean =
-        0.299 * Color.red(argb) + 0.587 * Color.green(argb) + 0.114 * Color.blue(argb) < 128
+        0.299 * (argb shr 16 and 0xFF) + 0.587 * (argb shr 8 and 0xFF) + 0.114 * (argb and 0xFF) < 128
 
     /** Runs [content], through the night filter if [on] (drawn into a layer, then filtered). */
     inline fun draw(canvas: Canvas, on: Boolean, content: () -> Unit) {
@@ -144,19 +188,19 @@ object NightMode {
 
     /**
      * Draws objects in their order. In night mode, runs of them share one filtered layer; pictures
-     * are drawn unfiltered unless [invertPictures], shapes and text in their night ink.
+     * are drawn unfiltered unless [invertPictures], shapes, text, notes and tables in their night colours.
      */
     fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean, invertPictures: Boolean, drawOne: (Element) -> Unit) {
         var layer = -1
         for (e in elements) {
-            val ink = if (night) inkElement(e) else null
-            val filtered = night && ink == null && (invertPictures || e !is ImageElement)
+            val own = if (night) nightElement(e) else null
+            val filtered = night && own == null && (invertPictures || e !is ImageElement)
             if (filtered && layer < 0) layer = saveFiltered(canvas)
             if (!filtered && layer >= 0) {
                 canvas.restoreToCount(layer)
                 layer = -1
             }
-            drawOne(ink ?: e)
+            drawOne(own ?: e)
         }
         if (layer >= 0) canvas.restoreToCount(layer)
     }

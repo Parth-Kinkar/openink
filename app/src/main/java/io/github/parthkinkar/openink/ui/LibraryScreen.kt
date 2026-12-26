@@ -343,7 +343,13 @@ fun LibraryScreen(
                     },
                     focus = focus,
                     onFocusOpen = { focusCard = !focusCard },
-                    onFocusPauseResume = { if (focus.status == FocusStatus.PAUSED) app.focus.resume() else app.focus.pause() },
+                    onFocusPauseResume = {
+                        when (focus.status) {
+                            FocusStatus.PAUSED -> app.focus.resume()
+                            FocusStatus.FOCUS_DONE, FocusStatus.BREAK_OVER -> app.focus.start()
+                            else -> app.focus.pause()
+                        }
+                    },
                     onFocusSkip = { app.focus.skip() },
                 )
                 FocusSideCardPopup(focusCard, { focusCard = false }, focus, 264.dp)

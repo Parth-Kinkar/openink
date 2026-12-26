@@ -112,6 +112,8 @@ data class AppSettings(
     val nightInvertPictures: Boolean = false,
     /** Night mode shows light paper pure black instead of dark grey. */
     val nightBlackPaper: Boolean = false,
+    /** The dark app theme on true black instead of charcoal. */
+    val pureBlack: Boolean = false,
     /** Handwriting recognition and search (a model is downloaded from Google when switched on). */
     val handwritingOn: Boolean = false,
     /** Language tag of the handwriting model, e.g. "en-US". */
@@ -192,6 +194,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyNightBlack = booleanPreferencesKey("night_black_paper")
+    private val keyPureBlack = booleanPreferencesKey("pure_black")
     private val keyHandwriting = booleanPreferencesKey("ai_handwriting")
     private val keyLanguage = stringPreferencesKey("ai_language")
     private val keyPdfText = booleanPreferencesKey("ai_pdf_text")
@@ -248,6 +251,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             nightInvertPictures = this[keyNightPictures] ?: false,
             nightBlackPaper = this[keyNightBlack] ?: false,
+            pureBlack = this[keyPureBlack] ?: false,
             handwritingOn = this[keyHandwriting] ?: false,
             handwritingLanguage = this[keyLanguage] ?: "en-US",
             pdfTextOn = this[keyPdfText] ?: true,
@@ -350,6 +354,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
 
+    fun setPureBlack(on: Boolean) = save { it[keyPureBlack] = on }
     fun setNightBlackPaper(on: Boolean) = save { it[keyNightBlack] = on }
 
     fun setHandwritingOn(on: Boolean) = save { it[keyHandwriting] = on }

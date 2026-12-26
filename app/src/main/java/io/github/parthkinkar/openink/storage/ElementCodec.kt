@@ -30,6 +30,8 @@ object ElementCodec {
         JSONObject(text).optJSONArray("elements").objects().mapNotNull(::fromJson)
 
     private fun toJson(e: Element): JSONObject {
+        // Folded notes are stored with their open size, so older versions just show them open.
+        if (e is StickyElement && e.folded) return toJson(e.opened()).put("folded", true)
         val o = JSONObject()
             .put("id", e.id)
             .put("cx", e.cx.toDouble()).put("cy", e.cy.toDouble())
@@ -113,7 +115,7 @@ object ElementCodec {
                 bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),
                 underline = o.optBoolean("underline"), strike = o.optBoolean("strike"),
                 align = o.optString("align", "LEFT"), valign = o.optString("valign", "TOP"),
-            )
+            ).let { if (o.optBoolean("folded")) it.fold() else it }
             "table" -> {
                 fun floats(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } }.orEmpty()
                 val cols = floats("cols").ifEmpty { listOf(1f) }

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What sync remembers between runs (saved as `files/sync.json`). Only exists while Drive sync is
- * switched on; disconnecting deletes it.
+ * switched on; disconnecting deletes it (deletes not sent yet live on in [DeletedWhileOff]).
  */
 class SyncState(
     /** Google account the notes go to. */

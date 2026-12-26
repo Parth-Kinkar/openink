@@ -70,7 +70,10 @@ is about 47 MB; AI models are separate, optional downloads.
   saved. Pick colour, size, trail length and fade-out delay from its settings card
 - **Sticky notes**: coloured notes with a folded corner. Tap to place one (or drag to size it)
   and type; bold, italic, underline, strikethrough, horizontal and vertical alignment, font size,
-  fill and text colour. The note grows with its text; move, resize and rotate it with the lasso
+  fill and text colour. The note grows with its text; move, resize and rotate it with the lasso.
+  **Fold** a note into a small marker with the button in its corner and tap the marker to open it;
+  hold the pen above a marker to peek. Fold or open all notes at once from the page menu. Exports
+  show folded notes open
 - **Ruler**, alongside any tool: a straight edge, a protractor (180° or 360°) or a set square
   (60°/30°, 45°/45°, 30°/60°), in centimetres or inches at the page's real size. The pen and
   highlighter follow its edges and arcs for straight lines and circles, with a live length or angle
@@ -176,14 +179,15 @@ is about 47 MB; AI models are separate, optional downloads.
   and see which notes nothing links to. A **Related notes** panel does the same inside a notebook
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark, on dark grey or pure black.
   Colours that read well on dark paper stay exactly as you picked them, dark ones are lightened;
-  saved colours don't change
+  sticky notes, tables and other filled boxes keep their colour, dimmed. Dark PDF pages stay as they
+  are. Saved colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
 - **Finger taps**: tap the page with two fingers to undo and with three to redo, or give them another
   job (last tool, eraser, night mode, nothing). Some tablets keep three-finger touches for their own
   gestures; switch those off in Android's settings to use them here
 - **Button names**: hold the pen just above a button in a notebook to see what it does
-- Autosave, undo/redo, full-screen mode, app dark mode, view-only mode, an option to keep the
+- Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google
   Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that

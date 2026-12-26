@@ -146,7 +146,7 @@ fun StickyEditOverlay(
     val left = surface.screenX(e.cx - e.width / 2)
     val top = surface.screenY(e.cy - e.height / 2)
     val style = TextStyle(
-        color = Color(e.textArgb).shownAt(night),
+        color = Color(e.textArgb).onFillAt(night, e.fillArgb),
         fontSize = with(density) { (e.fontSize * scale).toSp() },
         fontWeight = if (e.bold) FontWeight.Bold else FontWeight.Normal,
         fontStyle = if (e.italic) FontStyle.Italic else FontStyle.Normal,
@@ -166,7 +166,7 @@ fun StickyEditOverlay(
             .width(with(density) { (e.width * scale).toDp() })
             .heightIn(min = with(density) { (e.baseHeight * scale).toDp() })
             .graphicsLayer { rotationZ = e.rotation; transformOrigin = TransformOrigin(0.5f, 0f) }
-            .background(Color(e.fillArgb).shownAt(night))
+            .background(Color(e.fillArgb).fillAt(night))
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
             .padding(with(density) { (StickyMeasure.pad(e) * scale).toDp() }),
         contentAlignment = when (e.valign) {
