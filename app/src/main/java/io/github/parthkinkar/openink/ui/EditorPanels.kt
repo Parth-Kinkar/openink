@@ -91,6 +91,7 @@ fun OverlayPanel(
     onClose: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     maxWidth: androidx.compose.ui.unit.Dp = 900.dp,
+    stylusPreviews: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -129,7 +130,7 @@ fun OverlayPanel(
                     OiIconButton(Sym.Close, "Close", onClose, size = 40.dp, iconSize = 20.dp)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
-                content()
+                if (stylusPreviews) StylusPreviewHost { content() } else content()
             }
         }
     }
@@ -278,6 +279,7 @@ fun PageManagerPanel(
     OverlayPanel(
         if (selecting) "${picked.size} selected" else "Pages (${pages.size})",
         onClose,
+        stylusPreviews = true,
         actions = {
             HeaderPill(
                 label = if (selecting) "Done" else "Select",
@@ -395,6 +397,14 @@ fun PageManagerPanel(
                                 .clip(coverShape)
                                 .background(c.desk)
                                 .border(if (ring) 2.5.dp else 1.dp, if (ring) c.primary else c.outline, coverShape)
+                                .stylusPreview("Page $number", enabled = !selecting && dragId == null && confirmDelete == null) {
+                                    val job = canvas.pageThumbnailJob(page.id) ?: return@stylusPreview null
+                                    val width = hoverPreviewWidth(page.style.width, page.style.height)
+                                    if (width == 0) return@stylusPreview null
+                                    withContext(thumbnailThread) {
+                                        job(thumbnailRenderer, width).asImageBitmap()
+                                    }
+                                }
                                 .clickable(enabled = dragId == null) {
                                     if (selecting) {
                                         picked = if (isPicked) picked - page.id else picked + page.id

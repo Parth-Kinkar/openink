@@ -300,7 +300,7 @@ fun LibraryScreen(
         )
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+    StylusPreviewHost(Modifier.background(c.bg)) {
         val wide = maxWidth >= 1000.dp
         val sidebar = wide && !settings.sidebarCollapsed
         val navPage = if (folder != null) LibraryPage.FOLDERS else page
@@ -522,7 +522,10 @@ fun LibraryScreen(
                 fun Modifier.entryGestures(e: Entry, shape: RoundedCornerShape): Modifier {
                     val dragging = e.key == dragKey
                     val dropHover = e is Entry.FolderEntry && e.folder.id == dropFolderId
-                    return this
+                    val preview = if (e is Entry.NotebookEntry) {
+                        Modifier.notebookStylusPreview(e.notebook, enabled = !selecting && dragKey == null && dialog == null)
+                    } else Modifier
+                    return this.then(preview)
                         .zIndex(if (dragging) 1f else 0f)
                         .graphicsLayer {
                             if (dropHover) { scaleX = 1.05f; scaleY = 1.05f }
@@ -729,7 +732,12 @@ fun LibraryScreen(
                                     full("jump") {
                                         val cardW = if (contentW >= 960.dp) (contentW - 32.dp) / 3 else 342.dp
                                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                            recents.forEach { n -> RecentCard(n, pathLabel(n.folderId), Modifier.width(cardW)) { openNotebook(n) } }
+                                            recents.forEach { n ->
+                                                RecentCard(
+                                                    n, pathLabel(n.folderId),
+                                                    Modifier.width(cardW).notebookStylusPreview(n, enabled = dialog == null && !selecting),
+                                                ) { openNotebook(n) }
+                                            }
                                         }
                                     }
                                     spacer("s1", 10.dp)
