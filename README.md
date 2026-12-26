@@ -7,6 +7,8 @@ Low-latency pressure-sensitive ink, notebooks with pages or an infinite canvas, 
 annotation, and AI summaries that run on the tablet itself. No subscriptions, no account
 needed, and your notes stay on your device.
 
+[Support Openink on Ko-fi](https://ko-fi.com/whydoiexist_20)
+
 > **Status: version 2.0**, a redesign of the whole app. It works day to day on the developer's tablet
 > (Moto Pad 60 Pro), the only device it has been tested on. Expect rough edges, and back up anything
 > important.
@@ -245,6 +247,11 @@ uses by `tools/fonts/build_fonts.py`.
 ## Contributing
 
 Bug reports and pull requests are welcome. Please open an issue first for larger changes.
+
+## Support
+
+Openink is free, without ads or subscriptions. If it helps you, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/whydoiexist_20).
 
 ## Licence
 

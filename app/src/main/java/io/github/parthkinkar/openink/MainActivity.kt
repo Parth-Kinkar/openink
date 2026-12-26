@@ -239,6 +239,10 @@ class MainActivity : ComponentActivity() {
                             if (made != null) { openNotebookId = null; folderId = made }
                         }
                     }
+                    io.github.parthkinkar.openink.ui.SupportOnce(
+                        settings, app.settings,
+                        quiet = notebookId == null && !showSettings && importRequest == null && folderImport == null && incomingPdfs.isEmpty() && !openTasks,
+                    )
                     io.github.parthkinkar.openink.ui.HoverNameHost()
                     if (showSettings) {
                         if (notebookId == null || fullSettings) {
