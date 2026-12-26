@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         (application as OpeninkApp).sync.requestSync(0)
+        (application as OpeninkApp).notesFolder.request(0)
         (application as OpeninkApp).todoist.onBackground()
     }
 

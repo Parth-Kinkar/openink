@@ -1,0 +1,279 @@
+package io.github.parthkinkar.openink
+
+import io.github.parthkinkar.openink.folder.FolderTree
+import io.github.parthkinkar.openink.folder.NotOffered
+import io.github.parthkinkar.openink.folder.NotesFolderEngine
+import io.github.parthkinkar.openink.folder.NotesFolderNames
+import io.github.parthkinkar.openink.folder.NotesFolderState
+import io.github.parthkinkar.openink.folder.NotesSource
+import io.github.parthkinkar.openink.folder.OtherTablet
+import io.github.parthkinkar.openink.folder.TreeItem
+import io.github.parthkinkar.openink.model.Folder
+import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.NotebookMeta
+import io.github.parthkinkar.openink.model.PageTemplate
+import io.github.parthkinkar.openink.storage.LibraryRepository
+import io.github.parthkinkar.openink.storage.NotebookZip
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.file.Files
+
+class NotesFolderTest {
+    private val base = Files.createTempDirectory("notes").toFile()
+    @After fun clean() { base.deleteRecursively() }
+
+    private class DiskTree(val root: File, val canMove: Boolean = true) : FolderTree {
+        var writes = 0
+        var failAfter = Int.MAX_VALUE
+        override val rootId: String = root.path
+        override fun list(folder: String) = (File(folder).listFiles() ?: throw IOException("gone")).map { TreeItem(it.path, it.name, it.isDirectory, it.length()) }
+        override fun createFolder(parent: String, name: String): String = File(parent, name).also { check(it.mkdir()) { "exists: $it" } }.path
+        override fun createFile(parent: String, name: String, write: (OutputStream) -> Unit): String {
+            if (writes >= failAfter) throw IOException("No space left")
+            writes++
+            return File(parent, name).also { check(!it.exists()); it.outputStream().use(write) }.path
+        }
+        override fun read(id: String) = File(id).inputStream()
+        override fun rename(id: String, name: String): String { if (!canMove) throw NotOffered("rename"); return to(id, File(File(id).parentFile, name)) }
+        override fun move(id: String, from: String, to: String): String { if (!canMove) throw NotOffered("move"); return to(id, File(to, File(id).name)) }
+        private fun to(id: String, target: File): String { check(!target.exists()) { "exists: $target" }; check(File(id).renameTo(target)); return target.path }
+        override fun delete(id: String) { check(File(id).deleteRecursively()) }
+    }
+
+    /** A tablet: its library, notebook files and engine. */
+    private inner class Tablet(val name: String) : NotesSource {
+        val dir = File(base, name)
+        var lib = LibraryRepository.State(emptyList(), emptyList())
+        var open: String? = null
+        var tasks = "{}"
+        var time = 1_800_000_000_000L
+        var pdfs = 0
+        fun add(id: String, title: String, folder: String? = null, at: Long = 1, text: String = title) {
+            lib = lib.copy(notebooks = lib.notebooks.filter { it.id != id } + NotebookMeta(id, title, folder, at, at, PageTemplate.BLANK, NotebookKind.PAGES))
+            File(dir, "$id/pages").mkdirs(); File(dir, "$id/notebook.json").writeText("{}"); File(dir, "$id/pages/p.ink").writeText(text)
+        }
+        fun asset(id: String, name: String, text: String) = File(dir, "$id/assets").run { mkdirs(); File(this, name).writeText(text) }
+        fun folder(id: String, name: String, parent: String? = null) { lib = lib.copy(folders = lib.folders.filter { it.id != id } + Folder(id, name, parent, 1)) }
+        fun ink(id: String) = File(dir, "$id/pages/p.ink").readText()
+        fun engine(tree: FolderTree) = NotesFolderEngine(tree, this, name, "Tab $name", File(base, "tmp-$name"), { time })
+        fun save(tree: FolderTree, st: NotesFolderState, full: Boolean = false) = runBlocking { engine(tree).save(st, full, {}) }
+
+        override fun library() = lib
+        override fun notebookDir(id: String) = File(dir, id)
+        override suspend fun zip(id: String, to: File, about: String) = NotebookZip.zip(File(dir, id), to, about)
+        override suspend fun pdf(id: String, to: File): Boolean { pdfs++; to.writeText("pdf of ${ink(id)}"); return true }
+        override fun writing(meta: NotebookMeta) = meta.id == open
+        override fun recording(id: String) = false
+        override fun extras() = mapOf("tasks.json" to tasks)
+        override suspend fun unzip(zip: File, id: String) = NotebookZip.unzip(zip, File(dir, id))
+        override suspend fun addFoldersAndTags(from: LibraryRepository.State) { lib = lib.copy(folders = (lib.folders + from.folders).distinctBy { it.id }) }
+        override suspend fun addNotebook(meta: NotebookMeta) { lib = lib.copy(notebooks = lib.notebooks + meta) }
+        override suspend fun mergeExtra(name: String, contents: String) { tasks = contents }
+        override suspend fun discard(id: String) { if (lib.notebook(id) == null) File(dir, id).deleteRecursively() }
+    }
+
+    private fun newFolder(name: String = "picked") = DiskTree(File(base, name).apply { mkdirs() })
+    private fun state() = NotesFolderState("tree", "Notes")
+    private fun DiskTree.files() = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSortedSet()
+    private val data = NotesFolderNames.DATA
+    private val one = "11111111-aaaa"
+    private val two = "22222222-bbbb"
+
+    private fun filled(): Tablet = Tablet("A").apply {
+        folder("f1", "Uni"); folder("f2", "Maths", "f1")
+        add(one, "Algebra", "f2"); asset(one, "book.pdf", "a book"); add(two, "Shopping")
+        tasks = "{\"t\":1}"
+    }
+
+    @Test fun savesAndRestoresOnANewTablet() {
+        for (canMove in listOf(true, false)) {
+            val tree = DiskTree(File(base, "p$canMove").apply { mkdirs() }, canMove)
+            val a = filled()
+            a.save(tree, state())
+            assertEquals(
+                sortedSetOf("Uni/Maths/Algebra.pdf", "Shopping.pdf", "$data/library.json", "$data/tasks.json",
+                    "$data/notebooks/$one/notebook.openink", "$data/notebooks/$one/assets/book.pdf", "$data/notebooks/$two/notebook.openink"),
+                tree.files(),
+            )
+            val b = Tablet("B$canMove")
+            val engine = b.engine(tree)
+            val found = engine.look()!!
+            assertEquals(2, found.missing.size); assertEquals("Tab A", found.deviceName)
+            assertTrue(runBlocking { engine.restore(found, false) { _, _ -> } }.isEmpty())
+            assertEquals("Algebra", b.ink(one)); assertEquals("a book", File(b.dir, "$one/assets/book.pdf").readText())
+            assertEquals("f2", b.lib.notebook(one)!!.folderId); assertEquals(1, b.lib.notebook(one)!!.modifiedAt); assertEquals("{\"t\":1}", b.tasks)
+            assertFalse(File(b.dir, "$one/about.json").exists())
+            // The new tablet goes on in the same folder without writing the notes again, and the old one notices.
+            val st = state().also { engine.adopt(it, found) }
+            b.save(tree, st)
+            assertEquals(0, b.pdfs)
+            assertTrue(runCatching { a.save(tree, state().also { it.takeOver = false }) }.exceptionOrNull() is OtherTablet)
+        }
+    }
+
+    @Test fun onlyWritesWhatChanged() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        var before = tree.writes
+        a.save(tree, NotesFolderState.parse(JSONObject(st.toJson().toString())))
+        assertEquals(before, tree.writes)
+        a.add(two, "Shopping", at = 5, text = "milk")
+        before = tree.writes
+        a.save(tree, st)
+        assertEquals(3, tree.writes - before) // notebook, PDF copy, library
+        // Something was deleted by hand: a full check brings it back.
+        File(tree.root, "$data/notebooks/$one/assets/book.pdf").delete()
+        a.save(tree, st, full = true)
+        assertTrue("$data/notebooks/$one/assets/book.pdf" in tree.files())
+        // A deleted picture or recording goes from the folder too.
+        File(a.dir, "$one/assets/book.pdf").delete()
+        a.save(tree, st)
+        assertFalse("$data/notebooks/$one/assets/book.pdf" in tree.files())
+    }
+
+    @Test fun pdfCopiesFollowTheLibrary() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        val drawn = a.pdfs
+        a.folder("f1", "School")
+        a.lib = a.lib.copy(notebooks = a.lib.notebooks.map { if (it.id == two) it.copy(title = "To: buy?") else it })
+        a.save(tree, st)
+        assertEquals(drawn, a.pdfs) // moved, not drawn again
+        assertTrue(tree.files().containsAll(listOf("School/Maths/Algebra.pdf", "To_ buy_.pdf")))
+        assertFalse(File(tree.root, "Uni").exists())
+        // While it's being written in, the PDF copy waits; the notes themselves don't.
+        a.open = two; a.add(two, "To: buy?", at = 9, text = "eggs")
+        assertTrue(a.save(tree, st))
+        assertEquals("pdf of Shopping", File(tree.root, "To_ buy_.pdf").readText())
+        assertEquals(9L, st.notebooks[two]!!.modifiedAt)
+        a.open = null
+        assertFalse(a.save(tree, st))
+        assertEquals("pdf of eggs", File(tree.root, "To_ buy_.pdf").readText())
+        st.pdfCopies = false
+        a.save(tree, st)
+        assertTrue(tree.files().all { it.startsWith(data) }); assertFalse(File(tree.root, "School").exists())
+        st.pdfCopies = true
+        a.save(tree, st)
+        assertTrue("School/Maths/Algebra.pdf" in tree.files())
+    }
+
+    @Test fun deletedNotebooksStayThirtyDays() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        a.lib = a.lib.copy(notebooks = a.lib.notebooks.filter { it.id != one })
+        File(a.dir, one).deleteRecursively()
+        a.save(tree, st)
+        assertTrue(tree.files().any { it.startsWith("Deleted/") && it.endsWith("Algebra/Algebra.pdf") })
+        assertFalse(File(tree.root, "Uni").exists())
+        // Undone.
+        val e = a.engine(tree)
+        runBlocking { e.undelete(e.deleted().single()) }
+        assertEquals("Algebra", a.ink(one)); assertEquals("a book", File(a.dir, "$one/assets/book.pdf").readText())
+        a.save(tree, st)
+        assertTrue("Uni/Maths/Algebra.pdf" in tree.files()); assertFalse(File(tree.root, "Deleted").exists())
+        // Deleted again, and 30 days on. Other things in there aren't ours to remove.
+        a.lib = a.lib.copy(notebooks = a.lib.notebooks.filter { it.id != one })
+        a.save(tree, st)
+        File(tree.root, "Deleted/2001-01-01 mine").apply { mkdirs(); File(this, "x").writeText("x") }
+        a.time += 30 * 86_400_000L
+        a.save(tree, st)
+        assertEquals(1, a.engine(tree).deleted().size)
+        a.time += 86_400_000L
+        a.save(tree, st)
+        assertEquals(listOf("2001-01-01 mine"), File(tree.root, "Deleted").list()!!.toList())
+    }
+
+    @Test fun leavesOtherFilesAlone() {
+        val tree = newFolder()
+        File(tree.root, "Shopping.pdf").writeText("mine")
+        val a = filled()
+        a.save(tree, state())
+        assertEquals("mine", File(tree.root, "Shopping.pdf").readText())
+        assertTrue("Openink/Shopping.pdf" in tree.files())
+        // Later, something of the user's under a name Openink wants.
+        File(tree.root, "Openink/New.pdf").writeText("mine too")
+        a.add("33333333-cccc", "New")
+        val st = state().also { s -> a.engine(tree).let { it.adopt(s, it.look()!!) } }
+        a.save(tree, st)
+        assertEquals("mine too", File(tree.root, "Openink/New.pdf").readText())
+        assertTrue("Openink/New (2).pdf" in tree.files())
+        // Syncthing's hidden marker doesn't make a folder "used".
+        val sync = newFolder("sync").also { File(it.root, ".stfolder").mkdir() }
+        a.save(sync, state())
+        assertTrue("Shopping.pdf" in sync.files())
+    }
+
+    @Test fun halfCopiedAndDamagedNotebooks() {
+        val tree = newFolder(); filled().save(tree, state())
+        File(tree.root, "$data/notebooks/$one/assets/book.pdf").delete()
+        File(tree.root, "$data/notebooks/$two/notebook.openink").let { it.writeBytes(it.readBytes().copyOf(60)) }
+        val b = Tablet("B"); val e = b.engine(tree); val found = e.look()!!
+        val failed = runBlocking { e.restore(found, false) { _, _ -> } }
+        assertEquals(setOf("Algebra", "Shopping"), failed.map { it.title }.toSet())
+        assertTrue(b.lib.notebooks.isEmpty()); assertTrue(b.dir.list().isNullOrEmpty())
+        assertEquals(listOf("Shopping"), runBlocking { e.restore(found, true) { _, _ -> } }.map { it.title })
+        assertEquals("Algebra", b.ink(one))
+        // Going on with this folder leaves the unreadable one where it is.
+        b.save(tree, state().also { e.adopt(it, found) })
+        assertTrue("$data/notebooks/$two/notebook.openink" in tree.files())
+        // Without library.json the notebooks still tell their own names and folders.
+        File(tree.root, "$data/library.json").writeText("{ half")
+        val c = Tablet("C"); val ce = c.engine(tree)
+        runBlocking { ce.restore(ce.look()!!, true) { _, _ -> } }
+        assertEquals("Algebra", c.lib.notebook(one)!!.title); assertEquals("Maths", c.lib.folder(c.lib.notebook(one)!!.folderId)!!.name)
+    }
+
+    @Test fun twoTabletsWithTheSameNotebook() {
+        val tree = newFolder(); val a = filled(); a.save(tree, state())
+        val b = Tablet("B"); b.add(one, "Algebra", at = 7, text = "other notes")
+        val e = b.engine(tree); val found = e.look()!!
+        assertEquals(listOf(one), found.different); assertEquals(listOf(two), found.missing)
+        runBlocking { e.restore(found, false) { _, _ -> } }
+        assertEquals("other notes", b.ink(one))
+        assertEquals("Algebra", b.ink(b.lib.notebooks.single { it.title == "Algebra (from folder)" }.id))
+        // Leaving them out keeps the folder's versions in "Deleted" instead of overwriting them.
+        val tree2 = newFolder("second"); a.save(tree2, state())
+        val d = Tablet("D"); d.add(one, "Algebra", at = 7, text = "mine")
+        val de = d.engine(tree2); val f2 = de.look()!!; val st = state()
+        de.setAside(st, f2, f2.missing + f2.different); de.adopt(st, f2, f2.missing + f2.different)
+        d.save(tree2, st)
+        assertEquals(setOf("Algebra", "Shopping"), d.engine(tree2).deleted().map { it.title }.toSet())
+        assertEquals("pdf of mine", File(tree2.root, "Algebra.pdf").readText())
+        // This tablet's own older copies aren't "different": its notes just go on.
+        a.add(two, "Shopping", at = 50, text = "newer")
+        assertEquals(0, newFolder("third").let { t -> a.save(t, state()); a.add(two, "Shopping", at = 60, text = "x"); a.engine(t).look()!!.news })
+    }
+
+    @Test fun aRunThatFailsLeavesTheOldFiles() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        val old = File(tree.root, "$data/notebooks/$two/notebook.openink").readBytes()
+        a.add(two, "Shopping", at = 5, text = "milk")
+        tree.failAfter = tree.writes
+        assertTrue(runCatching { a.save(tree, st) }.exceptionOrNull() is IOException)
+        assertTrue(old.contentEquals(File(tree.root, "$data/notebooks/$two/notebook.openink").readBytes()))
+        tree.failAfter = Int.MAX_VALUE
+        a.save(tree, st)
+        assertEquals("pdf of milk", File(tree.root, "Shopping.pdf").readText())
+        assertTrue(tree.files().none { it.endsWith(".part") })
+    }
+
+    @Test fun names() {
+        val lib = Tablet("N").apply {
+            folder("a", "Deleted"); folder("b", "Uni"); folder("c", "uni"); folder("d", "loop", "e"); folder("e", "loop2", "d")
+            add("n1", "Same"); add("n2", "same"); add("n3", " ..a/b:c.. ", "b"); add("n4", "", "c"); add("n5", "Lost", "d"); add("n6", "x", "a")
+        }.lib
+        val p = NotesFolderNames.plan(lib)
+        assertEquals(listOf("Same.pdf"), p["n1"]); assertEquals(listOf("same (2).pdf"), p["n2"])
+        assertEquals(listOf("Uni", "a_b_c.pdf"), p["n3"]); assertEquals(listOf("uni (2)", "Notebook.pdf"), p["n4"])
+        assertEquals(listOf("Lost n5.pdf"), p["n5"]); assertEquals(listOf("Deleted (2)", "x.pdf"), p["n6"])
+    }
+}

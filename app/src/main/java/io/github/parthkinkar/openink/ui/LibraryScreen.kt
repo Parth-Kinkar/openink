@@ -273,6 +273,8 @@ fun LibraryScreen(
         if (uri != null) onImportFolder(uri, currentId)
     }
 
+    val pickNotesFolder = rememberNotesFolderPicker()
+
     fun openNotebook(n: NotebookMeta) {
         contentHits[n.id]?.firstOrNull()?.takeIf { q.isNotEmpty() }?.let { SearchJump.pending = SearchJump.Target(q, it) }
         onOpenNotebook(n.id)
@@ -699,6 +701,7 @@ fun LibraryScreen(
                             onNotebook = { dialog = DialogState.NewNotebook(null, NotebookKind.PAGES) },
                             onPdf = { pickPdfs.launch(arrayOf("application/pdf")) },
                             onFolder = { dialog = DialogState.NewFolder(null) },
+                            notesFolder = { NotesFolderWelcome(pickNotesFolder) },
                         )
                         return@Column
                     }
@@ -1091,7 +1094,7 @@ private fun NoResults(q: String, recognitionOff: Boolean) {
 }
 
 @Composable
-private fun WelcomeEmpty(modifier: Modifier, onNotebook: () -> Unit, onPdf: () -> Unit, onFolder: () -> Unit) {
+private fun WelcomeEmpty(modifier: Modifier, onNotebook: () -> Unit, onPdf: () -> Unit, onFolder: () -> Unit, notesFolder: @Composable () -> Unit) {
     val c = Oi.colors
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(bottom = 60.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1103,6 +1106,7 @@ private fun WelcomeEmpty(modifier: Modifier, onNotebook: () -> Unit, onPdf: () -
                 OiButton("Import PDF", onPdf, kind = OiButtonKind.Secondary, sym = Sym.PictureAsPdf)
                 OiButton("New folder", onFolder, kind = OiButtonKind.Text, sym = Sym.CreateNewFolder)
             }
+            notesFolder()
             Text("Tip: share a PDF from any app to Openink to import it", style = OiType.Meta.copy(fontSize = OiType.Count.fontSize), color = c.textFaint)
         }
     }
@@ -1190,9 +1194,9 @@ private fun LibraryDialogs(
                     val inside = state.subtreeIds(t.id)
                     val nb = state.notebooks.count { it.folderId in inside }
                     val sub = inside.size - 1
-                    "Its ${if (sub == 1) "1 subfolder" else "$sub subfolders"} and ${if (nb == 1) "1 notebook" else "$nb notebooks"} are removed from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days."
+                    "Its ${if (sub == 1) "1 subfolder" else "$sub subfolders"} and ${if (nb == 1) "1 notebook" else "$nb notebooks"} are removed from this tablet. With Google Drive sync or a notes folder on, a copy stays there for 30 days."
                 }
-                is Target.NotebookItem -> "All its pages are removed from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days."
+                is Target.NotebookItem -> "All its pages are removed from this tablet. With Google Drive sync or a notes folder on, a copy stays there for 30 days."
             }
             DeleteDialog2("Delete “${t.name}”?", message, onDelete = {
                 when (t) {
@@ -1229,7 +1233,7 @@ private fun LibraryDialogs(
                     append("This removes ")
                     if (inside.isNotEmpty()) append(if (inside.size == 1) "1 folder and " else "${inside.size} folders and ")
                     append(if (nbTotal == 1) "1 notebook" else "$nbTotal notebooks")
-                    append(" from this tablet. With Google Drive sync on, Drive keeps a copy in its bin for 30 days.")
+                    append(" from this tablet. With Google Drive sync or a notes folder on, a copy stays there for 30 days.")
                 },
                 onDelete = { library.deleteItems(pickedFolders.map { it.id }, pickedNotebooks.map { it.id }); close(); endSelecting() },
                 onDismiss = close,

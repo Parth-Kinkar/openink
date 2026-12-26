@@ -112,6 +112,11 @@ is about 47 MB; AI models are separate, optional downloads.
   Interrupted uploads carry on where they stopped instead of starting over.
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
+- **Notes folder**: pick a folder on the tablet or an SD card and Openink also saves every notebook there by
+  itself, without any account, so Syncthing or a NAS app can pick it up. It holds the editable notes and,
+  if you like, a PDF copy of each in the same folders as in your library. Deleted notebooks stay there
+  for 30 days, and a new tablet gets everything back by picking the same folder. It's a backup: changes
+  made in the folder aren't read back, and two tablets can't share one folder
 - **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a
   border, rounded corners or transparency
 - **Page organizer**: thumbnails of every page; drag to reorder, insert, duplicate, delete,
@@ -194,7 +199,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google
   Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
   jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models
-  and sounds take, Clear cache, and which services can receive data and whether they're on.
+  and sounds take, Clear cache, which services can receive data and whether they're on, and the notes folder.
   A notebook keeps a short panel with the writing settings and a link to all of them
 - **Updates from inside the app**: Settings → About → Check for updates. **What's new** there lists what
   changed in each version, and **Send feedback** opens this project's issues page in your browser

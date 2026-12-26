@@ -1061,6 +1061,11 @@ private fun StorageAndPrivacyContent(
         }
 
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Notes folder")
+            Box(Modifier.flashScrollTarget(highlightedId == "notes_folder")) { NotesFolderCard(highlightedId == "notes_folder") }
+        }
+
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsSectionLabel("What leaves this tablet")
             SettingsGroup {
                 privacyServices.forEachIndexed { idx, svc ->
@@ -1231,6 +1236,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("focus_long_break", "Long break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes interval"),
     SettingsSearchEntry("focus_behaviour", "Auto-start breaks, screen awake, sound, vibrate, link tasks", "Focus › Behaviour & alerts", SettingsCategory.FOCUS, "notifications alarm end on time"),
     SettingsSearchEntry("storage_cache", "Storage used and clear cache", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "space disk mb gb thumbnails"),
+    SettingsSearchEntry("notes_folder", "Notes folder", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "backup back up restore save location directory syncthing nas sd card files deleted trash bin"),
     SettingsSearchEntry("privacy_services", "What leaves this tablet", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "drive todoist claude gemini huggingface github"),
     SettingsSearchEntry("privacy_policy", "Privacy policy", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "data legal browser"),
     SettingsSearchEntry("about_update", "Check for updates", "About › Version & updates", SettingsCategory.ABOUT, "version gpl github install"),

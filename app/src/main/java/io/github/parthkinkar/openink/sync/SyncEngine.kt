@@ -7,6 +7,7 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.storage.NotebookStore
+import io.github.parthkinkar.openink.storage.NotebookZip
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.graph.GraphStore
@@ -17,9 +18,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 /**
  * One sync run between this device and the user's Google Drive.
@@ -447,9 +445,9 @@ class SyncEngine(
         val stamp = meta.modifiedAt.toString()
         val zip = temp("$id-$stamp.openink")
         val dir = store.notebookDir(id)
-        if (!resuming("zip:$id", stamp, zip)) withContext(DiskDispatcher) { zipNotebook(dir, zip) }
+        if (!resuming("zip:$id", stamp, zip)) withContext(DiskDispatcher) { NotebookZip.zip(dir, zip) }
         // The progress total counted the unzipped files: use the zip's real size instead.
-        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && inZip(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
+        bytesTotal += zip.length() - dir.walkTopDown().filter { it.isFile && NotebookZip.holds(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
         val props = mapOf(KIND to "notebook", "notebookId" to id, "stamp" to stamp, "title" to meta.title.take(60))
         val uploaded = uploadOrCreate(known.zipId) { existing ->
             sendResumable(drive, "zip:$id", stamp, zip, "application/zip") {
@@ -589,7 +587,7 @@ class SyncEngine(
             if (known != null && known.zipId != null && meta.modifiedAt == known.localModifiedAt) continue
             estimated += meta.id
             val dir = store.notebookDir(meta.id)
-            bytesTotal += dir.walkTopDown().filter { it.isFile && inZip(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
+            bytesTotal += dir.walkTopDown().filter { it.isFile && NotebookZip.holds(it.relativeTo(dir).invariantSeparatorsPath) }.sumOf { it.length() }
             bytesTotal += store.assetsDir(meta.id).listFiles()?.filter { it.isFile && it.name !in known?.assets.orEmpty() }?.sumOf { it.length() } ?: 0
         }
     }
@@ -607,7 +605,7 @@ class SyncEngine(
         }
         val tmp = temp("$targetId.openink")
         drive.download(zip.id, tmp)
-        withContext(DiskDispatcher) { unzipNotebook(tmp, store.notebookDir(targetId)) }
+        withContext(DiskDispatcher) { NotebookZip.unzip(tmp, store.notebookDir(targetId)) }
         tmp.delete()
 
         val info = withContext(DiskDispatcher) { store.readInfo(targetId) }
@@ -650,40 +648,6 @@ class SyncEngine(
     // ---- Files -----------------------------------------------------------------------------
 
     private fun temp(name: String) = File(app.cacheDir, "sync").apply { mkdirs() }.let { File(it, name) }
-
-    /** Pictures, PDFs and the sound of recordings are uploaded on their own, not in the zip. */
-    private fun inZip(path: String) = !path.startsWith("assets/") && !path.startsWith("${NotebookStore.RECORDINGS}/")
-
-    /** Zips a notebook folder, leaving out assets and recordings (uploaded separately). */
-    private fun zipNotebook(dir: File, to: File) {
-        ZipOutputStream(to.outputStream().buffered()).use { out ->
-            dir.walkTopDown().filter { it.isFile }.forEach { file ->
-                val path = file.relativeTo(dir).invariantSeparatorsPath
-                if (!inZip(path)) return@forEach
-                out.putNextEntry(ZipEntry(path))
-                file.inputStream().use { it.copyTo(out) }
-                out.closeEntry()
-            }
-        }
-    }
-
-    /** Replaces a notebook folder's files (except assets and recordings) with the zip's contents. */
-    private fun unzipNotebook(zip: File, dir: File) {
-        dir.mkdirs()
-        dir.listFiles()?.filter { it.name != "assets" && it.name != NotebookStore.RECORDINGS }?.forEach { it.deleteRecursively() }
-        val root = dir.canonicalFile
-        ZipInputStream(zip.inputStream().buffered()).use { input ->
-            while (true) {
-                val entry = input.nextEntry ?: break
-                val target = File(dir, entry.name).canonicalFile
-                // Never write outside the notebook folder, whatever the zip says.
-                if (!target.path.startsWith(root.path + File.separator)) continue
-                if (entry.isDirectory) { target.mkdirs(); continue }
-                target.parentFile?.mkdirs()
-                target.outputStream().use { input.copyTo(it) }
-            }
-        }
-    }
 
     private fun pdfName(meta: NotebookMeta) = "${meta.title.ifBlank { "Notebook" }}.pdf"
 
