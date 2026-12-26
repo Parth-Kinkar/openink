@@ -1,3 +1,9 @@
+# 2.15.0
+- Notes folder: pick a folder in Settings > Storage & privacy, and Openink also saves every notebook there by itself. For Syncthing, a NAS or an SD card, without any account
+- PDF copies in the same folders as in your library, if you want them
+- New tablet? Pick the same folder ("Use a notes folder" on the empty library) and everything comes back
+- Notebooks you delete stay in the folder for 30 days: Settings > Storage & privacy > Deleted notebooks brings them back
+
 # 2.14.0
 - Links inside imported PDFs: tap an entry in a table of contents to jump there, and tap "Back to p. ..." at the bottom left to return
 - The pen opens PDF links too, with a quick tap. Writing, underlining and highlighting over a link work as before. Can be switched off in Settings > Notebooks

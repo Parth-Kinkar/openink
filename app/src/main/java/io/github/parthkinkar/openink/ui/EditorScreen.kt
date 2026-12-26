@@ -863,6 +863,7 @@ fun EditorScreen(
         onDispose {
             OpenNotebooks.ids -= notebookId
             app.ai.requestIndex() // read what was written
+            app.notesFolder.request(io.github.parthkinkar.openink.folder.NotesFolderManager.CLOSE_DELAY_MS)
         }
     }
 

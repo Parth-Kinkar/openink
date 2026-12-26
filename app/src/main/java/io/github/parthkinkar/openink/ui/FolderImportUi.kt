@@ -177,7 +177,7 @@ private fun FolderList(root: ScannedFolder, others: Int) {
 }
 
 @Composable
-private fun ImportListBox(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+internal fun ImportListBox(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val c = Oi.colors
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(c.field).border(1.dp, c.outline, shape)) {
@@ -199,6 +199,6 @@ private fun ListLine(sym: String, name: String, note: String, depth: Int) {
     }
 }
 
-private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
 private const val ROOM_LEFT = 300L * 1024 * 1024

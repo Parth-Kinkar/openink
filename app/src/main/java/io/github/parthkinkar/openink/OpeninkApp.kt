@@ -35,6 +35,10 @@ class OpeninkApp : Application() {
     lateinit var sync: SyncManager
         private set
 
+    /** Optional copy of all notes in a folder the user picked. */
+    lateinit var notesFolder: io.github.parthkinkar.openink.folder.NotesFolderManager
+        private set
+
     /** Optional Todoist sync of the to-do list. */
     lateinit var todoist: io.github.parthkinkar.openink.tasks.TodoistManager
         private set
@@ -106,6 +110,7 @@ class OpeninkApp : Application() {
         focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
         recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
         recordings.recover()
+        notesFolder = io.github.parthkinkar.openink.folder.NotesFolderManager(this, appScope)
         library.onItemsDeleted = { ids -> sync.itemsDeleted(ids) }
         library.onNotebooksDeleted = { ids ->
             sync.notebooksDeleted(ids)

@@ -22,6 +22,7 @@ import io.github.parthkinkar.openink.canvas.SelectionMath
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.PdfBackground
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.Paper
 import io.github.parthkinkar.openink.storage.NotebookStore
@@ -88,6 +89,22 @@ object PdfExporter {
                 }
             }
         }
+    }
+
+    /**
+     * The imported PDF itself when notebook [id] is exactly that: all its pages in order, nothing
+     * written or changed. Far smaller than an export, and its text and links still work.
+     */
+    fun untouchedOriginal(store: NotebookStore, id: String, info: NotebookStore.Info): File? {
+        val asset = info.pages.firstOrNull()?.pdf?.asset ?: return null
+        val same = info.pages.withIndex().all { (i, page) ->
+            page.pdf == PdfBackground(asset, i) && page.style == PageStyle(customWidth = page.style.customWidth, customHeight = page.style.customHeight)
+        }
+        if (!same) return null
+        val file = File(store.assetsDir(id), asset)
+        val count = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> android.graphics.pdf.PdfRenderer(fd).use { it.pageCount } }
+        if (count != info.pages.size) return null
+        return file.takeIf { info.pages.all { store.readPageElements(id, it.id).isEmpty() && store.readStrokes(id, it.id).isEmpty() } }
     }
 
     /**

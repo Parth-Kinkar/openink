@@ -12,6 +12,7 @@ device. They leave it only in these cases:
 
 - **You export, share or copy something.** It goes where you send it.
 - **You switch on Google Drive sync** (see below).
+- **You choose a notes folder** (see below): a copy of your notes is then kept outside the app's private storage.
 - **You use cloud AI with your own key** (see below): only what you summarise or explain.
 - **You open a link** from your notes: the address goes to the browser or mail app that opens it.
 - **Android's own device backup is on.** Android may then include app data in the backup in your
@@ -27,8 +28,22 @@ Google Drive sync.
 Audio recordings are made only when you tap Record in a notebook, and Android shows its microphone
 sign while one runs, also when you leave the app or the screen is off. The sound is stored with the
 notebook on your device. It leaves the device only if you share it, or if you connect Google Drive
-and also switch on **Sync recordings** (off by default). Openink doesn't turn the sound into text or
+and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text or
 analyse it. Ask the people you record; the law may require it.
+
+## Notes folder (optional, off by default)
+
+If you choose a folder in Settings → Storage & privacy or on the empty library, Openink keeps a copy
+of your notebooks there: the notes, imported files, recordings, folders, tags, to-do list, the key
+terms you hid in the graph, and PDF copies if you want them. It also writes the tablet's model name
+and a random number there, to notice when another tablet uses the same folder.
+
+- Openink can open only the folder you chose, and sends nothing over the internet for this.
+- The copy isn't encrypted. Other apps that may read your files can read it, and if another app syncs
+  that folder (such as Syncthing or a cloud app), that app's own rules apply.
+- Deleted notebooks stay in the folder's "Deleted" folder for 30 days and are then removed.
+- "Stop using this folder" ends the saving and gives up access. The files stay there, also when you
+  uninstall Openink; delete them yourself if you don't want them any more.
 
 ## Google Drive sync (optional, off by default)
 
@@ -151,8 +166,8 @@ never uploaded or synced.
 
 Internet and network state (Drive sync, Todoist sync, update checks, model and focus sound downloads, and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
-WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer; and a running recording), the microphone (only for audio recordings; Android asks you the first time you tap Record; while one runs, a microphone foreground service with a notification keeps it going), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
-PDFs and your own sound files are chosen through Android's pickers, so Openink asks for no storage permission.
+WorkManager needs to run those syncs, the notes folder and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer; and a running recording), the microphone (only for audio recordings; Android asks you the first time you tap Record; while one runs, a microphone foreground service with a notification keeps it going), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
+PDFs, your own sound files and the notes folder are chosen through Android's pickers, so Openink asks for no storage permission.
 
 ## Removing your data
 
