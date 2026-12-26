@@ -121,7 +121,7 @@ class ClipboardHistory(private val root: File) {
         val pictures = AssetCache(assets).blocking
         for (e in elements) ElementPainter.draw(canvas, e, pictures)
         val renderer = Brushes.createOffscreenRenderer()
-        for (stroke in strokes) renderer.draw(canvas, stroke, m)
+        io.github.parthkinkar.openink.canvas.InkOrder.draw(canvas, strokes, dark = false) { renderer.draw(canvas, it, m) }
         return bitmap
     }
 

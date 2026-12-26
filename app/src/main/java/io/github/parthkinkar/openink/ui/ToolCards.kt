@@ -439,6 +439,8 @@ internal fun PenCardContent(
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
     pressure: Boolean, onPressure: (Boolean) -> Unit,
     scribble: Boolean, onScribble: (Boolean) -> Unit,
+    hold: Boolean, onHold: (Boolean) -> Unit,
+    smoothing: Int, onSmoothing: (Int) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
@@ -459,8 +461,18 @@ internal fun PenCardContent(
             }
         }
     }
+    // Its own value while sliding, so the thumb follows the finger (saving takes a moment).
+    var level by remember { mutableStateOf(smoothing) }
+    val setLevel = { v: Int -> if (v != level) { level = v; onSmoothing(v) } }
+    CardLabel(if (level == 0) "Steady lines · off" else "Steady lines · $level")
+    StepSlider(
+        level / 10f, { setLevel((it * 10).roundToInt()) }, { setLevel((level - 1).coerceAtLeast(0)) }, { setLevel((level + 1).coerceAtMost(10)) },
+        minusEnabled = level > 0, plusEnabled = level < 10, steps = 9, minusLabel = "Less steady", plusLabel = "Steadier",
+    )
+    CardHint("Evens out small shakes. The ink trails a little behind the pen.")
     SwitchRow("Pressure", "Press harder for a thicker line", on = pressure, onChange = onPressure)
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
+    SwitchRow("Hold to straighten", "Keep the pen still at the end of a line", on = hold, onChange = onHold)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
@@ -472,6 +484,8 @@ internal fun PenCardContent(
 internal fun HighlighterCardContent(
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
+    straight: Boolean, onStraight: (Boolean) -> Unit,
+    hold: Boolean, onHold: (Boolean) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     PreviewWell {
@@ -481,7 +495,9 @@ internal fun HighlighterCardContent(
     }
     WidthBlock("Thickness", WidthKind.HIGHLIGHTER, presets, showPresets = true, onChange = onWidths)
     CardDivider()
-    CardHint("Highlighter ink stays translucent behind dark writing and printed PDFs.")
+    SwitchRow("Straight lines", "Always draw a straight line, level or upright when nearly so", on = straight, onChange = onStraight)
+    if (!straight) SwitchRow("Hold to straighten", "Keep the pen still at the end of a line", on = hold, onChange = onHold)
+    CardHint("Highlighter always goes under pen ink and printed text.")
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })

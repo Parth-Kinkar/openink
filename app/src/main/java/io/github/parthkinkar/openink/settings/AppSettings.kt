@@ -77,6 +77,7 @@ enum class ToolId(val label: String) {
     RULER("Ruler"),
     CLIPBOARD("Clipboard"),
     TABLE("Table"),
+    SPACE("Insert space"),
 }
 
 data class AppSettings(
@@ -93,6 +94,12 @@ data class AppSettings(
     val scribbleToErase: Boolean = false,
     /** The pen's width follows how hard it's pressed. */
     val penPressure: Boolean = true,
+    /** The highlighter draws a straight line from where it starts to where the pen is. */
+    val straightHighlighter: Boolean = false,
+    /** Holding the pen still at the end of a nearly straight line makes it straight (pen and highlighter). */
+    val holdToStraighten: Boolean = true,
+    /** How much the pen's shakes are evened out: 0 (off) to 10. */
+    val penSmoothing: Int = 0,
     /** Addresses the user marked "Not a link" (as Links.key), on this tablet. */
     val ignoredLinks: Set<String> = emptySet(),
     /** Tapping the page with two or three fingers does [twoFingerTap] / [threeFingerTap]. */
@@ -175,6 +182,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyPenPressure = booleanPreferencesKey("pen_pressure")
+    private val keyStraightHighlighter = booleanPreferencesKey("straight_highlighter")
+    private val keyHoldStraight = booleanPreferencesKey("hold_to_straighten")
+    private val keyPenSmoothing = androidx.datastore.preferences.core.intPreferencesKey("pen_smoothing")
     private val keyIgnoredLinks = stringPreferencesKey("ignored_links")
     private val keyFingerTaps = booleanPreferencesKey("finger_taps")
     private val keyTwoFingerTap = stringPreferencesKey("two_finger_tap")
@@ -228,6 +238,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             eraserBackToPen = this[keyEraserBack] ?: true,
             scribbleToErase = this[keyScribble] ?: false,
             penPressure = this[keyPenPressure] ?: true,
+            straightHighlighter = this[keyStraightHighlighter] ?: false,
+            holdToStraighten = this[keyHoldStraight] ?: true,
+            penSmoothing = (this[keyPenSmoothing] ?: 0).coerceIn(0, 10),
             ignoredLinks = this[keyIgnoredLinks].orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
             fingerTaps = this[keyFingerTaps] ?: true,
             twoFingerTap = TapAction.entries.firstOrNull { it.name == this[keyTwoFingerTap] } ?: TapAction.UNDO,
@@ -315,6 +328,12 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
 
     fun setPenPressure(on: Boolean) = save { it[keyPenPressure] = on }
+
+    fun setStraightHighlighter(on: Boolean) = save { it[keyStraightHighlighter] = on }
+
+    fun setHoldToStraighten(on: Boolean) = save { it[keyHoldStraight] = on }
+
+    fun setPenSmoothing(level: Int) = save { it[keyPenSmoothing] = level.coerceIn(0, 10) }
 
     /** "Not a link" for one address ([key] = Links.key). */
     fun ignoreLink(key: String) = save { it[keyIgnoredLinks] = (it[keyIgnoredLinks].orEmpty().split('\n').filter(String::isNotEmpty) + key).distinct().joinToString("\n") }

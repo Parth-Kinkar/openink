@@ -199,6 +199,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      */
     protected abstract fun backgroundPainter(area: RectF): (Canvas, Float) -> Unit
 
+    /** Whether the paper (or PDF page) at a document point is dark by itself, without night mode. */
+    protected open fun paperDarkAt(docX: Float, docY: Float): Boolean = NightMode.isDarkPaper(paperArgbAt(docX, docY))
+
+    /** Whether what's at a document point looks dark on screen. */
+    private fun looksDark(docX: Float, docY: Float) = paperDarkAt(docX, docY) != showsNight(docX, docY)
+
+    /**
+     * Page notebooks: puts [strokes] and [elements] (in page coordinates) on a new page right after
+     * page [key], and returns how to undo and redo that. Null where there are no pages.
+     */
+    protected open fun splitToNewPage(key: String, strokes: List<Stroke>, elements: List<Element>): StructureUndo? = null
+
     /** Called after a region's strokes changed, before listeners hear about it (to refresh caches). */
     protected open fun onRegionContentChanged(key: String) {}
 
@@ -534,6 +546,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawTableOverlay(canvas)
             drawCrop(canvas)
             drawShapePreview(canvas)
+            drawSpace(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
             }
@@ -679,12 +692,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
     /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
-    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || isSelecting
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -741,6 +754,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.TEXT_HANDLE -> moveTextHandle(event)
                 Mode.LASER -> moveLaser(event)
                 Mode.TABLE -> moveTable(event)
+                Mode.LINE -> moveLine(event)
+                Mode.SPACE -> moveSpace(event)
                 Mode.IDLE, Mode.BLOCKED -> Unit
             }
 
@@ -840,6 +855,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             tool == Tool.TEXT || tool == Tool.STICKY -> startTextTap(event, index, stylus)
             tool == Tool.LASER -> startLaser(event, index, stylus)
             tool == Tool.TABLE -> startTable(event, index, stylus)
+            tool == Tool.SPACE -> startSpace(event, index, stylus)
             else -> startDraw(event, index, stylus)
         }
     }
@@ -874,13 +890,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * moved onto the ruler's edge. Pressure and tilt are kept. The caller recycles it.
      */
     private fun snappedEvent(event: MotionEvent, index: Int, action: Int, snap: RulerSnap): MotionEvent {
+        val ev = mappedEvent(event, index, action) { c, _ ->
+            snap.project(c.x, c.y, rulerPt)
+            c.x = rulerPt[0]
+            c.y = rulerPt[1]
+        }
+        // The readout follows the last point.
+        snap.track(rulerPt[0], rulerPt[1])
+        rulerLayer.snap = snap
+        rulerLayer.readoutX = rulerPt[0]
+        rulerLayer.readoutY = rulerPt[1]
+        rulerLayer.invalidate()
+        return ev
+    }
+
+    /** A copy of [event] with only pointer [index], every sample (oldest first, with its time) changed by [put]. The caller recycles it. */
+    private inline fun mappedEvent(event: MotionEvent, index: Int, action: Int, put: (MotionEvent.PointerCoords, Long) -> Unit): MotionEvent {
         val props = arrayOf(MotionEvent.PointerProperties().also { event.getPointerProperties(index, it) })
         val c = MotionEvent.PointerCoords()
-        fun put(target: MotionEvent.PointerCoords) {
-            snap.project(target.x, target.y, rulerPt)
-            target.x = rulerPt[0]
-            target.y = rulerPt[1]
-        }
         val history = event.historySize
         val first = MotionEvent.PointerCoords()
         val firstTime: Long
@@ -891,27 +918,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             event.getPointerCoords(index, first)
             firstTime = event.eventTime
         }
-        put(first)
+        put(first, firstTime)
         val ev = MotionEvent.obtain(
             event.downTime, firstTime, action, 1, props, arrayOf(first), event.metaState, event.buttonState,
             event.xPrecision, event.yPrecision, event.deviceId, 0, event.source, event.flags,
         )
         for (h in 1 until history) {
             event.getHistoricalPointerCoords(index, h, c)
-            put(c)
+            put(c, event.getHistoricalEventTime(h))
             ev.addBatch(event.getHistoricalEventTime(h), arrayOf(c), event.metaState)
         }
         if (history > 0) {
             event.getPointerCoords(index, c)
-            put(c)
+            put(c, event.eventTime)
             ev.addBatch(event.eventTime, arrayOf(c), event.metaState)
         }
-        // The readout follows the last point.
-        snap.track(rulerPt[0], rulerPt[1])
-        rulerLayer.snap = snap
-        rulerLayer.readoutX = rulerPt[0]
-        rulerLayer.readoutY = rulerPt[1]
-        rulerLayer.invalidate()
         return ev
     }
 
@@ -1524,6 +1545,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             rulerPt[0] = event.getX(index); rulerPt[1] = event.getY(index)
         }
         val region = regionForNewStroke(toDocX(rulerPt[0]), toDocY(rulerPt[1])) ?: return
+        if (straightHighlighter && tool == Tool.HIGHLIGHTER && snap == null) {
+            activePointerId = event.getPointerId(index)
+            activeIsStylus = stylus
+            beginLine(region.key, toDocX(rulerPt[0]), toDocY(rulerPt[1]), toDocX(rulerPt[0]), toDocY(rulerPt[1]), brush, 0f, InputToolType.MOUSE, StraightLines.SNAP_DEGREES, recordClock?.invoke())
+            return
+        }
         val screenToDoc = Matrix().also { docToScreen.invert(it) }
         val strokeToDoc = Matrix().apply { setTranslate(region.originX, region.originY) }
 
@@ -1547,6 +1574,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (scribbleToErase && tool == Tool.PEN && snap == null) scribbleStrokes += id
         activeStrokeId = id
         mode = Mode.DRAW
+        stabilizer = if (penSmoothing > 0 && tool == Tool.PEN && snap == null) Stabilizer(penSmoothing, event.getX(index), event.getY(index), event.eventTime) else null
+        steadyPressure = event.getPressure(index)
+        drawnCount = 0
+        if (snap == null) {
+            noteDrawn(event, index)
+            holdX = event.getX(index); holdY = event.getY(index)
+            if (holdToStraighten) postDelayed(holdStill, HOLD_MS)
+        }
     }
 
     private fun moveDraw(event: MotionEvent) {
@@ -1559,12 +1594,359 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
             return
         }
+        if (holdToStraighten) {
+            noteDrawn(event, index)
+            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) > HOLD_SLOP_DP * density) {
+                holdX = event.getX(index); holdY = event.getY(index)
+                removeCallbacks(holdStill)
+                postDelayed(holdStill, HOLD_MS)
+            }
+        }
+        stabilizer?.let { steady ->
+            // No prediction: it would run ahead of ink that trails on purpose.
+            steadyPressure = event.getPressure(index)
+            val ev = mappedEvent(event, index, MotionEvent.ACTION_MOVE) { c, t -> steady.step(c.x, c.y, t); c.x = steady.x; c.y = steady.y }
+            try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
+            return
+        }
         predictor.record(event)
         val prediction = predictor.predict()
         try {
             inProgressLayer.addToStroke(event, activePointerId, id, prediction)
         } finally {
             prediction?.recycle()
+        }
+    }
+
+    // Steady pen lines
+
+    /** How much the pen's shakes are evened out: 0 (off) to [Stabilizer.MAX]. The ink trails a little behind the pen. */
+    var penSmoothing = 0
+    private var stabilizer: Stabilizer? = null
+    /** The last pressure while drawing: a lifting pen reports almost none, which would end in a thin tail. */
+    private var steadyPressure = 1f
+
+    /** The pen lifts: the trailing ink glides to where it is, instead of jumping there. */
+    private fun catchUp(steady: Stabilizer, event: MotionEvent, id: InProgressStrokeId) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        val x = event.getX(index)
+        val y = event.getY(index)
+        for (i in 0 until CATCH_UP_STEPS) {
+            val ev = mappedEvent(event, index, MotionEvent.ACTION_MOVE) { c, _ -> steady.pull(x, y, 0.35f); c.x = steady.x; c.y = steady.y; c.pressure = steadyPressure }
+            try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
+        }
+    }
+
+    // Straight lines: the highlighter's switch, and holding the pen still at the end of a line
+
+    /** The highlighter always draws a straight line from where it starts to where the pen is. */
+    var straightHighlighter = false
+    /** Holding the pen still at the end of a nearly straight line makes it straight. */
+    var holdToStraighten = false
+
+    /** The stroke being drawn, in document coordinates (for [holdStill]). */
+    private var drawnXs = FloatArray(256)
+    private var drawnYs = FloatArray(256)
+    private var drawnPressure = FloatArray(256)
+    private var drawnCount = 0
+    private var holdX = 0f
+    private var holdY = 0f
+
+    private fun noteDrawn(event: MotionEvent, index: Int) {
+        if (drawnCount == drawnXs.size) {
+            drawnXs = drawnXs.copyOf(drawnCount * 2); drawnYs = drawnYs.copyOf(drawnCount * 2); drawnPressure = drawnPressure.copyOf(drawnCount * 2)
+        }
+        drawnXs[drawnCount] = toDocX(event.getX(index))
+        drawnYs[drawnCount] = toDocY(event.getY(index))
+        drawnPressure[drawnCount] = event.getPressure(index)
+        drawnCount++
+    }
+
+    private val holdStill = Runnable {
+        val id = activeStrokeId ?: return@Runnable
+        if (mode != Mode.DRAW || rulerSnap != null) return@Runnable
+        if (!StraightLines.isNearlyStraight(drawnXs, drawnYs, drawnCount, HOLD_MIN_LENGTH_DP * density / scale)) return@Runnable
+        val key = strokeRegions.remove(id) ?: return@Runnable
+        val mark = strokeMarks.remove(id)
+        strokeBrushes.remove(id)
+        scribbleStrokes.remove(id)
+        inProgressLayer.cancelStroke(id, null)
+        activeStrokeId = null
+        // Its width: the pressure it was mostly drawn with.
+        val pressure = drawnPressure.copyOf(drawnCount).also { it.sort() }[drawnCount / 2].coerceIn(0f, 1f)
+        beginLine(
+            key, drawnXs[0], drawnYs[0], drawnXs[drawnCount - 1], drawnYs[drawnCount - 1], brush, pressure,
+            if (activeIsStylus) InputToolType.STYLUS else InputToolType.TOUCH, HOLD_SNAP_DEGREES, mark,
+        )
+        lineHeld = true
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** A straight line being drawn (document coordinates); its end follows the pen. */
+    private class Line(
+        val key: String, val x0: Float, val y0: Float, var x1: Float, var y1: Float,
+        val brush: Brush, val pressure: Float, val toolType: InputToolType, val snap: Float, val mark: InkMark?,
+    )
+    private var line: Line? = null
+    private var lineStroke: Stroke? = null
+    /** The line came from holding still: its end stays until the pen really moves on. */
+    private var lineHeld = false
+
+    private fun beginLine(key: String, x0: Float, y0: Float, x1: Float, y1: Float, brush: Brush, pressure: Float, toolType: InputToolType, snap: Float, mark: InkMark?) {
+        line = Line(key, x0, y0, x1, y1, brush, pressure, toolType, snap, mark)
+        lineHeld = false
+        lineStroke = null
+        mode = Mode.LINE
+        updateLine(x1, y1)
+    }
+
+    private fun updateLine(x: Float, y: Float) {
+        val l = line ?: return
+        val end = StraightLines.snapEnd(l.x0, l.y0, x, y, l.snap)
+        l.x1 = end.first
+        l.y1 = end.second
+        lineStroke = buildLine(l)
+        redraw()
+    }
+
+    private fun moveLine(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        if (lineHeld) {
+            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) <= HOLD_SLOP_DP * density * 2) return
+            lineHeld = false
+        }
+        updateLine(toDocX(event.getX(index)), toDocY(event.getY(index)))
+    }
+
+    /** Points every few points of length, so parts of it can be erased or selected like any stroke. */
+    private fun buildLine(l: Line): Stroke? {
+        val (ox, oy) = regionOrigin(l.key) ?: return null
+        val length = hypot(l.x1 - l.x0, l.y1 - l.y0)
+        val n = (length / LINE_STEP_PT).roundToInt().coerceIn(1, 600)
+        if (length * scale < MIN_LINE_DP * density) return null
+        return runCatching {
+            val batch = MutableStrokeInputBatch()
+            for (i in 0..n) {
+                val t = i / n.toFloat()
+                val x = l.x0 + (l.x1 - l.x0) * t - ox
+                val y = l.y0 + (l.y1 - l.y0) * t - oy
+                batch.add(
+                    if (l.toolType == InputToolType.MOUSE) StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * 4L, toolType = l.toolType)
+                    else StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * 4L, toolType = l.toolType, pressure = l.pressure),
+                )
+            }
+            Stroke(l.brush, batch)
+        }.getOrNull()
+    }
+
+    private fun endLine(commit: Boolean) {
+        val l = line
+        val stroke = lineStroke
+        line = null
+        lineStroke = null
+        mode = Mode.IDLE
+        if (commit && l != null) {
+            if (stroke == null) tapPlayed(screenX(l.x0), screenY(l.y0), PLAYED_PEN_DP) // a still tap leaves no ink
+            else region(l.key, create = true)?.let { region ->
+                InkMarks.set(stroke, l.mark)
+                region.strokes += stroke
+                record(listOf(RegionChange(l.key, removed = emptyList(), added = listOf(stroke))))
+                markModified(l.key)
+            }
+        }
+        redraw()
+    }
+
+    /** The straight line being drawn in region [key] (null = whichever), to draw with the region's ink. */
+    protected fun lineOn(key: String?): Stroke? = lineStroke?.takeIf { key == null || line?.key == key }
+
+    /** Draws strokes in their order (see [InkOrder]) with [drawOne], which uses [drawInk]. */
+    protected inline fun drawInOrder(canvas: Canvas, strokes: List<Stroke>, dark: Boolean, drawOne: (Stroke) -> Unit) {
+        if (strokes.any(InkOrder::isHighlighter)) InkOrder.highlights(canvas, dark) {
+            for (s in strokes) if (InkOrder.isHighlighter(s)) drawOne(s)
+            endInk(canvas)
+        }
+        for (s in strokes) if (!InkOrder.isHighlighter(s)) drawOne(s)
+        endInk(canvas)
+    }
+
+    // ---- Insert space ---------------------------------------------------------------------------
+    // Dragging down from a point moves everything below it down (up: closes the gap). On a page,
+    // what no longer fits goes to a new page after it.
+
+    private class SpaceItem(val key: String, val stroke: Stroke?, val element: Element?, val box: RectF)
+
+    private var spaceItems: List<SpaceItem> = emptyList()
+    private var spaceX = 0f
+    private var spaceY = 0f
+    private var spaceDy = 0f
+    private var spaceUp = 0f
+    private var spaceDown = 0f
+    private var spaceLines: Float? = null
+    /** The page it happens on (document coordinates); null on the canvas. */
+    private var spacePage: RectF? = null
+    private var spaceKey = ""
+
+    private fun startSpace(event: MotionEvent, index: Int, stylus: Boolean) {
+        val x = toDocX(event.getX(index))
+        val y = toDocY(event.getY(index))
+        val home = regionForNewStroke(x, y) ?: return
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        val page = regionWidth(home.key)?.let { w -> RectF(home.originX, home.originY, home.originX + w, home.originY + (regionHeight(home.key) ?: 0f)) }
+        val keys = if (page != null) listOf(home.key) else allRegionKeys()
+        val moving = ArrayList<SpaceItem>()
+        var above = page?.top ?: Float.NEGATIVE_INFINITY
+        for (key in keys) {
+            val region = region(key, create = false) ?: continue
+            fun sort(stroke: Stroke?, element: Element?, box: RectF) {
+                if (box.centerY() > y) moving += SpaceItem(key, stroke, element, box) else above = maxOf(above, box.bottom)
+            }
+            for (s in region.strokes) {
+                val box = RectF()
+                if (SelectionMath.bounds(s, region.originX, region.originY, box)) sort(s, null, box)
+            }
+            for (e in region.elements) sort(null, e, ElementGeometry.bounds(e, region.originX, region.originY, RectF()))
+        }
+        spaceItems = moving
+        spaceX = x
+        spaceY = y
+        spaceDy = 0f
+        spacePage = page
+        spaceKey = home.key
+        spaceLines = printedLinesAt(x, y)?.spacing
+        // Up: until the first thing that moves would touch what stays (or the canvas has nothing above).
+        val first = moving.minOfOrNull { it.box.top }
+        spaceUp = if (first == null) 0f else if (above.isInfinite()) (first - y).coerceAtLeast(0f) else (first - above - SPACE_GAP_PT).coerceAtLeast(0f)
+        spaceDown = if (page != null) (page.bottom - y).coerceAtLeast(0f) else Float.MAX_VALUE / 4
+        hidden.clear()
+        hiddenElements.clear()
+        for (i in moving) { i.stroke?.let { hidden += it }; i.element?.let { hiddenElements += it.id } }
+        mode = Mode.SPACE
+        redraw()
+    }
+
+    private fun moveSpace(event: MotionEvent) {
+        val index = event.findPointerIndex(activePointerId)
+        if (index < 0) return
+        val y = toDocY(event.getY(index))
+        val dy = if (spaceItems.isEmpty()) 0f else SpaceRules.drag(y - spaceY, spaceLines, spaceUp, minOf(spaceDown, maxOf(0f, height * 4 / scale)))
+        if (dy == spaceDy) return
+        if (spaceLines != null) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        spaceDy = dy
+        redraw()
+    }
+
+    private fun endSpace(commit: Boolean) {
+        val items = spaceItems
+        val dy = spaceDy
+        val page = spacePage
+        spaceItems = emptyList()
+        spaceDy = 0f
+        hidden.clear()
+        hiddenElements.clear()
+        mode = Mode.IDLE
+        if (!commit || dy == 0f || items.isEmpty()) { redraw(); return }
+
+        val leaving = if (page == null || dy < 0) BooleanArray(items.size) else SpaceRules.leaving(
+            FloatArray(items.size) { items[it].box.top + dy }, FloatArray(items.size) { items[it].box.bottom + dy }, page.bottom,
+        )
+        // How far up what leaves goes, from its place after the drag, to land on the new page.
+        val shift = if (page == null || leaving.none { it }) 0f else {
+            val out = items.indices.filter { leaving[it] }.map { items[it].box }
+            val lines = printedLinesAt(page.centerX(), page.centerY())
+            SpaceRules.shiftToNewPage(
+                out.minOf { it.top } + dy - page.top, out.maxOf { it.bottom } + dy - page.top, page.height(),
+                lines?.let { it.first - page.top }, lines?.spacing,
+            )
+        }
+        val changes = ChangeSet()
+        val newStrokes = ArrayList<Stroke>()
+        val newElements = ArrayList<Element>()
+        val gone = HashMap<String, Pair<MutableSet<Stroke>, MutableSet<String>>>()
+        val placed = ArrayList<Pair<RegionAccess, Any>>()
+        for ((i, item) in items.withIndex()) {
+            val from = region(item.key, create = false) ?: continue
+            val move = Matrix().apply { setTranslate(0f, if (leaving[i]) dy - shift else dy) }
+            val to = if (page != null) from else regionForNewStroke(item.box.centerX(), item.box.centerY() + dy) ?: from
+            val out = gone.getOrPut(item.key) { Collections.newSetFromMap(IdentityHashMap<Stroke, Boolean>()) to HashSet() }
+            item.stroke?.let { s ->
+                val moved = SelectionMath.transformed(s, from.originX, from.originY, move, 1f, to.originX, to.originY) ?: return@let
+                out.first += s
+                changes.remove(from.key, s)
+                if (leaving[i]) newStrokes += moved else { placed += to to moved; changes.add(to.key, moved) }
+            }
+            item.element?.let { e ->
+                val moved = ElementGeometry.transformed(e, from.originX, from.originY, move, to.originX, to.originY)
+                out.second += e.id
+                changes.removeElement(from.key, e)
+                if (leaving[i]) newElements += moved else { placed += to to moved; changes.addElement(to.key, moved) }
+            }
+        }
+        for ((key, out) in gone) region(key, create = false)?.let { r ->
+            r.strokes.removeAll { it in out.first }
+            r.elements.removeAll { it.id in out.second }
+        }
+        for ((to, what) in placed) if (what is Stroke) to.strokes += what else to.elements += what as Element
+        val structure = if (newStrokes.isEmpty() && newElements.isEmpty()) null else splitToNewPage(spaceKey, newStrokes, newElements)
+        changes.commit(structure)
+    }
+
+    private val spaceBand = Paint().apply { color = 0x1F4C6EF5 }
+
+    /** What moves, the opened band, and the line being dragged. */
+    private fun drawSpace(canvas: Canvas) {
+        if (mode != Mode.SPACE) return
+        val page = spacePage
+        val save = canvas.save()
+        if (page != null) RectF(page).let { docToScreen.mapRect(it); canvas.clipRect(it) }
+        val m = Matrix()
+        fun place(key: String): Boolean {
+            val (ox, oy) = regionOrigin(key) ?: return false
+            m.setTranslate(ox, oy + spaceDy)
+            m.postConcat(docToScreen)
+            return true
+        }
+        for (item in spaceItems) item.element?.let { e ->
+            if (!place(item.key)) return@let
+            val s = canvas.save()
+            canvas.concat(m)
+            NightMode.drawElements(canvas, listOf(e), showsNight(item.box.centerX(), item.box.top), nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
+            canvas.restoreToCount(s)
+        }
+        val origin = HashMap<Stroke, SpaceItem>(spaceItems.size * 2)
+        for (item in spaceItems) item.stroke?.let { origin[it] = item }
+        val night = showsNight(spaceX, spaceY)
+        InkOrder.draw(canvas, spaceItems.mapNotNull { it.stroke }, looksDark(spaceX, spaceY)) { stroke ->
+            val item = origin.getValue(stroke)
+            if (place(item.key) && screenY(item.box.bottom + spaceDy) > 0 && screenY(item.box.top + spaceDy) < height) {
+                val s = canvas.save()
+                canvas.concat(m)
+                renderer.draw(canvas, if (night) NightMode.ink(stroke) else stroke, m)
+                canvas.restoreToCount(s)
+            }
+        }
+        canvas.restoreToCount(save)
+
+        val left = if (page != null) screenX(page.left) else 0f
+        val right = if (page != null) screenX(page.right) else width.toFloat()
+        val from = screenY(spaceY)
+        val to = screenY(spaceY + spaceDy)
+        canvas.drawRect(left, minOf(from, to), right, maxOf(from, to), spaceBand)
+        if (spaceDy != 0f) canvas.drawLine(left, from, right, from, previewBox)
+        canvas.drawLine(left, to, right, to, handleStroke)
+        val cx = screenX(spaceX).coerceIn(left, right)
+        canvas.drawCircle(cx, to, HANDLE_RADIUS_DP * density, handleFill)
+        canvas.drawCircle(cx, to, HANDLE_RADIUS_DP * density, handleStroke)
+        if (page != null && spaceDy > 0 && spaceItems.any { it.box.bottom + spaceDy > page.bottom }) {
+            val label = "The rest goes to a new page"
+            val half = angleText.measureText(label) / 2 + 14 * density
+            val x = ((maxOf(left, 0f) + minOf(right, width.toFloat())) / 2)
+            val y = to - 26 * density
+            canvas.drawRoundRect(x - half, y - 16 * density, x + half, y + 8 * density, 12 * density, 12 * density, angleBubble)
+            canvas.drawText(label, x, y + 1 * density, angleText)
         }
     }
 
@@ -1852,6 +2234,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         inProgressLayer.finishStroke(ev, activePointerId, id)
                         ev.recycle()
                     } else {
+                        stabilizer?.let { catchUp(it, event, id) }
                         predictor.record(event)
                         inProgressLayer.finishStroke(event, activePointerId, id)
                     }
@@ -1882,6 +2265,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
             Mode.LASER -> laserLayer.up(event.eventTime)
             Mode.TABLE -> endTable(commit = true)
+            Mode.LINE -> endLine(commit = !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0))
+            Mode.SPACE -> endSpace(commit = true)
             Mode.IDLE, Mode.BLOCKED -> Unit
         }
         endRulerSnap()
@@ -1902,6 +2287,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged() }
             Mode.LASER -> laserLayer.up(event.eventTime)
             Mode.TABLE -> endTable(commit = false)
+            Mode.LINE -> endLine(commit = false)
+            Mode.SPACE -> endSpace(commit = false)
             else -> Unit
         }
         endRulerSnap()
@@ -1909,6 +2296,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun resetPointer() {
+        removeCallbacks(holdStill)
+        stabilizer = null
         mode = Mode.IDLE
         activePointerId = MotionEvent.INVALID_POINTER_ID
         activeStrokeId = null
@@ -2789,6 +3178,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             region(item.key, create = false)?.let { Triple(e, it.originX, it.originY) }
         }
         val background = if (includeBackground) backgroundPainter(area) else null
+        val dark = includeBackground && paperDarkAt(area.centerX(), area.centerY())
         val pictures = assets?.blocking
         return { renderer ->
             // Sharp but bounded: up to 4 px per point, longest side at most 2400 px.
@@ -2809,11 +3199,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 canvas.setMatrix(Matrix(docToBitmap).apply { preTranslate(ox, oy) })
                 ElementPainter.draw(canvas, e, pictures)
             }
-            for ((stroke, ox, oy) in strokes) {
-                val m = Matrix(docToBitmap).apply { preTranslate(ox, oy) }
-                canvas.setMatrix(m)
-                renderer.draw(canvas, stroke, m)
+            fun ink(highlighter: Boolean) {
+                for ((stroke, ox, oy) in strokes) if (InkOrder.isHighlighter(stroke) == highlighter) {
+                    val m = Matrix(docToBitmap).apply { preTranslate(ox, oy) }
+                    canvas.setMatrix(m)
+                    renderer.draw(canvas, stroke, m)
+                }
             }
+            canvas.setMatrix(docToBitmap)
+            if (strokes.any { InkOrder.isHighlighter(it.first) }) InkOrder.highlights(canvas, dark) { ink(true) }
+            ink(false)
             bitmap
         }
     }
@@ -2941,7 +3336,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (hidden.isNotEmpty() || hiddenElements.isNotEmpty()) {
             val m = Matrix()
             val tidy = tidyMoves
-            for (pass in 0..1) for ((index, item) in selection.withIndex()) {
+            // Objects, then highlighter, then pen ink.
+            fun draw(pass: Int) { for ((index, item) in selection.withIndex()) {
+                if (pass == 0 && item.element == null || pass > 0 && item.stroke?.let { InkOrder.isHighlighter(it) == (pass == 1) } != true) continue
                 val region = region(item.key, create = false) ?: continue
                 m.setTranslate(region.originX, region.originY)
                 // Tidying: items that stay are drawn with the page as usual.
@@ -2953,9 +3350,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (pass == 0) item.element?.let { e ->
                     NightMode.drawElements(canvas, listOf(e), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
                 }
-                if (pass == 1) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
+                if (pass > 0) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
                 canvas.restoreToCount(save)
+            } }
+            draw(0)
+            if (selection.any { it.stroke?.let(InkOrder::isHighlighter) == true }) {
+                InkOrder.highlights(canvas, looksDark(selectionBounds.centerX(), selectionBounds.centerY())) { draw(1) }
             }
+            draw(2)
         }
 
         if (tidyMoves != null) return // no frame or handles over the lines being compared
@@ -3027,10 +3429,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         fun removeElement(key: String, e: Element) { removedElements.getOrPut(key) { mutableListOf() } += e }
         fun addElement(key: String, e: Element) { addedElements.getOrPut(key) { mutableListOf() } += e }
 
-        fun commit() {
+        /** Records the changes (with a change of the pages, if any) as one undo step. */
+        fun commit(structure: StructureUndo? = null) {
             val keys = removed.keys + added.keys + removedElements.keys + addedElements.keys
             if (keys.isEmpty()) return
-            record(keys.map {
+            record(structure = structure, changes = keys.map {
                 RegionChange(
                     it, removed[it].orEmpty(), added[it].orEmpty(),
                     removedElements[it].orEmpty(), addedElements[it].orEmpty(),
@@ -3125,6 +3528,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** The width of region [key], or null where it has none (canvas tiles). */
     protected open fun regionWidth(key: String): Float? = null
+
+    /** A page's height, or null for a canvas tile. */
+    protected open fun regionHeight(key: String): Float? = null
 
     /** The page under a document point, or null on the infinite canvas. */
     fun pageAt(docX: Float, docY: Float): String? = regionForNewStroke(docX, docY)?.key?.takeIf { regionWidth(it) != null }
@@ -4070,8 +4476,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val undoStack = ArrayDeque<Edit>()
     private val redoStack = ArrayDeque<Edit>()
 
-    protected fun record(changes: List<RegionChange>) {
-        undoStack.addLast(Edit(changes))
+    protected fun record(changes: List<RegionChange>, structure: StructureUndo? = null) {
+        undoStack.addLast(Edit(changes, structure))
         if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
         notifyHistory()
@@ -4167,6 +4573,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         /** Releasing a pull faster than this (dp/s, upwards) doesn't add a page. */
         const val FLICK_VELOCITY_DP = 1500f
         const val MAX_UNDO = 200
+        /** Hold to straighten: how long, how still, the shortest line, and when it snaps level or upright. */
+        const val HOLD_MS = 500L
+        const val HOLD_SLOP_DP = 4f
+        const val HOLD_MIN_LENGTH_DP = 40f
+        const val HOLD_SNAP_DEGREES = 3f
+        /** Straight lines: a point every so many points; shorter than this on screen is only a tap. */
+        const val LINE_STEP_PT = 4f
+        const val MIN_LINE_DP = 3f
+        const val CATCH_UP_STEPS = 8
+        /** Closing a gap leaves this much between what stays and what moves. */
+        const val SPACE_GAP_PT = 3f
         const val SELECTION_COLOR = -0xC4A425 // 0xFF3B5BDB
         const val FRAME_PAD_DP = 8f
         const val HANDLE_RADIUS_DP = 7f

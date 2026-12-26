@@ -12,8 +12,11 @@ import io.github.parthkinkar.openink.canvas.AssetSource
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.ElementGeometry
 import io.github.parthkinkar.openink.canvas.ElementPainter
+import io.github.parthkinkar.openink.canvas.InkOrder
+import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.PagePainter
 import io.github.parthkinkar.openink.canvas.PdfPageSource
+import io.github.parthkinkar.openink.canvas.PdfTones
 import io.github.parthkinkar.openink.canvas.SelectionMath
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.NotebookKind
@@ -188,7 +191,8 @@ object PdfExporter {
                 canvas.drawColor(Color.WHITE)
                 pdfPage?.invoke(canvas)
             }
-            drawContent(canvas, Matrix(), store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures)
+            val dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb))
+            drawContent(canvas, Matrix(), store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures, dark)
             doc.finishPage(outPage)
         }
     }
@@ -251,20 +255,20 @@ object PdfExporter {
         val r = RectF()
         val visibleElements = elements.filter { RectF.intersects(ElementGeometry.bounds(it, 0f, 0f, r), visible) }
         val visibleStrokes = strokes.filter { SelectionMath.bounds(it, 0f, 0f, r) && RectF.intersects(r, visible) }
-        drawContent(canvas, m, visibleElements, visibleStrokes, renderer, pictures)
+        drawContent(canvas, m, visibleElements, visibleStrokes, renderer, pictures, dark = includeBackground && NightMode.isDarkPaper(style.paperArgb))
     }
 
-    /** Objects first, ink on top (same order as on screen). [m] maps region → output coordinates. */
+    /** Objects first, ink on top (same order as on screen). [m] maps region → output coordinates; [dark] = dark paper. */
     internal fun drawContent(
         canvas: Canvas, m: Matrix, elements: List<Element>, strokes: List<Stroke>,
-        renderer: CanvasStrokeRenderer, pictures: AssetSource,
+        renderer: CanvasStrokeRenderer, pictures: AssetSource, dark: Boolean,
     ) {
         val save = canvas.save()
         canvas.concat(m)
         for (e in elements) ElementPainter.draw(canvas, e, pictures)
         canvas.restoreToCount(save)
         val dim = io.github.parthkinkar.openink.canvas.TaskMarks.dimmer(elements)
-        for (stroke in strokes) {
+        InkOrder.draw(canvas, strokes, dark) { stroke ->
             val s = canvas.save()
             canvas.concat(m)
             renderer.draw(canvas, dim?.invoke(stroke) ?: stroke, m)

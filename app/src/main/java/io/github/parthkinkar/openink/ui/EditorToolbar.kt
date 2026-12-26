@@ -99,6 +99,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.LASER -> Tool.LASER
     ToolId.STICKY -> Tool.STICKY
     ToolId.TABLE -> Tool.TABLE
+    ToolId.SPACE -> Tool.SPACE
     ToolId.IMAGE, ToolId.RULER, ToolId.CLIPBOARD -> null
 }
 
@@ -547,6 +548,10 @@ internal class ToolbarState(
     /** App settings shown on the pen and eraser cards (also in the notebook's Settings panel). */
     val scribbleToErase: Boolean, val onScribbleToErase: (Boolean) -> Unit,
     val penPressure: Boolean, val onPenPressure: (Boolean) -> Unit,
+    val straightHighlighter: Boolean, val onStraightHighlighter: (Boolean) -> Unit,
+    val holdToStraighten: Boolean, val onHoldToStraighten: (Boolean) -> Unit,
+    /** 0 (off) to 10. */
+    val penSmoothing: Int, val onPenSmoothing: (Int) -> Unit,
     val eraserBackToPen: Boolean, val onEraserBackToPen: (Boolean) -> Unit,
     /** "Clear current page" / "Clear canvas" on the eraser card (asks first). */
     val clearLabel: String, val onClear: () -> Unit,
@@ -681,6 +686,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.RULER -> RulerKindIcon(ruler.kind, outline)
         ToolId.CLIPBOARD -> SymIcon(Sym.ContentPaste, size = 20.dp, tint = outline)
         ToolId.TABLE -> SymIcon(Sym.TableChart, size = 20.dp, tint = outline)
+        ToolId.SPACE -> SymIcon(Sym.Expand, size = 21.dp, tint = outline)
         ToolId.IMAGE -> SymIcon(Sym.AddPhotoAlternate, size = 21.dp, tint = outline)
     }
 }
@@ -806,6 +812,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                         PenCardContent(
                             color, night, palette, paletteId, onColor, widths.getValue(WidthKind.PEN), { onWidths(WidthKind.PEN, it) },
                             lineStyle, onLineStyle, penPressure, onPenPressure, scribbleToErase, onScribbleToErase,
+                            holdToStraighten, onHoldToStraighten, penSmoothing, onPenSmoothing,
                         )
                     }
                 }
@@ -815,7 +822,10 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     key(WidthKind.HIGHLIGHTER) { WidthDots(WidthKind.HIGHLIGHTER, widths.getValue(WidthKind.HIGHLIGHTER), vertical) { onWidths(WidthKind.HIGHLIGHTER, it) } }
                     BarDivider(vertical)
                     tune("Highlighter", Sym.Draw) {
-                        HighlighterCardContent(color, night, palette, paletteId, onColor, widths.getValue(WidthKind.HIGHLIGHTER)) { onWidths(WidthKind.HIGHLIGHTER, it) }
+                        HighlighterCardContent(
+                            color, night, palette, paletteId, onColor, widths.getValue(WidthKind.HIGHLIGHTER), { onWidths(WidthKind.HIGHLIGHTER, it) },
+                            straightHighlighter, onStraightHighlighter, holdToStraighten, onHoldToStraighten,
+                        )
                     }
                 }
                 Tool.ERASER -> {
@@ -889,6 +899,11 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     TableToolOptions(tableStyle, onTableStyle, vertical, onOpenCard = { card = true }, onInsert = onInsertTable)
                     BarDivider(vertical)
                     tune("Table", Sym.TableChart) { TableSettingsContent(tableStyle, onTableStyle) }
+                }
+                Tool.SPACE -> {
+                    // Nothing to set: only how it works.
+                    if (vertical) SymIcon(Sym.SwapVert, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Drag down to add space, up to close a gap")
+                    else Text("Drag down to add space, up to close a gap", style = BarText, color = Oi.colors.textMuted, modifier = Modifier.padding(horizontal = 10.dp))
                 }
                 Tool.STICKY -> {
                     StickyOptions(sticky, onSticky, vertical, onOpenCard = { card = true })

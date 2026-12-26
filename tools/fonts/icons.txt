@@ -168,3 +168,4 @@ mic
 stop
 replay_10
 forward_10
+expand

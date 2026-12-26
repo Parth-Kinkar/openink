@@ -148,6 +148,12 @@ fun SettingsPanel(
                     "Scribble back and forth over writing with the pen to erase strokes, typed words and shapes under it.",
                     settings.scribbleToErase, repo::setScribbleToErase,
                 )
+                CardDivider()
+                PanelSwitchRow(
+                    "Hold to straighten",
+                    "Draw a line and keep the pen still before lifting: it turns straight. Works for the pen and the highlighter.",
+                    settings.holdToStraighten, repo::setHoldToStraighten,
+                )
             }
 
             PanelSection("Finger taps")
@@ -412,6 +418,7 @@ private fun ToolId.sym(): String = when (this) {
     ToolId.RULER -> Sym.Straighten
     ToolId.CLIPBOARD -> Sym.ContentPaste
     ToolId.TABLE -> Sym.TableChart
+    ToolId.SPACE -> Sym.Expand
 }
 
 /** Reorderable list of tools: drag a row by its handle; the switch shows or hides the tool. */
