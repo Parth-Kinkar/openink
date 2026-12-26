@@ -403,6 +403,8 @@ fun EditorScreen(
     var canRedo by remember { mutableStateOf(false) }
     // Bumped on every pan/zoom/layout change, so the status chip re-reads page number and zoom.
     var viewportTick by remember { mutableIntStateOf(0) }
+    // The pen's button or eraser end is erasing: the toolbar lights up the eraser meanwhile.
+    var penErasing by remember { mutableStateOf(false) }
 
     val surface: InkSurfaceView = remember(notebookId) {
         val view = when (kind) {
@@ -417,12 +419,16 @@ fun EditorScreen(
             onViewportChanged = { viewportTick++ }
             onSelectionChanged = { selectionTick++ }
             onUserScroll = { scrollTick++ }
+            onPenErasing = { penErasing = it }
             onCropChanged = { cropping = it }
             // Pictures decode in the background; redraw when each one is ready.
             assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
             if (this is PagedCanvasView) {
                 assetsDir = app.notebookStore.assetsDir(notebookId)
-                pdfPages = PdfPageRenderer(app.notebookStore.assetsDir(notebookId)) { refresh() }
+                pdfPages = PdfPageRenderer(app.notebookStore.assetsDir(notebookId)) {
+                    refresh()
+                    viewportTick++ // a page may turn out dark: the pen's colours follow it
+                }
             }
             session.surface = this
         }
@@ -572,6 +578,7 @@ fun EditorScreen(
                 val wasTyping = current != null
                 commitSticky()
                 when {
+                    existing != null && key != null && existing.folded -> surface.toggleSticky(key, existing)
                     existing != null && key != null -> editExistingSticky(key, existing)
                     w != null -> startNewSticky(left, top, w, h)
                     !wasTyping -> startNewSticky(left, top, null, null) // a tap away from the note only finishes typing
@@ -911,7 +918,7 @@ fun EditorScreen(
     // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
     // Both palettes are the user's (they can be edited with the pencil beside the swatches).
     val palettes = LocalPalettes.current
-    val paletteId = viewportTick.let { inkPaletteIdFor(surface.currentPaperArgb()) }
+    val paletteId = viewportTick.let { inkPaletteIdFor(surface.currentPaperDark()) }
     val palette = palettes.colors(paletteId)
     LaunchedEffect(paletteId) {
         val light = palettes.colors(PaletteId.INK_LIGHT)
@@ -921,9 +928,10 @@ fun EditorScreen(
     }
 
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
-    val nightShown = viewportTick.let { nightMode && !NightMode.isDarkPaper(surface.currentPaperArgb()) }
+    val nightShown = viewportTick.let { nightMode && !surface.currentPaperDark() }
     LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
         surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper)
+        viewportTick++ // what's being typed changes its colours too
     }
 
     // Where the floating bars are, so pages are laid out next to them, not under them.
@@ -1073,7 +1081,7 @@ fun EditorScreen(
     }
 
     val toolbarState = ToolbarState(
-        tool = tool, onTool = { tool = it },
+        tool = tool, onTool = { tool = it }, penErasing = penErasing,
         color = color, onColor = { colors = colors + (colorKind to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         lineStyle = lineStyle, onLineStyle = { lineStyle = it },

@@ -1,3 +1,12 @@
+# 2.13.0
+- Fold sticky notes: tap the small bar in a note's corner and it becomes a little marker; tap the marker to open it again. Hold the pen above a marker to peek at the note. Page options and Canvas options fold or open all notes at once. Exports show folded notes open
+- Pure black: a switch under Settings > Appearance makes the dark theme true black
+- The toolbar lights up the eraser while your pen's button or eraser end is erasing
+- Night mode: sticky notes, tables and boxes with a background keep their colour, dimmed, instead of changing it. Dark PDF pages stay as they are
+- On dark PDF pages the pen offers light colours, so ink can be seen
+- Fixed: the focus timer showed 00:00 after a session. It now says "Focus done" or "Break over", and clears itself after an hour
+- Fixed: notes and folders you deleted could come back after disconnecting and reconnecting Google Drive
+
 # 2.12.0
 - Highlighter always lies under your writing and under a PDF's printed text, so text stays clear. This also goes for notes you already have
 - Straight lines: a switch in the highlighter's settings. Lines that are nearly level or upright become exactly that

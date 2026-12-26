@@ -109,6 +109,7 @@ object ElementPainter {
 
     /** [hiddenWords]: character ranges of a text box drawn invisible (being erased). */
     fun draw(canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList()) {
+        if (e is StickyElement && e.folded) { StickyFold.drawMarker(canvas, e); return }
         val save = canvas.save()
         canvas.translate(e.cx, e.cy)
         canvas.rotate(e.rotation)

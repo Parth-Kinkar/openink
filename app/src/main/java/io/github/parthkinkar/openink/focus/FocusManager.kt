@@ -330,7 +330,21 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     }
 
     /** Posts the notification again (after notifications were allowed, or on return to the app). */
-    fun repost() { if (_state.value.run == FocusRun.RUNNING) tick() else refresh() }
+    fun repost() {
+        clearIfWaitedOut()
+        if (_state.value.run == FocusRun.RUNNING) tick() else refresh()
+    }
+
+    /**
+     * A finished phase nobody acted on for an hour goes back to idle. Only while the app is in use
+     * (not when the notification's "Start break" starts the process: that must still start the break).
+     */
+    private fun clearIfWaitedOut() {
+        val st = FocusTimer.expire(_state.value, _settings.value, now())
+        if (st == _state.value) return
+        _state.value = st
+        save()
+    }
 
     /** Sessions and minutes today. */
     fun today(): Pair<Int, Int> = _log.value.days[dayOf(now())] ?: (0 to 0)
@@ -380,7 +394,14 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
                 delay((st.endAt - now()).coerceAtLeast(0) + 50)
                 tick()
             }
-        } else am.cancel(pi)
+        } else {
+            am.cancel(pi)
+            if (st.run == FocusRun.FOCUS_DONE || st.run == FocusRun.BREAK_OVER) ticker = scope.launch {
+                delay((st.endedAt + FocusTimer.WAIT_MS - now()).coerceAtLeast(0) + 50)
+                clearIfWaitedOut()
+                showOngoing(_state.value)
+            }
+        }
         syncSound()
         showOngoing(st)
     }

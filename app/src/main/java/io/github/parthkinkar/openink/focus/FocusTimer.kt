@@ -227,6 +227,16 @@ object FocusTimer {
         FocusRun.IDLE -> st
     }
 
+    /** How long "Focus done" / "Break over" waits for the user before the timer goes back to idle. */
+    const val WAIT_MS = 60 * 60_000L
+
+    /** Whether a finished phase has been waiting for [WAIT_MS]. */
+    fun waitedOut(st: FocusState, now: Long) =
+        (st.run == FocusRun.FOCUS_DONE || st.run == FocusRun.BREAK_OVER) && now - st.endedAt >= WAIT_MS
+
+    /** Back to an idle focus once a finished phase has waited too long (sessions done stay, as with Skip). */
+    fun expire(st: FocusState, s: FocusSettings, now: Long): FocusState = if (waitedOut(st, now)) skip(st, s, now) else st
+
     /**
      * Lets time pass up to [now]: each phase whose end time has come ends, at that end time (so an
      * automatic next phase starts exactly where the last one ended, even if the app was closed).

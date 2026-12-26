@@ -4,6 +4,7 @@ import io.github.parthkinkar.openink.audio.InkPlayback
 import io.github.parthkinkar.openink.audio.InkMark
 import android.os.SystemClock
 import android.animation.ValueAnimator
+import androidx.core.animation.doOnEnd
 import io.github.parthkinkar.openink.storage.ViewStates
 import android.annotation.SuppressLint
 import android.content.Context
@@ -104,7 +105,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
         NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }, night, nightInvertsPictures) { e ->
-            ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
+            if (e is StickyElement) drawSticky(canvas, e)
+            else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
     }
 
@@ -134,7 +136,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     protected open fun paperArgbAt(docX: Float, docY: Float): Int = currentPaperArgb()
 
     /** Whether what's at this document point is currently shown in night colours. */
-    fun showsNight(docX: Float, docY: Float) = nightOn(paperArgbAt(docX, docY))
+    fun showsNight(docX: Float, docY: Float) = nightMode && !paperDarkAt(docX, docY)
 
     // ---- Settings from the toolbar -----------------------------------------------------------
 
@@ -297,6 +299,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Paper colour under the middle of the screen; the pen palette follows it. */
     open fun currentPaperArgb(): Int = android.graphics.Color.WHITE
+
+    /** Whether the page under the middle of the screen is dark by itself: its paper, or its PDF page (dark slides). */
+    open fun currentPaperDark(): Boolean = NightMode.isDarkPaper(currentPaperArgb())
 
     /** Sets the zoom to [percent] (100 = default), keeping the middle of the screen in place. */
     fun setZoomPercent(percent: Int) {
@@ -547,6 +552,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawCrop(canvas)
             drawShapePreview(canvas)
             drawSpace(canvas)
+            drawStickyPeek(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
             }
@@ -1459,7 +1465,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         canvas.save()
         canvas.concat(m)
         if (tablePreview != null) {
-            NightMode.draw(canvas, showsNight(t.cx, t.cy)) { ElementPainter.draw(canvas, t.placed(0f, 0f, t.width, t.height, 0f), assets) }
+            NightMode.drawElements(canvas, listOf(t.placed(0f, 0f, t.width, t.height, 0f)), showsNight(t.cx, t.cy), nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
         }
         val u = density / scale
         val w2 = t.width / 2
@@ -1967,7 +1973,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** An eraser-tool swipe ended because the pen or finger lifted (not cancelled by a pinch or palm). */
     var onEraserLifted: () -> Unit = {}
 
+    /** The pen's side button or eraser end started (true) or stopped erasing, whatever the tool. */
+    var onPenErasing: (Boolean) -> Unit = {}
+
     private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
+        if (!eraseWithTool) onPenErasing(true)
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
         mode = Mode.ERASE
@@ -2092,6 +2102,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun endErase() {
+        if (!eraseWithTool) onPenErasing(false)
         // Erased words leave their text boxes for real now.
         for ((id, entry) in erasingWords) {
             val (key, words) = entry
@@ -3346,7 +3357,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 m.postConcat(docToScreen)
                 val save = canvas.save()
                 canvas.concat(m)
-                val night = nightOn(paperArgbAt(region.originX + 1f, region.originY + 1f))
+                val night = showsNight(region.originX + 1f, region.originY + 1f)
                 if (pass == 0) item.element?.let { e ->
                     NightMode.drawElements(canvas, listOf(e), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
                 }
@@ -3677,6 +3688,127 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Where the last long press was: screen px and document points. */
     val lastLongPress = FloatArray(4)
 
+    // ---- Folding sticky notes -----------------------------------------------------------------
+    // The button in an open note's corner folds it into a small marker; a tap on the marker opens it
+    // again, in any tool but the lasso (which selects notes), view-only too. A pen held over a
+    // marker shows the note without opening it.
+
+    /** The note that folds or opens with a tap at a screen point, with its region. */
+    private fun stickyFoldAt(sx: Float, sy: Float, slopDp: Float): Pair<String, StickyElement>? {
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val slop = slopDp * density / scale
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
+            for (e in region.elements.asReversed()) {
+                if (e !is StickyElement || isHidden(e) || e.id == editingElementId) continue
+                val lx = x - region.originX
+                val ly = y - region.originY
+                if (StickyFold.hits(e, lx, ly, slop)) return region.key to e
+                // On an open note, away from its button: notes underneath can't be reached there.
+                if (!e.folded && ElementGeometry.bounds(e, 0f, 0f, RectF()).contains(lx, ly)) return null
+            }
+        }
+        return null
+    }
+
+    private var foldAnim: ValueAnimator? = null
+    /** The note being folded or opened, and how open it looks now (0–1). */
+    private var foldId: String? = null
+    private var foldOpenness = 1f
+
+    /** Folds an open note, or opens a folded one. One undo step. */
+    fun toggleSticky(regionKey: String, note: StickyElement) {
+        endStickyPeek()
+        val new = if (note.folded) note.opened() else note.fold()
+        replaceObject(regionKey, note, new)
+        foldAnim?.cancel()
+        // With Android's "Remove animations" on, the note just switches.
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        foldId = note.id
+        foldOpenness = if (new.folded) 1f else 0f
+        foldAnim = ValueAnimator.ofFloat(foldOpenness, if (new.folded) 0f else 1f).apply {
+            duration = 180
+            addUpdateListener { foldOpenness = it.animatedValue as Float; redraw() }
+            doOnEnd { foldId = null; redraw() }
+            start()
+        }
+    }
+
+    /** How many notes of the notebook are open, and how many are folded. */
+    fun stickyCounts(): Pair<Int, Int> {
+        var open = 0
+        var folded = 0
+        for (key in allRegionKeys()) for (e in region(key, create = false)?.elements.orEmpty()) {
+            if (e is StickyElement) if (e.folded) folded++ else open++
+        }
+        return open to folded
+    }
+
+    /** Folds every sticky note of the notebook, or opens them all. One undo step. */
+    fun foldAllStickies(fold: Boolean) {
+        clearSelection()
+        endStickyPeek()
+        val changes = ChangeSet()
+        for (key in allRegionKeys()) {
+            val region = region(key, create = false) ?: continue
+            for ((i, e) in region.elements.toList().withIndex()) {
+                if (e !is StickyElement || e.folded == fold) continue
+                val new = if (fold) e.fold() else e.opened()
+                region.elements[i] = new
+                changes.removeElement(key, e)
+                changes.addElement(key, new)
+            }
+        }
+        changes.commit()
+    }
+
+    /** A note on the page, already in the colours it's shown in. */
+    private fun drawSticky(canvas: Canvas, e: StickyElement) {
+        if (e.id == foldId) { StickyFold.drawBetween(canvas, e.opened(), foldOpenness); return }
+        ElementPainter.draw(canvas, e, null)
+        if (!e.folded) StickyFold.drawButton(canvas, e)
+    }
+
+    /** The folded note the pen hovers over, and whether it's shown yet (after a moment). */
+    private var peek: Pair<String, StickyElement>? = null
+    private var peekShown = false
+    private val showPeek = Runnable { peekShown = true; redraw() }
+
+    private fun watchStickyPeek(event: MotionEvent) {
+        val at = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null
+        else stickyFoldAt(event.x, event.y, 3f)?.takeIf { it.second.folded && it.second.text.isNotBlank() }
+        if (at == peek) return
+        endStickyPeek()
+        peek = at
+        if (at != null) postDelayed(showPeek, PEEK_DELAY_MS)
+    }
+
+    private fun endStickyPeek() {
+        removeCallbacks(showPeek)
+        peek = null
+        if (peekShown) { peekShown = false; redraw() }
+    }
+
+    /** The hovered note, open, on top of everything and moved so all of it is on screen. */
+    private fun drawStickyPeek(canvas: Canvas) {
+        val (key, note) = peek?.takeIf { peekShown } ?: return
+        val region = region(key, create = false) ?: return
+        if (note !in region.elements) return
+        val open = note.opened()
+        val shown = if (showsNight(region.originX + note.cx, region.originY + note.cy)) NightMode.nightElement(open) ?: open else open
+        val r = ElementGeometry.bounds(open, region.originX, region.originY, RectF())
+        docToScreen.mapRect(r)
+        val m = 8 * density
+        val dx = minOf(0f, width - m - r.right).let { if (r.left + it < m) m - r.left else it }
+        val dy = minOf(0f, height - m - r.bottom).let { if (r.top + it < m) m - r.top else it }
+        canvas.save()
+        canvas.translate(dx, dy)
+        canvas.concat(docToScreen)
+        canvas.translate(region.originX, region.originY)
+        ElementPainter.draw(canvas, shown, null)
+        canvas.restore()
+    }
+
     // ---- To-do ticks ------------------------------------------------------------------------
     // A tap on a tick's circle (pen, or a finger while fingers scroll) toggles its task, in any
     // tool but the lasso (which selects and moves ticks like other objects), view-only too.
@@ -3766,16 +3898,19 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             MotionEvent.ACTION_DOWN -> {
                 val stylus = isStylus(event.getToolType(0))
                 if (!stylus && (stylusOnly || viewOnly)) return false // fingers scroll: taps come through watchLongPress
-                if (!viewOnly && (tool == Tool.LASSO || tool == Tool.TEXT)) return false
-                val mark = taskMarkAt(event.x, event.y)
+                if (!viewOnly && tool == Tool.LASSO) return false
                 // The eraser rubs a link badge out instead of opening it.
                 val erases = !viewOnly && (tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
                     (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0))
+                val sticky = if (erases) null else stickyFoldAt(event.x, event.y, if (stylus) 3f else 8f)
+                if (!viewOnly && tool == Tool.TEXT && sticky == null) return false
+                val mark = taskMarkAt(event.x, event.y)
                 val link = if (mark == null && !erases) linkMarkAt(event.x, event.y) else null
                 val (tapX, tapY) = event.x to event.y
                 markTap = when {
                     mark != null -> ({ onTaskMarkTap(mark.first, mark.second) })
                     link != null -> ({ onLinkMarkTap(link.first, link.second, tapX, tapY) })
+                    sticky != null -> ({ toggleSticky(sticky.first, sticky.second) })
                     !viewOnly -> checklistAt(event.x, event.y)?.let { (key, box, start) -> { flipChecklist(key, box, start) } }
                     else -> null
                 } ?: return false
@@ -3881,6 +4016,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (mode == Mode.PAN && quick && !longPressMoved && hypot(event.x - longPressX, event.y - longPressY) <= ViewConfiguration.get(context).scaledTouchSlop) {
                     clearTextSelection()
                 }
+                // A still finger tap on a folded note, or on an open note's fold button.
+                if (mode == Mode.PAN && quick && hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop) {
+                    stickyFoldAt(event.x, event.y, 8f)?.let { (key, note) -> toggleSticky(key, note); return }
+                }
                 // A finger tap with the table tool (fingers scroll): pick a table, or type in a cell of the picked one.
                 if (mode == Mode.PAN && quick && tool == Tool.TABLE && !viewOnly &&
                     hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop
@@ -3909,6 +4048,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             lastStylusTime = event.eventTime
             onPenSeen()
             removeCallbacks(longPress)
+            watchStickyPeek(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(event.x), toDocY(event.y))
@@ -4551,6 +4691,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val SCRIBBLE_MIN_LENGTH_DP = 12f
         /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
         const val LONG_PRESS_SLACK_DP = 10f
+        /** How long the pen hovers over a folded note before it's shown. */
+        const val PEEK_DELAY_MS = 220L
         const val TEXT_HANDLE_DP = 9f
         const val TEXT_HANDLE_TOUCH_DP = 28f
         const val PALM_DP = 40f

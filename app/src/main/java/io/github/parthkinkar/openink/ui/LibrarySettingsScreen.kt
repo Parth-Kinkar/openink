@@ -603,6 +603,16 @@ private fun CategoryBody(
                         )
                     }
                     SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_pure_black")) {
+                        SettingsSwitchRow(
+                            title = "Pure black",
+                            hint = "The dark theme on true black instead of dark grey. Saves power on OLED screens.",
+                            checked = settings.pureBlack,
+                            onChange = repo::setPureBlack,
+                            highlighted = highlightedId == "appearance_pure_black",
+                        )
+                    }
+                    SettingsInsetRule()
                     Box(Modifier.flashScrollTarget(highlightedId == "appearance_awake")) {
                         SettingsSwitchRow(
                             title = "Keep the screen awake",
@@ -1186,6 +1196,7 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
 
 private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
+    SettingsSearchEntry("appearance_pure_black", "Pure black", "Appearance", SettingsCategory.APPEARANCE, "amoled oled theme dark true black"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),

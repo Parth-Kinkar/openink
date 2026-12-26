@@ -93,15 +93,32 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
     private fun statusOf(st: SyncState?, running: Boolean = false, needsReconnect: Boolean = false) =
         if (st == null) Status() else Status(true, st.account, running, st.lastSync, st.lastError, needsReconnect)
 
+    // ---- Deletes made while sync is off ----------------------------------------------------
+
+    private val deletesFile = File(app.filesDir, "sync_deletes.json")
+
+    private fun loadDeletes(): DeletedWhileOff? = synchronized(lock) {
+        if (!deletesFile.exists()) null else runCatching { DeletedWhileOff.parse(JSONObject(deletesFile.readText())) }.getOrNull()
+    }
+
+    private fun saveDeletes(d: DeletedWhileOff) = synchronized(lock) {
+        writeAtomically(deletesFile) { it.write(d.toJson().toString().toByteArray()) }
+    }
+
+    private fun liveNotebooks() = app.library.state.value.notebooks.map { it.id }.toSet()
+    private fun liveItems() = app.library.state.value.let { s -> s.folders.map { it.id } + s.tags.map { it.id } }.toSet()
+
     // ---- Switching on and off --------------------------------------------------------------
 
     /** Called after the user picked an account and allowed Drive access in Settings. */
     fun connect(account: String) {
         val previous = current
         // Same account again (e.g. after "reconnect"): keep what we know about Drive's files.
-        val st = if (previous != null && previous.account == account) previous.apply { lastError = null } else SyncState(account)
+        val st = if (previous != null && previous.account == account) previous.apply { lastError = null }
+        else SyncState(account).also { new -> loadDeletes()?.addTo(new, liveNotebooks(), liveItems()) }
         current = st
         persist(st)
+        synchronized(lock) { deletesFile.delete() }
         _status.value = statusOf(st)
         val periodic = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS).setConstraints(networkOnly).build()
         WorkManager.getInstance(app).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
@@ -111,6 +128,8 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
     /** Stops syncing. Notes stay on this device and in Drive; Openink's access to Drive is withdrawn. */
     suspend fun disconnect() {
         val st = current
+        // Deletes Drive hasn't heard of yet must survive, or connecting again would bring those notes back.
+        st?.let { saveDeletes(DeletedWhileOff.from(it, liveNotebooks(), liveItems())) }
         current = null
         WorkManager.getInstance(app).apply {
             cancelUniqueWork(ONE_TIME)
@@ -155,7 +174,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
 
     /** The user deleted notebooks: move Drive's copies to the bin on the next sync. */
     fun notebooksDeleted(ids: List<String>) {
-        val st = current ?: return
+        val st = current ?: return rememberDeleted { it.copy(notebooks = it.notebooks + ids) }
         st.pendingDeletes += ids
         persist(st)
         requestSync(EDIT_DELAY_MS)
@@ -163,11 +182,16 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
 
     /** The user deleted folders or tags: other devices and Drive's library copy drop them too. */
     fun itemsDeleted(ids: Collection<String>) {
-        val st = current ?: return
+        val st = current ?: return rememberDeleted { it.copy(items = it.items + ids) }
         st.deletedItems += ids
         st.tombstones += ids
         persist(st)
         requestSync(EDIT_DELAY_MS)
+    }
+
+    /** Sync is off, but was on before: keep the delete for the next Connect. */
+    private fun rememberDeleted(add: (DeletedWhileOff) -> DeletedWhileOff) {
+        loadDeletes()?.let { saveDeletes(add(it)) }
     }
 
     // ---- Running ---------------------------------------------------------------------------

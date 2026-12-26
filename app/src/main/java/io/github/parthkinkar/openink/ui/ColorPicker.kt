@@ -86,8 +86,8 @@ internal fun isDarkPaper(argb: Int): Boolean {
     return l < 128
 }
 
-/** Which ink palette (as the user edited it) goes with the paper colour under the pen. */
-internal fun inkPaletteIdFor(paperArgb: Int) = if (isDarkPaper(paperArgb)) PaletteId.INK_DARK else PaletteId.INK_LIGHT
+/** Which ink palette (as the user edited it) goes with the page under the pen ([dark]: dark paper or a dark PDF page). */
+internal fun inkPaletteIdFor(dark: Boolean) = if (dark) PaletteId.INK_DARK else PaletteId.INK_LIGHT
 
 /**
  * When the palette switches, a preset colour moves to its counterpart at the same place in the

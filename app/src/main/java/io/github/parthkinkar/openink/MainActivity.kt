@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 io.github.parthkinkar.openink.ui.LocalPalettes provides palettes,
                 io.github.parthkinkar.openink.ui.LocalFocusCounts provides focusCounts,
             ) {
-            OpeninkTheme(dark = isDarkUi(settings.theme)) {
+            OpeninkTheme(dark = isDarkUi(settings.theme), black = settings.pureBlack) {
                 // The settings panel floats over whichever screen is open.
                 var showSettings by rememberSaveable { mutableStateOf(false) }
                 // The library's settings are a full-screen page with sub-pages (AI models).

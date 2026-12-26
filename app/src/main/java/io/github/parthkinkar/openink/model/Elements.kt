@@ -106,6 +106,9 @@ data class ShapeElement(
  * scales with the note when it's resized. [baseHeight] is the size the note was made or resized to;
  * when the text needs more room, [height] grows past it (and shrinks back down to it, never below).
  * [align] LEFT / CENTER / RIGHT; [valign] TOP / CENTER / BOTTOM.
+ *
+ * A [folded] note is a small marker where its top-left corner was: its box is the marker's, and
+ * [openWidth] × [openHeight] is the size it opens to again. Change it with [fold] and [opened].
  */
 data class StickyElement(
     override val id: String,
@@ -123,10 +126,46 @@ data class StickyElement(
     val strike: Boolean = false,
     val align: String = "LEFT",
     val valign: String = "TOP",
+    val folded: Boolean = false,
+    val openWidth: Float = 0f,
+    val openHeight: Float = 0f,
 ) : Element() {
+    /** The top-left corner of the box (turned with the note). */
+    fun topLeft(): Pair<Float, Float> = turned(-width / 2, -height / 2).let { (x, y) -> cx + x to cy + y }
+
+    private fun turned(x: Float, y: Float): Pair<Float, Float> {
+        val a = Math.toRadians(rotation.toDouble())
+        val c = kotlin.math.cos(a).toFloat()
+        val s = kotlin.math.sin(a).toFloat()
+        return x * c - y * s to x * s + y * c
+    }
+
+    /** The same note with a box of another size, its top-left corner staying where it is. */
+    private fun boxed(w: Float, h: Float): StickyElement {
+        val (x, y) = topLeft()
+        val (dx, dy) = turned(w / 2, h / 2)
+        return copy(cx = x + dx, cy = y + dy, width = w, height = h)
+    }
+
+    fun fold(): StickyElement = if (folded) this
+    else boxed(MARKER_SIZE, MARKER_SIZE).copy(folded = true, openWidth = width, openHeight = height)
+
+    fun opened(): StickyElement = if (!folded) this
+    else boxed(openWidth, openHeight).copy(folded = false, openWidth = 0f, openHeight = 0f)
+
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): StickyElement {
         val s = if (this.width > 0f) width / this.width else 1f
+        // A folded note's marker always has the same size; the note inside is scaled.
+        if (folded) return copy(
+            cx = cx, cy = cy, rotation = rotation, fontSize = fontSize * s, baseHeight = baseHeight * s,
+            openWidth = openWidth * s, openHeight = openHeight * s,
+        )
         return copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, fontSize = fontSize * s, baseHeight = baseHeight * s)
+    }
+
+    companion object {
+        /** Side of a folded note's marker, in points. */
+        const val MARKER_SIZE = 24f
     }
 }
 

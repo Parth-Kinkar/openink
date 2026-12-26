@@ -55,6 +55,12 @@ private val DarkOi = OiColors(
     danger = Color(0xFFFF8A80), scrim = Color(0xA0000000),
 )
 
+/** Settings → Pure black: the dark theme on true black (OLED screens switch those pixels off). */
+private val BlackOi = DarkOi.copy(
+    bg = Color.Black, sidebar = Color.Black, card = Color(0xFF0B0B0D), field = Color(0xFF1A1B1F),
+    desk = Color(0xFF17181C), outline = Color(0xFF2A2C33), primarySoft = Color(0xFF1D2550),
+)
+
 private val LightOi = OiColors(
     bg = Color(0xFFF3F4F8), sidebar = Color(0xFFFFFFFF), card = Color(0xFFFFFFFF), field = Color(0xFFE9EBF1),
     desk = Color(0xFFE7E9F0), outline = Color(0xFFDCDFE7),
@@ -124,8 +130,8 @@ private fun scheme(dark: Boolean, c: OiColors) = if (dark) darkColorScheme(
     secondaryContainer = Color(0xFF3A3D4B),
     background = c.bg, onBackground = c.text,
     surface = c.card, onSurface = c.text, onSurfaceVariant = c.textMuted,
-    surfaceContainerLowest = c.bg, surfaceContainerLow = Color(0xFF16171A), surfaceContainer = c.card,
-    surfaceContainerHigh = Color(0xFF26272C), surfaceContainerHighest = c.field,
+    surfaceContainerLowest = c.bg, surfaceContainerLow = c.sidebar, surfaceContainer = c.card,
+    surfaceContainerHigh = c.field, surfaceContainerHighest = c.field,
     outline = c.textFaint, outlineVariant = c.outline, error = c.danger,
 ) else lightColorScheme(
     primary = c.primary, onPrimary = c.onPrimary,
@@ -169,8 +175,8 @@ fun isDarkUi(mode: ThemeMode): Boolean = when (mode) {
 }
 
 @Composable
-fun OpeninkTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val colors = if (dark) DarkOi else LightOi
+fun OpeninkTheme(dark: Boolean, black: Boolean = false, content: @Composable () -> Unit) {
+    val colors = if (!dark) LightOi else if (black) BlackOi else DarkOi
     CompositionLocalProvider(LocalDarkUi provides dark, LocalOi provides colors) {
         MaterialTheme(colorScheme = scheme(dark, colors), typography = AppTypography, content = content)
     }
