@@ -455,6 +455,7 @@ class NotesFolderEngine(
                     folderId = base.folderId?.takeIf { lib.folder(it) != null },
                     tags = base.tags.filter { lib.tag(it) != null },
                     kind = meta.kind, modifiedAt = if (asCopy) now() else meta.modifiedAt,
+                    notesOf = if (asCopy) null else meta.notesOf,
                 ),
             )
             finished = true

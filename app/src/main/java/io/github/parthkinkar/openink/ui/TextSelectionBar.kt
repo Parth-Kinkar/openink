@@ -30,7 +30,7 @@ import androidx.compose.runtime.remember
 
 /** Actions for selected text: copy, explain with AI, select all, highlight (not in view-only), share, search. */
 @Composable
-fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit, revision: Int = 0) {
+fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit, revision: Int = 0, onSend: (() -> Unit)? = null) {
     val context = LocalContext.current
     // Links in the selected text get an "Open link" button.
     val settings by (context.applicationContext as io.github.parthkinkar.openink.OpeninkApp).settings.state.collectAsState()
@@ -44,6 +44,7 @@ fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (
             Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
             surface.clearTextSelection()
         }
+        if (onSend != null) ContextSymButton(Sym.MoveItem, "Send to notes", onClick = onSend)
         if (links.isNotEmpty()) LinkButton(links, onOpened = { surface.clearTextSelection() })
         ContextSymButton(Sym.AutoAwesome, "Explain with AI", onClick = onExplain)
         ContextSymButton(Sym.SelectAll, "Select all", onClick = surface::selectAllText)

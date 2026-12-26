@@ -625,6 +625,7 @@ class SyncEngine(
             favorite = remoteMeta?.favorite ?: false,
             tags = remoteMeta?.tags ?: emptyList(),
             position = remoteMeta?.position ?: 0,
+            notesOf = remoteMeta?.notesOf?.takeIf { !asCopy },
         )
         if (asCopy) withContext(DiskDispatcher) {
             // The copy lists the same recordings: give it their sound, as far as it's here.

@@ -1,3 +1,12 @@
+# 2.16.0
+- PDF and notes side by side: tap ... at the top right, then Side by side. Every PDF page gets its own notes page, which follows as you scroll. Or put any other notebook or canvas beside it
+- Drag the bar between the two to resize, swap the sides, and use one toolbar for both. Openink remembers how you left it
+- Send to notes: select PDF text, or circle a part with the lasso, and it lands in your notes with a small link back to its place
+- Hide my notes: one tap shows the plain PDF, another brings your notes back. In the ... menu, and in the small bar at the bottom right while two notebooks are open
+- A calmer top bar: Tasks, Related notes, Side by side, Export and the page's template, Clear and Delete are now in the ... menu at the top right, so all your tools fit in one row in landscape
+- Export a PDF with your notes next to each page
+- Openink has a Ko-fi page now, if you want to support it: Settings > About
+
 # 2.15.0
 - Notes folder: pick a folder in Settings > Storage & privacy, and Openink also saves every notebook there by itself. For Syncthing, a NAS or an SD card, without any account
 - PDF copies in the same folders as in your library, if you want them

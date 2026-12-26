@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +66,10 @@ fun ExportDialog(
     var busy by remember { mutableStateOf(false) }
     var pngProgress by remember { mutableStateOf<String?>(null) }
     val png = format == ExportFormat.PNG
+    // Side notes of this notebook can go next to its pages.
+    val library by app.library.state.collectAsState()
+    val notes = if (kind == NotebookKind.PAGES) library.notesOf(notebookId) else null
+    var withNotes by remember { mutableStateOf(false) }
     val allPictures by produceState<List<PngExporter.Picture>?>(null) {
         value = afterSaves {
             runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
@@ -81,14 +86,14 @@ fun ExportDialog(
         PageScope.CHOOSE -> typedPages.orEmpty().mapNotNull { allPictures?.getOrNull(it - 1)?.pageId }.toSet()
         PageScope.ALL -> null
     }
-    val options = PdfExporter.Options(includeBackground, layout, wanted)
+    val options = PdfExporter.Options(includeBackground, layout, wanted, notesId = notes?.id?.takeIf { withNotes })
     val ready = wanted == null || wanted.isNotEmpty()
     val pictures = allPictures?.filter { wanted == null || it.pageId in wanted }
     val fileName = safeFileName(title) + when {
         wanted == null -> ""
         pageIds == null && wanted.size == 1 -> " (page ${(allPictures?.indexOfFirst { it.pageId in wanted } ?: 0) + 1})"
         else -> " (${pagesLabel(wanted.size)})"
-    } + ".pdf"
+    } + (if (withNotes && notes != null) " with notes" else "") + ".pdf"
 
     // Android's own "save as" screen: the user picks a folder (Downloads, Drive, …).
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
@@ -145,6 +150,9 @@ fun ExportDialog(
                 DlgHint(pictureCountHint(kind, pictures))
             }
             BackgroundSwitch(includeBackground, png, enabled = !busy && pngProgress == null) { includeBackground = it }
+            if (!png && notes != null) DlgSwitchRow(
+                "Side by side with notes", if (withNotes) "Each page with its notes next to it." else "The pages alone.", withNotes, { withNotes = it }, !busy,
+            )
             if (png) QualityChoice(quality, enabled = pngProgress == null) { quality = it }
             if (!png && kind == NotebookKind.CANVAS) CanvasLayoutChoice(layout, enabled = !busy) { layout = it }
             if (busy) DlgProgress("Creating PDF…")

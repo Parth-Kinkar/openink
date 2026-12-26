@@ -128,6 +128,8 @@ data class AppSettings(
     val foundUpdate: String = "",
     /** A version the user chose to skip: no dot for it. */
     val skippedUpdate: String = "",
+    /** The Ko-fi pop-up was shown (once ever, after an update). */
+    val supportShown: Boolean = false,
     val libraryView: LibraryView = LibraryView.GRID,
     val librarySort: LibrarySort = LibrarySort.MODIFIED,
     /** The library's sidebar is folded into the narrow rail (wide screens; narrow ones always use the rail). */
@@ -204,6 +206,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyAutoUpdate = booleanPreferencesKey("auto_update_check")
     private val keyFoundUpdate = stringPreferencesKey("found_update")
     private val keySkippedUpdate = stringPreferencesKey("skipped_update")
+    private val keySupportShown = booleanPreferencesKey("support_shown")
     private val keyLastUpdateCheck = longPreferencesKey("last_update_check")
     private val keyNewPagesStyle = stringPreferencesKey("new_pages_style")
     private val keyNewCanvasStyle = stringPreferencesKey("new_canvas_style")
@@ -262,6 +265,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             autoUpdateCheck = this[keyAutoUpdate] ?: false,
             foundUpdate = this[keyFoundUpdate].orEmpty(),
             skippedUpdate = this[keySkippedUpdate].orEmpty(),
+            supportShown = this[keySupportShown] ?: false,
             libraryView = LibraryView.entries.firstOrNull { it.name == this[keyLibraryView] } ?: LibraryView.GRID,
             librarySort = LibrarySort.entries.firstOrNull { it.name == this[keyLibrarySort] } ?: LibrarySort.MODIFIED,
             sidebarCollapsed = this[keySidebarCollapsed] ?: false,
@@ -371,6 +375,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setAutoUpdateCheck(on: Boolean) = save { it[keyAutoUpdate] = on }
 
     fun setFoundUpdate(json: String?) = save { if (json == null) it.remove(keyFoundUpdate) else it[keyFoundUpdate] = json }
+
+    fun setSupportShown() = save { it[keySupportShown] = true }
 
     fun setSkippedUpdate(version: String?) = save { if (version == null) it.remove(keySkippedUpdate) else it[keySkippedUpdate] = version }
 

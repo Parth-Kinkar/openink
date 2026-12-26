@@ -76,6 +76,11 @@ object PagePainter {
         drawLines(canvas, style, RectF(0f, 0f, style.width, style.height), scale = pxPerPt, page = true)
     }
 
+    /** "Page 7" at the top left of a page of side notes: the page they belong to. */
+    fun drawSource(canvas: Canvas, number: Int, dark: Boolean) {
+        canvas.drawText("Page $number", 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) 0xFF8A8D99.toInt() else 0xFF9598A5.toInt(); textSize = 10f })
+    }
+
     /**
      * Endless pattern for the infinite canvas, drawn only over [visible] (canvas coordinates; the
      * canvas must already be scaled to [scale] px per point). Paper colour is drawn by the caller.

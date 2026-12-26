@@ -716,6 +716,10 @@ private fun CategoryBody(
                     Box(Modifier.flashScrollTarget(highlightedId?.startsWith("about_news") == true)) { NewsCard(highlightedId) }
                 }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsSectionLabel("Support")
+                    Box(Modifier.flashScrollTarget(highlightedId == "about_support")) { SupportCard(highlightedId == "about_support") }
+                }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsSectionLabel("Credits & licences")
                     SettingsGroup {
                         Box(Modifier.flashScrollTarget(highlightedId == "about_credits")) {
@@ -1242,6 +1246,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("about_update", "Check for updates", "About › Version & updates", SettingsCategory.ABOUT, "version gpl github install"),
     SettingsSearchEntry("about_news", "What's new", "About › What's new & feedback", SettingsCategory.ABOUT, "changelog changes version history release notes"),
     SettingsSearchEntry("about_news_feedback", "Send feedback", "About › What's new & feedback", SettingsCategory.ABOUT, "bug report issue idea github contact"),
+    SettingsSearchEntry("about_support", "Support Openink on Ko-fi", "About › Support", SettingsCategory.ABOUT, "donate donation coffee tip kofi money"),
     SettingsSearchEntry("about_credits", "Credits", "About › Credits & licences", SettingsCategory.ABOUT, "freesound cc0 open source"),
 )
 

@@ -74,7 +74,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.size
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -278,6 +282,29 @@ private object ToolMemory {
         .toString()
 }
 
+/** The toolbar's choices, shared by the (at most two) notebooks on screen. Opens with the pen. */
+class EditorTools(saved: String) {
+    init { ToolMemory.load(saved) }
+    var tool by mutableStateOf(Tool.PEN)
+    var colors by mutableStateOf(ToolMemory.colors)
+    var widths by mutableStateOf(ToolMemory.widths)
+    var eraserMode by mutableStateOf(ToolMemory.eraserMode)
+    var eraserSize by mutableStateOf(ToolMemory.eraserSize)
+    var stylusOnly by mutableStateOf(ToolMemory.stylusOnly)
+    var selectMode by mutableStateOf(ToolMemory.selectMode)
+    var shapeKind by mutableStateOf(ToolMemory.shapeKind)
+    var lineStyle by mutableStateOf(ToolMemory.lineStyle)
+    var textStyle by mutableStateOf(ToolMemory.textStyle)
+    var textColor by mutableStateOf(ToolMemory.textColor ?: InkColors[0])
+    var laser by mutableStateOf(ToolMemory.laser)
+    var sticky by mutableStateOf(ToolMemory.sticky)
+    var tableStyle by mutableStateOf(ToolMemory.table)
+    /** The ruler (an add-on to every tool, kept between notebooks); [rulerBar]: the options bar shows its settings. */
+    var ruler by mutableStateOf(ToolMemory.ruler)
+    var rulerBar by mutableStateOf(true)
+    var optionsOpen by mutableStateOf(ToolMemory.optionsOpen)
+}
+
 private fun Tool.toolId() = when (this) {
     Tool.PEN -> ToolId.PEN
     Tool.HIGHLIGHTER -> ToolId.HIGHLIGHTER
@@ -298,6 +325,8 @@ private class LinkTap(val key: String, val mark: io.github.parthkinkar.openink.m
 fun EditorScreen(
     notebookId: String,
     settings: AppSettings,
+    /** Which side of a side-by-side view this is (or the only one), where it is, and the tools. */
+    pane: EditorPane,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     /** Switch to another notebook (note picker). */
@@ -309,58 +338,67 @@ fun EditorScreen(
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val meta = app.library.state.value.notebook(notebookId)
-    val title = meta?.title.orEmpty()
+    val split = pane.state
+    /** This is the notebook in use: it shows the bars. */
+    val active = pane.active
+    val area = pane.area
+    val sideNotesOf = split.firstId.takeIf { pane.second && notebookId == split.notesId }
+    // Side notes aren't in the library until something is written.
+    val title = meta?.title ?: sideNotesOf?.let { app.library.state.value.notebook(it)?.title?.ifBlank { "Untitled" } + " - Notes" }.orEmpty()
     val kind = meta?.kind ?: NotebookKind.PAGES
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val darkUi = LocalDarkUi.current
 
     val session = remember(notebookId) {
-        EditorSession(notebookId, app.notebookStore, app.library, app.appScope)
+        EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
     }
     var loaded by remember(notebookId) { mutableStateOf(false) }
 
-    remember { ToolMemory.load(app.settings.toolChoices) }
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
-    var tool by remember { mutableStateOf(Tool.PEN) }
-    var colors by remember { mutableStateOf(ToolMemory.colors) }
+    val tools = pane.tools
+    var tool by tools::tool
+    var colors by tools::colors
     val colorKind = when (tool) {
         Tool.HIGHLIGHTER -> WidthKind.HIGHLIGHTER
         Tool.SHAPE -> WidthKind.SHAPE
         else -> WidthKind.PEN
     }
     val color = colors.getValue(colorKind)
-    var widths by remember { mutableStateOf(ToolMemory.widths) }
-    var eraserMode by remember { mutableStateOf(ToolMemory.eraserMode) }
-    var eraserSize by remember { mutableStateOf(ToolMemory.eraserSize) }
-    var stylusOnly by remember { mutableStateOf(ToolMemory.stylusOnly) }
-    var selectMode by remember { mutableStateOf(ToolMemory.selectMode) }
-    var shapeKind by remember { mutableStateOf(ToolMemory.shapeKind) }
-    var lineStyle by remember { mutableStateOf(ToolMemory.lineStyle) }
-    var textStyle by remember { mutableStateOf(ToolMemory.textStyle) }
-    var textColor by remember { mutableStateOf(ToolMemory.textColor ?: InkColors[0]) }
-    var laser by remember { mutableStateOf(ToolMemory.laser) }
-    var sticky by remember { mutableStateOf(ToolMemory.sticky) }
+    var widths by tools::widths
+    var eraserMode by tools::eraserMode
+    var eraserSize by tools::eraserSize
+    var stylusOnly by tools::stylusOnly
+    var selectMode by tools::selectMode
+    var shapeKind by tools::shapeKind
+    var lineStyle by tools::lineStyle
+    var textStyle by tools::textStyle
+    var textColor by tools::textColor
+    var laser by tools::laser
+    var sticky by tools::sticky
     // Tables: new-table style, the cell being typed in, the selection's revision, the + menu.
-    var tableStyle by remember { mutableStateOf(ToolMemory.table) }
+    var tableStyle by tools::tableStyle
     var tableTyping by remember { mutableStateOf<TableTyping?>(null) }
     var tableValue by remember { mutableStateOf(TextFieldValue("")) }
     var tableTick by remember { mutableIntStateOf(0) }
     var tablePlusMenu by remember { mutableStateOf(false) }
     // The ruler (an add-on to every tool, kept between notebooks), its live angle while turning,
     // and whether the options bar shows the ruler's settings or the tool's.
-    var ruler by remember { mutableStateOf(ToolMemory.ruler) }
+    var ruler by tools::ruler
     var rulerAngle by remember { mutableFloatStateOf(ToolMemory.ruler.angle) }
-    var rulerBar by remember { mutableStateOf(true) }
+    var rulerBar by tools::rulerBar
     // The sticky note being typed in on the page (null = none), and its text.
     var stickyEditing by remember { mutableStateOf<StickyEditing?>(null) }
     var stickyValue by remember { mutableStateOf(TextFieldValue("")) }
-    var optionsOpen by remember { mutableStateOf(ToolMemory.optionsOpen) }
+    var optionsOpen by tools::optionsOpen
     // The text box being typed into on the page (null = none), and its text.
     var textEditing by remember { mutableStateOf<TextEditing?>(null) }
     var textValue by remember { mutableStateOf(TextFieldValue("")) }
-    var viewOnly by remember(notebookId) { mutableStateOf(meta?.viewOnly ?: false) }
-    var nightMode by remember(notebookId) { mutableStateOf(meta?.nightMode ?: false) }
+    var viewOnlyOn by remember(notebookId) { mutableStateOf(meta?.viewOnly ?: false) }
+    // "Hide my notes": only the PDF shows, and nothing can be written meanwhile.
+    var notesHidden by remember(notebookId) { mutableStateOf(false) }
+    val viewOnly = viewOnlyOn || notesHidden
+    var nightMode by remember(notebookId) { mutableStateOf(meta?.nightMode ?: sideNotesOf?.let { app.library.state.value.notebook(it)?.nightMode } ?: false) }
     // Bumped whenever the selection (or the ink clipboard) changes.
     var selectionTick by remember { mutableIntStateOf(0) }
     var showScreenshot by remember { mutableStateOf(false) }
@@ -415,8 +453,9 @@ fun EditorScreen(
             // Undo/redo can change the paper (template), so the pen palette re-checks it too.
             onHistoryChanged = { u, r -> canUndo = u; canRedo = r; viewportTick++ }
             onRegionModified = session::regionModified
-            onStructureChanged = session::structureChanged
-            onViewportChanged = { viewportTick++ }
+            onStructureChanged = { session.structureChanged(); if (!pane.second) split.pagesChanged() }
+            onViewportChanged = { viewportTick++; if (!pane.second) split.follow() }
+            onTouched = { stylus -> split.touched(pane.second, stylus) }
             onSelectionChanged = { selectionTick++ }
             onUserScroll = { scrollTick++ }
             onPenErasing = { penErasing = it }
@@ -431,6 +470,16 @@ fun EditorScreen(
                 }
             }
             session.surface = this
+        }
+    }
+    // The canvas sits in the editor's view group, in this pane's part of the screen.
+    DisposableEffect(surface) {
+        pane.host.addView(surface, android.widget.FrameLayout.LayoutParams(area.rect.width, area.rect.height).apply { leftMargin = area.rect.left; topMargin = area.rect.top })
+        onDispose { pane.host.removeView(surface); split.closed(pane.second, surface) }
+    }
+    LaunchedEffect(surface, area.rect) {
+        surface.layoutParams = (surface.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+            width = area.rect.width; height = area.rect.height; leftMargin = area.rect.left; topMargin = area.rect.top
         }
     }
 
@@ -631,6 +680,8 @@ fun EditorScreen(
 
     /** Finishes typing in a text box, a sticky note or a table cell. */
     fun commitTyping() { commitText(); commitSticky(); commitTableTyping() }
+    fun hideNotes(hide: Boolean) { commitTyping(); notesHidden = hide }
+    val hideNotesNow by rememberUpdatedState(::hideNotes)
 
     // Eraser tool: the pen (or the highlighter, if that came before the eraser) returns when the
     // pen or finger lifts, if that's switched on in Settings.
@@ -675,14 +726,15 @@ fun EditorScreen(
     }
 
     // Double click on the pen's side button: eraser ⇄ the pen (or highlighter) used before it.
-    DisposableEffect(Unit) {
+    if (!pane.second) DisposableEffect(Unit) {
         StylusButtons.listening = true
         onDispose { StylusButtons.listening = false }
     }
     val currentSettings by rememberUpdatedState(settings)
+    val listening by rememberUpdatedState(active && !viewOnly)
     LaunchedEffect(Unit) {
         StylusButtons.doubleClicks.collect {
-            if (!viewOnly) flipEraser(currentSettings.visibleTools)
+            if (listening) flipEraser(currentSettings.visibleTools)
         }
     }
 
@@ -706,9 +758,20 @@ fun EditorScreen(
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) commitText() }
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.STICKY || viewOnly) commitSticky() }
     LaunchedEffect(tool, viewOnly) { surface.clearTextSelection() }
+    // The other notebook is in use now: what was going on here is finished.
+    LaunchedEffect(active) {
+        if (active) return@LaunchedEffect
+        commitTyping()
+        tablePlusMenu = false
+        surface.clearSelection()
+        surface.clearPrintedArea()
+        surface.clearTextSelection()
+        surface.clearTableSelection()
+    }
 
+    val viewOnlyNow by rememberUpdatedState(viewOnly)
     LaunchedEffect(notebookId) {
-        app.settings.noteOpened(notebookId)
+        if (meta != null) app.settings.noteOpened(notebookId)
         val saved = withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
         session.load()
         if (saved != null) {
@@ -717,14 +780,14 @@ fun EditorScreen(
             if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null) surface.restoreView(saved)
         }
         loaded = true
-        noteJump?.let { j -> j.pageId ?: j.pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } }
-            ?.let { key -> surface.post { surface.showTaskPlace(key, null) } }
+        split.loaded(pane.second, OpenPane(notebookId, surface, session::flush, { !viewOnlyNow }, { notesHidden }, { hideNotesNow(it) }))
+        noteJump?.let { j -> if (j.pageId != null || j.pageIndex != null) surface.post { showPlace(surface, j.pageId, j.pageIndex, j.y) } }
         taskJump?.regionKey?.let { key -> surface.post { surface.showTaskPlace(key, taskJump.markId) } }
     }
 
     /** Remembers the position, zoom and zoom lock (this tablet only), for reopening the notebook. */
     fun saveView() {
-        if (!loaded) return // still the opening view, not where the user left it
+        if (!loaded || app.library.state.value.notebook(notebookId) == null) return // still the opening view, not where the user left it (or empty side notes)
         val view = surface.currentView(zoomLocked) ?: return
         app.appScope.launch(DiskDispatcher) { app.viewStates.put(notebookId, view) }
     }
@@ -767,18 +830,19 @@ fun EditorScreen(
     SideEffect { surface.onLinkMarkTap = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) } }
 
     /** Opens a linked or related note, leaving a way back here. */
-    fun followNote(id: String, pageId: String?, pageIndex: Int?) {
+    fun followNote(id: String, pageId: String?, pageIndex: Int?, y: Float? = null) {
         if (app.library.state.value.notebook(id) == null) return
         commitTyping()
+        if (split.showElsewhere(pane.second, id, pageId, pageIndex, y)) return // it's open beside this one
         val here = (surface as? PagedCanvasView)?.currentPageIndex()
         val label = "Back to ${title.ifEmpty { "the last note" }}" + if (here != null) " · p. ${here + 1}" else ""
         if (id == notebookId) {
             val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } ?: return
             NoteJump.push(NoteJump.Back(notebookId, label, here, surface.currentView(zoomLocked), notebookId))
-            surface.showTaskPlace(key, null)
+            showPlace(surface, key, null, y)
         } else {
             NoteJump.push(NoteJump.Back(notebookId, label, here, null, id))
-            NoteJump.open(NoteJump.Target(id, pageId, pageIndex))
+            NoteJump.open(NoteJump.Target(id, pageId, pageIndex, y))
             onOpenNotebook(id)
         }
     }
@@ -846,7 +910,7 @@ fun EditorScreen(
         }
     }
 
-    BackHandler(onBack = onClose)
+    if (!pane.second) BackHandler(onBack = onClose)
     // Registered after the one above, so while typing, Back finishes the text box instead of leaving.
     BackHandler(enabled = textEditing != null) { commitText() }
     BackHandler(enabled = stickyEditing != null) { commitSticky() }
@@ -869,7 +933,7 @@ fun EditorScreen(
 
     // "Keep the screen awake" (Settings): the tablet doesn't dim or lock while a notebook is open.
     // FLAG_KEEP_SCREEN_ON is a window flag, needs no permission, and only counts while we're visible.
-    DisposableEffect(settings.keepScreenOn) {
+    if (!pane.second) DisposableEffect(settings.keepScreenOn) {
         val window = (context as? Activity)?.window
         if (settings.keepScreenOn) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -883,25 +947,43 @@ fun EditorScreen(
         }
     }
 
+    // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
+    // Both palettes are the user's (they can be edited with the pencil beside the swatches).
+    val palettes = LocalPalettes.current
+    val paletteId = viewportTick.let { inkPaletteIdFor(surface.currentPaperDark()) }
+    val palette = palettes.colors(paletteId)
+    val light = palettes.colors(PaletteId.INK_LIGHT)
+    val dark = palettes.colors(PaletteId.INK_DARK)
+    // Two notebooks can have different paper: the toolbar's colours follow the one in use, and each
+    // canvas gets the colours that suit its own.
+    LaunchedEffect(paletteId, active) {
+        if (!active) return@LaunchedEffect
+        colors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
+        textColor = textColor.inPalette(light, dark, palette)
+    }
+    val paneColors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
+
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, tool, colors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
-        ToolMemory.colors = colors
-        ToolMemory.widths = widths
-        ToolMemory.eraserMode = eraserMode
-        ToolMemory.eraserSize = eraserSize
-        ToolMemory.stylusOnly = stylusOnly
-        ToolMemory.selectMode = selectMode
-        ToolMemory.shapeKind = shapeKind
-        ToolMemory.lineStyle = lineStyle
-        ToolMemory.textStyle = textStyle
-        ToolMemory.textColor = textColor
-        ToolMemory.optionsOpen = optionsOpen
-        ToolMemory.laser = laser
-        ToolMemory.sticky = sticky
-        ToolMemory.ruler = ruler
-        ToolMemory.table = tableStyle
-        app.settings.saveToolChoices(ToolMemory.toJson())
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+        if (active) {
+            ToolMemory.colors = colors
+            ToolMemory.widths = widths
+            ToolMemory.eraserMode = eraserMode
+            ToolMemory.eraserSize = eraserSize
+            ToolMemory.stylusOnly = stylusOnly
+            ToolMemory.selectMode = selectMode
+            ToolMemory.shapeKind = shapeKind
+            ToolMemory.lineStyle = lineStyle
+            ToolMemory.textStyle = textStyle
+            ToolMemory.textColor = textColor
+            ToolMemory.optionsOpen = optionsOpen
+            ToolMemory.laser = laser
+            ToolMemory.sticky = sticky
+            ToolMemory.ruler = ruler
+            ToolMemory.table = tableStyle
+            app.settings.saveToolChoices(ToolMemory.toJson())
+        }
         surface.tool = tool
         surface.eraserMode = eraserMode
         surface.eraserSize = eraserSize
@@ -910,14 +992,14 @@ fun EditorScreen(
         surface.viewOnly = viewOnly
         surface.shapeKind = shapeKind
         surface.laser = laser
-        surface.ruler = ruler
+        surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
-        surface.shapeColorArgb = colors.getValue(WidthKind.SHAPE).toArgb()
+        surface.shapeColorArgb = paneColors.getValue(WidthKind.SHAPE).toArgb()
         surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
         val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
-        surface.brush = Brushes.create(tool, color.toArgb(), widths.getValue(widthKind).current, lineStyle, settings.penPressure)
+        surface.brush = Brushes.create(tool, paneColors.getValue(colorKind).toArgb(), widths.getValue(widthKind).current, lineStyle, settings.penPressure)
     }
 
     // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
@@ -935,21 +1017,10 @@ fun EditorScreen(
         }
     }
 
-    // Pen colours follow the paper under the middle of the screen: light inks on dark paper.
-    // Both palettes are the user's (they can be edited with the pencil beside the swatches).
-    val palettes = LocalPalettes.current
-    val paletteId = viewportTick.let { inkPaletteIdFor(surface.currentPaperDark()) }
-    val palette = palettes.colors(paletteId)
-    LaunchedEffect(paletteId) {
-        val light = palettes.colors(PaletteId.INK_LIGHT)
-        val dark = palettes.colors(PaletteId.INK_DARK)
-        colors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
-        textColor = textColor.inPalette(light, dark, palette)
-    }
-
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
     val nightShown = viewportTick.let { nightMode && !surface.currentPaperDark() }
     LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
+        session.nightMode = nightMode
         surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper)
         viewportTick++ // what's being typed changes its colours too
     }
@@ -962,6 +1033,9 @@ fun EditorScreen(
         position == ToolbarPosition.BOTTOM -> ChromeDp(top = BarSpan, bottom = BarSpan)
         position == ToolbarPosition.LEFT -> ChromeDp(left = BarSpan, top = BarSpan)
         else -> ChromeDp(top = BarSpan, right = BarSpan)
+    }.let { c ->
+        // Only the bars along the screen edges this pane touches.
+        ChromeDp(c.left.takeIf { area.atLeft } ?: 0.dp, c.top.takeIf { area.atTop } ?: 0.dp, c.right.takeIf { area.atRight } ?: 0.dp, c.bottom.takeIf { area.atBottom } ?: 0.dp)
     }
     LaunchedEffect(surface, chrome) {
         with(density) { surface.setChromeInsets(chrome.left.toPx(), chrome.top.toPx(), chrome.right.toPx(), chrome.bottom.toPx()) }
@@ -975,6 +1049,50 @@ fun EditorScreen(
             deskArgb = if (nightMode && !darkUi) NightMode.DESK else deskColor
         }
     }
+    LaunchedEffect(surface, notesHidden) { surface.notesHidden = notesHidden }
+
+    // ---- Send to notes ---------------------------------------------------------------------------
+
+    val hasPdf = viewportTick.let { (surface as? PagedCanvasView)?.hasPdf() == true }
+    // To what's beside this notebook; with nothing there yet, PDFs open their side notes for it.
+    val canSend = if (pane.second) !split.sideNotes else split.split.open || hasPdf
+    LaunchedEffect(surface, canSend, tool, viewOnly) {
+        surface.offersPrinted = canSend && tool == Tool.LASSO && !viewOnly
+        if (!surface.offersPrinted) surface.clearPrintedArea()
+    }
+    fun sourceAt(regionKey: String?) =
+        if (surface is PagedCanvasView && regionKey != null) io.github.parthkinkar.openink.model.PageSource(notebookId, regionKey, surface.regionNumber(regionKey) ?: 1)
+        else io.github.parthkinkar.openink.model.PageSource(notebookId, "", 1)
+    fun sendSelection() {
+        val job = surface.sendJob() ?: return
+        (surface as? PagedCanvasView)?.keepPage(job.regionKey)
+        split.send(SplitState.Sending(pane.second, sourceAt(job.regionKey), job.y) { to -> job.toNote(app, notebookId, to) })
+        surface.clearSelection()
+        surface.clearPrintedArea()
+    }
+    fun sendText() {
+        val text = surface.selectedText()?.takeIf { it.isNotBlank() } ?: return
+        val key = surface.textSelectionRegionKey()
+        val y = key?.let { k -> surface.textSelectionDocBounds()?.let { it.top - (surface.regionOrigin(k)?.second ?: 0f) } }
+        split.send(SplitState.Sending(pane.second, sourceAt(key), y) { io.github.parthkinkar.openink.canvas.SentNote.Text(text) })
+        surface.clearTextSelection()
+    }
+    /** The split-screen button: side notes open the PDF they belong to, with the notes beside it. */
+    fun toggleSplit() {
+        commitTyping()
+        val of = meta?.notesOf?.takeIf { !pane.second && app.library.state.value.notebook(it) != null }
+        when {
+            split.split.open -> split.close()
+            of != null -> {
+                val other = notebookId.takeIf { app.library.state.value.notesOf(of)?.id != it }
+                app.splitStates.put(of, app.splitStates.get(of).copy(open = true, other = other))
+                app.appScope.launch(DiskDispatcher) { app.splitStates.save() }
+                onOpenNotebook(of)
+            }
+            else -> split.showBeside(split.split.other)
+        }
+    }
+
     LaunchedEffect(surface, zoomLocked) { surface.zoomLocked = zoomLocked }
     LaunchedEffect(surface, settings.scribbleToErase) { surface.scribbleToErase = settings.scribbleToErase }
     LaunchedEffect(surface, settings.straightHighlighter, settings.holdToStraighten, settings.penSmoothing) {
@@ -1165,12 +1283,8 @@ fun EditorScreen(
             doPaste(floatArrayOf(0f, 0f, cx, cy), PasteSource.Picture)
         },
     )
-    val layoutMenu: @Composable ((@Composable (() -> Unit) -> Unit)?) -> Unit = { anchor ->
-        when (surface) {
-            is PagedCanvasView -> PageMenu(surface, viewportTick, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true }, anchor = anchor)
-            is InfiniteCanvasView -> CanvasMenu(surface, onExport = { showExport = true }, onEditTemplate = { showTemplateEditor = true }, anchor = anchor)
-        }
-    }
+    var pageConfirm by remember(notebookId) { mutableStateOf<PageConfirm?>(null) }
+    pageConfirm?.let { PageConfirmDialog(surface, it) { pageConfirm = null } }
     // Narrow screens (portrait): the clusters fold into a panel button each, so they and the
     // toolbar fit in one row.
     val compactClusters = LocalConfiguration.current.screenWidthDp < 1100
@@ -1180,7 +1294,8 @@ fun EditorScreen(
         RightCluster(
             viewOnly = viewOnly,
             onViewOnly = {
-                viewOnly = it
+                viewOnlyOn = it
+                notesHidden = false
                 app.library.setViewOnly(notebookId, it)
             },
             night = nightMode,
@@ -1188,17 +1303,21 @@ fun EditorScreen(
                 nightMode = it
                 app.library.setNightMode(notebookId, it)
             },
-            layoutMenu = layoutMenu,
+            onExport = { showExport = true },
+            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { showTemplateEditor = true }, onConfirm = { commitTyping(); pageConfirm = it }) },
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
             onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) { relatedPanel = false; aiPanel = null } },
             relatedOpen = relatedPanel,
             onRelated = { commitTyping(); relatedPanel = !relatedPanel; if (relatedPanel) { tasksPanel = false; aiPanel = null } },
-            menuRow = if (surface is InfiniteCanvasView) Triple("Canvas options", "Zoom to fit, export, template…", Sym.AllInclusive)
-            else Triple("Page options", "Export, template, clear…", Sym.Description),
             focus = focus,
             focusOpen = focusCard,
+            splitOpen = split.split.open,
+            onSplit = ::toggleSplit,
+            // From the notes beside a PDF it hides what's written on the PDF.
+            notesHidden = if (hasPdf) notesHidden else split.pdfSide?.notesHidden?.invoke() == true,
+            onNotesHidden = if (hasPdf) ::hideNotes else split.pdfSide?.hideNotes,
             onFocus = { commitTyping(); focusCard = !focusCard },
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
@@ -1229,58 +1348,17 @@ fun EditorScreen(
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize())
-
+    // The notebook in use is on top, so its bars can reach over the other one.
+    Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)) {
+      // Everything placed by the page: in this pane's part of the screen (the canvas is under it).
+      Box(
+          Modifier.absoluteOffset { area.rect.topLeft }
+              .size(with(density) { area.rect.width.toDp() }, with(density) { area.rect.height.toDp() })
+              .clipToBounds()
+              .then(if (active && !pane.single) Modifier.border(1.5.dp, Oi.colors.primary.copy(alpha = 0.55f)) else Modifier),
+      ) {
         if (!loaded) {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
-        }
-
-        val edge = Modifier.padding(6.dp)
-        if (viewOnly || position != ToolbarPosition.TOP) {
-            Box(Modifier.align(Alignment.TopStart).then(edge)) { sideCluster() }
-            Box(Modifier.align(Alignment.TopEnd).then(edge)) { rightCluster() }
-        }
-        if (!viewOnly) {
-            when (position) {
-                // The tool-settings bar opens next to the toolbar, on the side facing the page.
-                ToolbarPosition.TOP -> TopBars(
-                    modifier = Modifier.fillMaxWidth().then(edge),
-                    side = sideCluster,
-                    toolbar = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess)
-                            if (optionsOpen) { Spacer(Modifier.height(6.dp)); ToolOptionsBar(toolbarState, vertical = false) }
-                        }
-                    },
-                    right = rightCluster,
-                )
-                ToolbarPosition.BOTTOM -> Column(
-                    Modifier.align(Alignment.BottomCenter).then(edge),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = false); Spacer(Modifier.height(6.dp)) }
-                    Toolbar(toolbarState, visibleTools, false, Sym.ExpandLess, Sym.ExpandMore)
-                }
-                ToolbarPosition.LEFT -> Box(
-                    Modifier.fillMaxSize().padding(start = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronRight, Sym.ChevronLeft)
-                        if (optionsOpen) { Spacer(Modifier.width(6.dp)); ToolOptionsBar(toolbarState, vertical = true) }
-                    }
-                }
-                ToolbarPosition.RIGHT -> Box(
-                    Modifier.fillMaxSize().padding(end = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = true); Spacer(Modifier.width(6.dp)) }
-                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronLeft, Sym.ChevronRight)
-                    }
-                }
-            }
         }
 
         // Actions for the selection, floating next to it.
@@ -1297,6 +1375,7 @@ fun EditorScreen(
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
                     onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
+                    onSend = if (canSend) ::sendSelection else null,
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1309,6 +1388,8 @@ fun EditorScreen(
                 )
             }
         }
+        val printed = (selectionTick + viewportTick).let { if (surface.offersPrinted) surface.printedAreaScreenRect() else null }
+        if (printed != null) SelectionBarPlacement(printed, chrome) { SendPrintedBar(::sendSelection) }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
         }
@@ -1326,6 +1407,8 @@ fun EditorScreen(
                 Toast.makeText(context, "Task added", Toast.LENGTH_SHORT).show()
             })
         }
+        // Side panels start under the clusters (and the settings bar), where those reach over this pane.
+        val panelTop = if (!area.atTop) 6.dp else BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp
         if (tasksPanel && !searching) {
             EditorTasksPanel(
                 notebookId = notebookId,
@@ -1344,8 +1427,8 @@ fun EditorScreen(
                 modifier = Modifier
                     .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
                     .padding(
-                        top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
-                        bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                        top = panelTop,
+                        bottom = chrome.bottom + 6.dp,
                         start = 6.dp, end = 6.dp,
                     ),
             )
@@ -1367,8 +1450,8 @@ fun EditorScreen(
                 modifier = Modifier
                     .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
                     .padding(
-                        top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
-                        bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                        top = panelTop,
+                        bottom = chrome.bottom + 6.dp,
                         start = 6.dp, end = 6.dp,
                     ),
             )
@@ -1389,8 +1472,8 @@ fun EditorScreen(
                     modifier = Modifier
                         .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
                         .padding(
-                            top = BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp,
-                            bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 6.dp else 6.dp,
+                            top = panelTop,
+                            bottom = chrome.bottom + 6.dp,
                             start = 6.dp, end = 6.dp,
                         ),
                 )
@@ -1408,7 +1491,7 @@ fun EditorScreen(
                 onClose = ::close,
                 // Under the top-right cluster (below the settings bar when that is open); left of a toolbar on the right edge.
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) 124.dp else 72.dp, end = if (position == ToolbarPosition.RIGHT && !viewOnly) 110.dp else 12.dp),
+                    .padding(top = if (!area.atTop) 12.dp else if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) 124.dp else 72.dp, end = if (position == ToolbarPosition.RIGHT && !viewOnly) 110.dp else 12.dp),
             ) }
         }
         // Actions for text selected with a long press.
@@ -1420,7 +1503,7 @@ fun EditorScreen(
                     searchStart = words to null
                     searchRun++
                     searching = true
-                }, onExplain = {
+                }, onSend = if (canSend) ::sendText else null, onExplain = {
                     val text = surface.selectedText()
                     val region = surface.textSelectionRegionKey()
                     if (!text.isNullOrBlank() && region != null) {
@@ -1432,9 +1515,9 @@ fun EditorScreen(
         }
         if (showExport) {
             // Save first; the export reads from disk on the same thread, after this save.
-            LaunchedEffect(Unit) { session.flush() }
+            LaunchedEffect(Unit) { split.saveAll() }
             // The page on screen, for PNG's "This page" choice (null on the canvas).
-            val currentPageId = remember { (surface as? PagedCanvasView)?.let { it.pageList().getOrNull(it.currentPageIndex())?.id } }
+            val currentPageId = remember { (surface as? PagedCanvasView)?.let { p -> p.pageIdAt(p.currentPageIndex())?.takeIf { !p.isDraft(it) } } }
             ExportDialog(notebookId, title, kind, onDismiss = { showExport = false }, currentPageId = currentPageId)
         }
 
@@ -1497,7 +1580,7 @@ fun EditorScreen(
             LaunchedEffect(imeBottom, ed.element.id) {
                 if (imeBottom <= 0) return@LaunchedEffect
                 val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
-                val visibleBottom = surface.height - imeBottom
+                val visibleBottom = surface.height - (imeBottom - area.below).coerceAtLeast(0)
                 if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
             }
         }
@@ -1512,7 +1595,7 @@ fun EditorScreen(
                 onDismiss = { linkAnchor = null; linkChange = null },
                 onPick = { id, page ->
                     linkAnchor = null; linkChange = null
-                    if (change != null) surface.replaceObject(change.first, change.second, change.second.copy(targetNotebookId = id, targetPageId = page))
+                    if (change != null) surface.replaceObject(change.first, change.second, change.second.copy(targetNotebookId = id, targetPageId = page, targetY = null))
                     else if (anchor != null) surface.addLinkMark(anchor, id, page)
                 },
             )
@@ -1524,7 +1607,7 @@ fun EditorScreen(
                         state = target,
                         viewOnly = viewOnly,
                         actions = OnPageLinkPopoverActions(
-                            onOpen = { followNote(tap.mark.targetNotebookId, tap.mark.targetPageId, null) },
+                            onOpen = { followNote(tap.mark.targetNotebookId, tap.mark.targetPageId, null, tap.mark.targetY) },
                             onChange = { linkChange = tap.key to tap.mark },
                             onRemove = { surface.replaceObject(tap.key, tap.mark, null) },
                         ),
@@ -1541,9 +1624,18 @@ fun EditorScreen(
                 onDismiss = { NoteJump.dismiss(notebookId) },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 56.dp else 58.dp),
+                    .padding(start = 12.dp, bottom = chrome.bottom + 58.dp),
             )
         }
+        // What's beside: which notes, page link, add page, swap, close. Away from the page/zoom chip.
+        if (pane.second && loaded) {
+            val left = position == ToolbarPosition.LEFT && !viewOnly
+            SplitPill(
+                split, title, surface, viewOnly, narrow = with(density) { area.rect.width.toDp() } < 520.dp, beside = area.atTop && area.atBottom,
+                modifier = Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp + chrome.right, bottom = 8.dp + chrome.bottom),
+            )
+        }
+        if (notesHidden && loaded) NotesHiddenPill({ notesHidden = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })
@@ -1575,7 +1667,7 @@ fun EditorScreen(
                     if (imeBottom <= 0) return@LaunchedEffect
                     val geo = surface.tableCellScreen(ed.row, ed.col) ?: return@LaunchedEffect
                     val bottom = geo[1] + geo[3] + 48 * density.density
-                    val visibleBottom = surface.height - imeBottom
+                    val visibleBottom = surface.height - (imeBottom - area.below).coerceAtLeast(0)
                     if (bottom > visibleBottom) surface.scrollByScreen(bottom - visibleBottom)
                 }
             }
@@ -1588,7 +1680,7 @@ fun EditorScreen(
             LaunchedEffect(imeBottom, ed.element.id) {
                 if (imeBottom <= 0) return@LaunchedEffect
                 val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
-                val visibleBottom = surface.height - imeBottom
+                val visibleBottom = surface.height - (imeBottom - area.below).coerceAtLeast(0)
                 if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
             }
         }
@@ -1610,9 +1702,61 @@ fun EditorScreen(
             }
         }
 
+      }
+
+      // The bars: over the whole screen, from the notebook in use.
+      if (active) {
+        val edge = Modifier.padding(6.dp)
+        if (viewOnly || position != ToolbarPosition.TOP) {
+            Box(Modifier.align(Alignment.TopStart).then(edge)) { sideCluster() }
+            Box(Modifier.align(Alignment.TopEnd).then(edge)) { rightCluster() }
+        }
+        if (!viewOnly) {
+            when (position) {
+                // The tool-settings bar opens next to the toolbar, on the side facing the page.
+                ToolbarPosition.TOP -> TopBars(
+                    modifier = Modifier.fillMaxWidth().then(edge),
+                    side = sideCluster,
+                    toolbar = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess)
+                            if (optionsOpen) { Spacer(Modifier.height(6.dp)); ToolOptionsBar(toolbarState, vertical = false) }
+                        }
+                    },
+                    right = rightCluster,
+                )
+                ToolbarPosition.BOTTOM -> Column(
+                    Modifier.align(Alignment.BottomCenter).then(edge),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = false); Spacer(Modifier.height(6.dp)) }
+                    Toolbar(toolbarState, visibleTools, false, Sym.ExpandLess, Sym.ExpandMore)
+                }
+                ToolbarPosition.LEFT -> Box(
+                    Modifier.fillMaxSize().padding(start = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronRight, Sym.ChevronLeft)
+                        if (optionsOpen) { Spacer(Modifier.width(6.dp)); ToolOptionsBar(toolbarState, vertical = true) }
+                    }
+                }
+                ToolbarPosition.RIGHT -> Box(
+                    Modifier.fillMaxSize().padding(end = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = true); Spacer(Modifier.width(6.dp)) }
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronLeft, Sym.ChevronRight)
+                    }
+                }
+            }
+        }
+      }
+
         if (showPageManager) {
             (surface as? PagedCanvasView)?.let {
-                PageManagerPanel(it, onClose = { showPageManager = false }, onExportPages = { ids -> exportPageIds = ids })
+                PageManagerPanel(it, onClose = { showPageManager = false }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
             }
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.

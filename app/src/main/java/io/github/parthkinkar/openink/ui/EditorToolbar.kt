@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.offset
@@ -243,19 +244,18 @@ internal fun SideCluster(
 }
 
 /**
- * The top-right counterpart of [SideCluster]: night mode, view-only and the page/canvas menu. In
- * view-only mode only the moon and the eye show (the menu can change the notebook). [compact]: a
- * single ⋯ button that opens [RightClusterPanel].
+ * The top-right counterpart of [SideCluster]: focus timer, recording, night mode, view-only and a ⋯
+ * button; everything else is in the panel that one opens. [compact] (portrait): only the ⋯ button,
+ * with all of it in the panel, except in view-only, where the toolbar leaves room for the buttons.
  */
 @Composable
 internal fun RightCluster(
     viewOnly: Boolean, onViewOnly: (Boolean) -> Unit,
     night: Boolean, onNight: (Boolean) -> Unit,
-    /** The page or canvas menu; given an anchor, it opens from that instead of its own button. */
-    layoutMenu: @Composable (anchor: (@Composable (open: () -> Unit) -> Unit)?) -> Unit,
+    onExport: () -> Unit,
+    /** The panel's last part: [PageActions] of the page on screen, or of the canvas. */
+    pageActions: @Composable (close: () -> Unit) -> Unit,
     compact: Boolean = false,
-    /** Title, subtitle and icon of the menu's row in the portrait panel. */
-    menuRow: Triple<String, String, String> = Triple("Page options", "Export, template, clear…", Sym.Description),
     /** The to-do panel: whether it's open, and its button. */
     tasksOpen: Boolean = false,
     onTasks: (() -> Unit)? = null,
@@ -268,103 +268,80 @@ internal fun RightCluster(
     focus: FocusTimerUi? = null,
     focusOpen: Boolean = false,
     onFocus: (() -> Unit)? = null,
+    /** Side by side: another notebook (or side notes) next to this one. */
+    splitOpen: Boolean = false,
+    onSplit: () -> Unit = {},
+    /** Hide my notes (PDFs only; null = no button). */
+    notesHidden: Boolean = false,
+    onNotesHidden: ((Boolean) -> Unit)? = null,
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
     LaunchedEffect(viewOnly) { panel = false }
-    // In portrait the page/canvas menu opens under the ⋯ button (from the panel's row).
-    val openMenu = remember { arrayOfNulls<() -> Unit>(1) }
+    // Leaving view-only is one tap, also in portrait: there the buttons show too.
+    val buttons = !compact || viewOnly
+    val dot = splitOpen || notesHidden || tasksOpen || relatedOpen || (!buttons && night)
     Box {
-        if (compact && !viewOnly) {
-            Box(Modifier.align(Alignment.BottomEnd)) { layoutMenu { open -> openMenu[0] = open; Spacer(Modifier.size(1.dp)) } }
-        }
         FloatingBar(dock = true) {
-            // In view-only the moon and the eye stay out of the ⋯ panel, even in portrait, so
-            // leaving view-only is one tap (FigCraft "View-Only · Portrait").
-            if (compact && !viewOnly) {
-                val focusOn = focus != null && focus.status != FocusStatus.IDLE && onFocus != null
-                if (focusOn || record?.live != null) {
-                    BarLine(vertical = false, dock = true) {
-                        if (record?.live != null) {
-                            RecordTrigger(record)
-                            BarDivider(vertical = false, dock = true)
-                        }
-                        if (focusOn) {
-                            EditorFocusChip(focus!!, onClick = onFocus!!)
-                            BarDivider(vertical = false, dock = true)
-                        }
-                        PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
-                    }
-                } else {
-                    Box(Modifier.padding(6.dp)) {
-                        PanelTrigger(Sym.MoreHoriz, "Notebook view options", open = panel, dot = night || viewOnly) { panel = !panel }
-                    }
-                }
-            } else {
-                BarLine(vertical = false, dock = true) {
-                    if (onFocus != null) {
-                        EditorFocusTrigger(focus ?: FocusTimerUi(), open = focusOpen, onClick = onFocus)
-                        BarDivider(vertical = false, dock = true)
-                    }
-                    if (record != null) {
-                        RecordTrigger(record)
-                        BarDivider(vertical = false, dock = true)
-                    }
-                    if (onTasks != null) {
-                        ClusterButton(Sym.Checklist, if (tasksOpen) "Close tasks" else "Tasks", on = tasksOpen, onClick = onTasks)
-                        BarDivider(vertical = false, dock = true)
-                    }
-                    if (onRelated != null) {
-                        ClusterButton(Sym.Hub, if (relatedOpen) "Close related notes" else "Related notes", on = relatedOpen, onClick = onRelated)
-                        BarDivider(vertical = false, dock = true)
-                    }
+            BarLine(vertical = false, dock = true) {
+                if (buttons) {
+                    if (onFocus != null) EditorFocusTrigger(focus ?: FocusTimerUi(), open = focusOpen, onClick = onFocus)
+                    if (record != null) RecordTrigger(record)
                     // Night mode: the document is shown dark. Also there in view-only (reading at night).
                     ClusterButton(Sym.DarkMode, if (night) "Night mode is on: tap to turn it off" else "Night mode", on = night) { onNight(!night) }
                     // View-only: highlighted while on; tapping it again brings the toolbar back.
                     ClusterButton(Sym.Visibility, if (viewOnly) "View only is on: tap to edit" else "View only", on = viewOnly) { onViewOnly(!viewOnly) }
-                    if (!viewOnly) {
+                    BarDivider(vertical = false, dock = true)
+                } else {
+                    // What is running stays in sight.
+                    if (record?.live != null) {
+                        RecordTrigger(record)
                         BarDivider(vertical = false, dock = true)
-                        CompositionLocalProvider(LocalContentColor provides Oi.colors.textMuted) { layoutMenu(null) }
+                    }
+                    if (focus != null && focus.status != FocusStatus.IDLE && onFocus != null) {
+                        EditorFocusChip(focus, onClick = onFocus)
+                        BarDivider(vertical = false, dock = true)
                     }
                 }
+                PanelTrigger(Sym.MoreHoriz, "More options", open = panel, dot = dot) { panel = !panel }
             }
         }
-        if (compact && !viewOnly && panel) {
+        if (panel) {
             ClusterPanel(alignEnd = true, width = 264.dp, onDismiss = { panel = false }) {
-                if (onFocus != null) {
-                    val fSub = if (focus != null && focus.status != FocusStatus.IDLE) {
-                        if (focus.status == FocusStatus.FOCUS_DONE || focus.status == FocusStatus.BREAK_OVER) focusChipLabel(focus)
-                        else "${formatFocusClock(focus.remainingSeconds)} left · ${focus.phase.label}"
-                    } else {
-                        "Start ${focus?.focusMinutes ?: 25}-min session"
+                if (!buttons) {
+                    if (onFocus != null) {
+                        val fSub = if (focus != null && focus.status != FocusStatus.IDLE) {
+                            if (focus.status == FocusStatus.FOCUS_DONE || focus.status == FocusStatus.BREAK_OVER) focusChipLabel(focus)
+                            else "${formatFocusClock(focus.remainingSeconds)} left · ${focus.phase.label}"
+                        } else {
+                            "Start ${focus?.focusMinutes ?: 25}-min session"
+                        }
+                        PanelRow(Sym.Timer, "Focus timer", fSub, chevron = true) { panel = false; onFocus() }
                     }
-                    PanelRow(Sym.Timer, "Focus timer", fSub, chevron = true) { panel = false; onFocus() }
+                    if (record != null) {
+                        PanelRow(Sym.Mic, "Audio recording", if (record.live != null) "Recording now" else "Linked to your writing", chevron = true) { panel = false; record.onClick() }
+                    }
+                    PanelSwitchRow(Sym.DarkMode, "Night mode", "Dark paper & ink", night, onNight)
+                    PanelSwitchRow(Sym.Visibility, "View only", "Lock edits & tools", viewOnly, onViewOnly)
                     CardDivider()
                 }
-                if (record != null) {
-                    PanelRow(Sym.Mic, "Audio recording", if (record.live != null) "Recording now" else "Linked to your writing", chevron = true) { panel = false; record.onClick() }
-                    CardDivider()
-                }
-                if (onTasks != null) {
-                    PanelRow(Sym.Checklist, "Tasks", "To-dos of this notebook", chevron = true) { panel = false; onTasks() }
-                    CardDivider()
-                }
-                if (onRelated != null) {
-                    PanelRow(Sym.Hub, "Related notes", "Links & shared terms", chevron = true) { panel = false; onRelated() }
-                    CardDivider()
-                }
-                PanelSwitchRow(Sym.DarkMode, "Night mode", "Dark paper & ink", night, onNight)
-                PanelSwitchRow(Sym.Visibility, "View only", "Lock edits & tools", viewOnly, onViewOnly)
+                PanelSwitchRow(Sym.SplitscreenRight, "Side by side", "Notes or a notebook", splitOpen) { panel = false; onSplit() }
+                if (onNotesHidden != null) PanelSwitchRow(Sym.Layers, "Hide my notes", "Show only the PDF", notesHidden) { panel = false; onNotesHidden(it) }
+                CardDivider()
+                if (onTasks != null) PanelRow(Sym.Checklist, "Tasks", "To-dos of this notebook", chevron = true, dot = tasksOpen) { panel = false; onTasks() }
+                if (onRelated != null) PanelRow(Sym.Hub, "Related notes", "Links & shared terms", chevron = true, dot = relatedOpen) { panel = false; onRelated() }
+                // The page actions change the notebook, so view-only has none.
                 if (!viewOnly) {
+                    PanelRow(Sym.IosShare, "Export", "PDF or pictures", chevron = true) { panel = false; onExport() }
                     CardDivider()
-                    PanelRow(menuRow.third, menuRow.first, menuRow.second, chevron = true) { panel = false; openMenu[0]?.invoke() }
+                    pageActions { panel = false }
                 }
             }
         }
     }
 }
 
-/** The portrait panel button: `primarySoft` with a `primary` ring while its panel is open; a dot when something in it is on. */
+/** A cluster's panel button: `primarySoft` with a `primary` ring while its panel is open; a dot when something in it is on. */
 @Composable
 private fun PanelTrigger(sym: String, label: String, open: Boolean, dot: Boolean, onClick: () -> Unit) {
     val c = Oi.colors
@@ -397,6 +374,7 @@ internal fun ClusterPanel(alignEnd: Boolean, width: Dp, onDismiss: () -> Unit, c
             Modifier.padding(room).width(width)
                 .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.card).border(1.dp, c.outline, shape)
+                .verticalScroll(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
@@ -1089,84 +1067,72 @@ internal fun Color.fillAt(night: Boolean): Color = if (night) Color(NightMode.fi
 /** Text on a fill of colour [fillArgb], as the document shows it. */
 internal fun Color.onFillAt(night: Boolean, fillArgb: Int): Color = if (night) Color(NightMode.onFill(toArgb(), fillArgb)) else this
 
-/** "Fold all" and "Open all" sticky notes, each only when there is something for it to do. */
+/** Asked before a page (or the canvas) is cleared or a page deleted. */
+internal enum class PageConfirm { CLEAR, DELETE }
+
+/**
+ * The end of the ⋯ panel: template, folding of sticky notes, and small Clear and Delete buttons under
+ * the number of the page they act on. [onConfirm] asks first ([PageConfirmDialog]).
+ */
 @Composable
-private fun FoldNotesItems(surface: InkSurfaceView, close: () -> Unit) {
+internal fun PageActions(surface: InkSurfaceView, viewportTick: Int, close: () -> Unit, onTemplate: () -> Unit, onConfirm: (PageConfirm) -> Unit) {
+    val c = Oi.colors
+    val paged = surface as? PagedCanvasView
+    val pages = paged?.pageCount() ?: 0
+    Text(
+        if (paged != null) "PAGE ${viewportTick.let { paged.currentPageIndex() + 1 }} OF $pages" else "CANVAS",
+        style = OiType.Caps, color = c.textFaint, modifier = Modifier.padding(start = 4.dp),
+    )
+    PanelRow(Sym.Palette, if (paged != null) "Page template" else "Canvas template", if (paged != null) "Size, paper colour, lines" else "Paper colour, lines", chevron = true) { close(); onTemplate() }
     val (open, folded) = remember { surface.stickyCounts() }
-    if (open > 0) OiMenuItem("Fold all sticky notes", Sym.StickyNote2, onClick = { close(); surface.foldAllStickies(true) })
-    if (folded > 0) OiMenuItem("Open all sticky notes", Sym.StickyNote2, onClick = { close(); surface.foldAllStickies(false) })
+    if (open > 0) PanelRow(Sym.StickyNote2, "Fold all sticky notes", "Into small markers", chevron = false) { close(); surface.foldAllStickies(true) }
+    if (folded > 0) PanelRow(Sym.StickyNote2, "Open all sticky notes", if (folded == 1) "1 is folded" else "$folded are folded", chevron = false) { close(); surface.foldAllStickies(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallAction(Sym.InkEraser, if (paged != null) "Clear page" else "Clear canvas", c.text, (surface as? InfiniteCanvasView)?.isEmpty() != true) { close(); onConfirm(PageConfirm.CLEAR) }
+        if (paged != null) SmallAction(Sym.Delete, "Delete page", c.danger, pages > 1) { close(); onConfirm(PageConfirm.DELETE) }
+    }
 }
 
-/** Menu for the infinite canvas: zoom to fit, background, export, clear. */
 @Composable
-internal fun CanvasMenu(canvas: InfiniteCanvasView, onExport: () -> Unit, onEditTemplate: () -> Unit, anchor: (@Composable (open: () -> Unit) -> Unit)? = null) {
-    var open by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf(false) }
-    Box {
-        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }, name = "Canvas options") {
-            SymIcon(Sym.AllInclusive, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Canvas options")
-        }
-        OiMenu(expanded = open, onDismiss = { open = false }) {
-            OiMenuLabel("Canvas")
-            OiMenuItem("Zoom to fit all ink", Sym.AllOut, onClick = { canvas.zoomToFit(); open = false })
-            OiMenuItem("Export…", Sym.IosShare, onClick = { open = false; onExport() })
-            OiMenuItem("Canvas template…", Sym.Palette, onClick = { open = false; onEditTemplate() })
-            FoldNotesItems(canvas) { open = false }
-            OiMenuDivider()
-            OiMenuItem("Clear canvas", Sym.InkEraser, enabled = !canvas.isEmpty(), onClick = { confirmClear = true; open = false })
-        }
+private fun RowScope.SmallAction(sym: String, label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+    val c = Oi.colors
+    val tint = if (enabled) color else c.textFaint
+    Row(
+        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(enabled = enabled, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        SymIcon(sym, size = 17.dp, tint = tint)
+        Text(label, style = TileTitle.copy(fontSize = 12.5.sp), color = tint, maxLines = 1)
     }
-    if (confirmClear) {
-        ConfirmDialog(
+}
+
+@Composable
+internal fun PageConfirmDialog(surface: InkSurfaceView, what: PageConfirm, onDismiss: () -> Unit) {
+    when (surface) {
+        is InfiniteCanvasView -> ConfirmDialog(
             title = "Clear the whole canvas?",
             message = "All ink and objects on this canvas will be removed. You can undo this.",
             confirmLabel = "Clear",
-            onConfirm = { canvas.clearAll(); confirmClear = false },
-            onDismiss = { confirmClear = false },
+            onConfirm = { surface.clearAll(); onDismiss() },
+            onDismiss = onDismiss,
         )
-    }
-}
-
-@Composable
-internal fun PageMenu(canvas: PagedCanvasView, viewportTick: Int, onExport: () -> Unit, onEditTemplate: () -> Unit, anchor: (@Composable (open: () -> Unit) -> Unit)? = null) {
-    val pageIndex = viewportTick.let { canvas.currentPageIndex() }
-    val pageCount = canvas.pageCount()
-    var open by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf(false) }
-
-    Box {
-        if (anchor != null) anchor { open = true } else BarButton(onClick = { open = true }, name = "Page options") {
-            SymIcon(Sym.Description, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Page options")
+        is PagedCanvasView -> {
+            val number = surface.currentPageIndex() + 1
+            if (what == PageConfirm.CLEAR) ConfirmDialog(
+                title = "Clear this page?",
+                message = "All ink and objects on page $number will be removed. You can undo this.",
+                confirmLabel = "Clear",
+                onConfirm = { surface.clearCurrentPage(); onDismiss() },
+                onDismiss = onDismiss,
+            ) else ConfirmDialog(
+                title = "Delete this page?",
+                message = "Page $number and everything on it will be deleted. You can undo this.",
+                confirmLabel = "Delete",
+                onConfirm = { surface.deleteCurrentPage(); onDismiss() },
+                onDismiss = onDismiss,
+            )
         }
-        OiMenu(expanded = open, onDismiss = { open = false }) {
-            OiMenuLabel("Page ${pageIndex + 1} of $pageCount")
-            OiMenuItem("Export…", Sym.IosShare, onClick = { open = false; onExport() })
-            OiMenuItem("Page template…", Sym.Palette, onClick = { open = false; onEditTemplate() })
-            FoldNotesItems(canvas) { open = false }
-            OiMenuDivider()
-            OiMenuItem("Clear page", Sym.InkEraser, onClick = { confirmClear = true; open = false })
-            OiMenuItem("Delete page", Sym.Delete, danger = true, enabled = pageCount > 1, onClick = { confirmDelete = true; open = false })
-        }
-    }
-
-    if (confirmClear) {
-        ConfirmDialog(
-            title = "Clear this page?",
-            message = "All ink and objects on page ${pageIndex + 1} will be removed. You can undo this.",
-            confirmLabel = "Clear",
-            onConfirm = { canvas.clearCurrentPage(); confirmClear = false },
-            onDismiss = { confirmClear = false },
-        )
-    }
-    if (confirmDelete) {
-        ConfirmDialog(
-            title = "Delete this page?",
-            message = "Page ${pageIndex + 1} and everything on it will be deleted. You can undo this.",
-            confirmLabel = "Delete",
-            onConfirm = { canvas.deleteCurrentPage(); confirmDelete = false },
-            onDismiss = { confirmDelete = false },
-        )
     }
 }
 

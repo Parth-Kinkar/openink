@@ -276,6 +276,8 @@ data class LinkMarkElement(
     val targetNotebookId: String,
     val targetPageId: String?,
     val markSize: Float,
+    /** How far down that page (points), if the link is to a place on it. */
+    val targetY: Float? = null,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
         copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, markSize = markSize * (if (this.width > 0f) width / this.width else 1f))

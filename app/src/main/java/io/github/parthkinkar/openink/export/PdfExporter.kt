@@ -3,6 +3,7 @@ package io.github.parthkinkar.openink.export
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
@@ -58,6 +59,8 @@ object PdfExporter {
         val pageIds: Set<String>? = null,
         /** Resolution of imported PDF pages, pixels per point (default ~216 dpi). */
         val pdfPagePxPerPt: Float = PDF_PAGE_PX_PER_PT,
+        /** Page notebooks: the side notes to put next to each page (null = the pages alone). */
+        val notesId: String? = null,
     )
 
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
@@ -111,19 +114,20 @@ object PdfExporter {
      * Pages per part of a big export: PdfDocument holds every page's pictures uncompressed until
      * it's written (18 MB for one A4 PDF page), so a long PDF must not be made in one go.
      */
-    private fun parts(pages: List<Page>, pxPerPt: Float): List<List<Page>> {
-        val parts = mutableListOf<MutableList<Page>>(mutableListOf())
+    private fun parts(sheets: List<Sheet>, pxPerPt: Float): List<List<Sheet>> {
+        val parts = mutableListOf<MutableList<Sheet>>(mutableListOf())
         var bytes = 0f
-        for (page in pages) {
-            val size = if (page.pdf == null) 0f else {
+        for (sheet in sheets) {
+            val page = sheet.page
+            val size = if (page?.pdf == null) 0f else {
                 val scale = PdfPageSource.wholeScale(page.style.width, page.style.height, pxPerPt, PdfPageSource.MAX_BLOCKING_PIXELS)
                 page.style.width * page.style.height * scale * scale * 4
             }
             if (parts.last().isNotEmpty() && (bytes + size > MAX_PART_BYTES || parts.last().size >= MAX_PART_PAGES)) {
-                parts += mutableListOf<Page>()
+                parts += mutableListOf<Sheet>()
                 bytes = 0f
             }
-            parts.last() += page
+            parts.last() += sheet
             bytes += size
         }
         return parts
@@ -161,11 +165,13 @@ object PdfExporter {
         renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource, out: OutputStream,
     ) {
         val chosen = options.pageIds?.let { ids -> info.pages.filter { it.id in ids } } ?: info.pages
-        val parts = parts(chosen, options.pdfPagePxPerPt)
-        fun write(pages: List<Page>, to: OutputStream) {
+        val notes = options.notesId?.let { notesId -> Notes(notesId, store.readInfo(notesId).pages, AssetCache(store.assetsDir(notesId)).blocking) }
+        val sheets = if (notes == null) chosen.map { Sheet(it) } else NotesSheets.pair(chosen, notes.pages, all = options.pageIds == null)
+        val parts = parts(sheets, options.pdfPagePxPerPt)
+        fun write(pages: List<Sheet>, to: OutputStream) {
             val doc = PdfDocument()
             try {
-                drawPages(doc, store, id, pages, options, renderer, pictures, pdfPages)
+                drawPages(doc, store, id, pages, notes, options, renderer, pictures, pdfPages)
                 doc.writeTo(to)
             } finally {
                 doc.close()
@@ -188,31 +194,58 @@ object PdfExporter {
         }
     }
 
+    /** The side notes of a side-by-side export. */
+    private class Notes(val id: String, val pages: List<Page>, val pictures: AssetSource)
+
     private fun drawPages(
-        doc: PdfDocument, store: NotebookStore, id: String, pages: List<Page>,
+        doc: PdfDocument, store: NotebookStore, id: String, sheets: List<Sheet>, notes: Notes?,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
     ) {
-        pages.forEachIndexed { i, page ->
-            // Each PDF page has the notebook page's own size (A3…A7).
-            val style = page.style
-            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(style.width.toInt(), style.height.toInt(), i + 1).create())
+        sheets.forEachIndexed { i, (page, note) ->
+            // Each PDF page has the notebook page's own size (A3…A7); notes get the same height.
+            val main = page?.style ?: note!!.style
+            val like = note?.style ?: notes?.pages?.firstOrNull()?.style ?: main
+            val scale = main.height / like.height
+            val width = main.width + if (notes == null) 0f else like.width * scale
+            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(width.toInt(), main.height.toInt(), i + 1).create())
             val canvas = outPage.canvas
-            canvas.clipRect(0f, 0f, style.width, style.height)
-            // An imported PDF page is part of the document, so it's always included (as a picture).
-            val bg = page.pdf
-            val pdfPage: ((Canvas) -> Unit)? = bg?.let {
-                { c -> PdfPageSource.drawBlocking(c, pdfPages, it, style.width, style.height, options.pdfPagePxPerPt) }
+            if (notes != null) canvas.drawColor(Color.WHITE)
+            if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages)
+            if (notes != null) {
+                if (note != null) drawPage(canvas, main.width, scale, store, notes.id, note, options, renderer, notes.pictures, null)
+                canvas.drawLine(main.width, 0f, main.width, main.height, Paint().apply { color = 0xFFC9CCD6.toInt(); strokeWidth = 0.75f })
             }
-            if (options.includeBackground) {
-                PagePainter.drawPaper(canvas, style, background = pdfPage)
-            } else {
-                canvas.drawColor(Color.WHITE)
-                pdfPage?.invoke(canvas)
-            }
-            val dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb))
-            drawContent(canvas, Matrix(), store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures, dark)
             doc.finishPage(outPage)
         }
+    }
+
+    /** Draws a page [left] points from the sheet's left edge, [scale] times its size. */
+    private fun drawPage(
+        canvas: Canvas, left: Float, scale: Float, store: NotebookStore, id: String, page: Page,
+        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource?,
+    ) {
+        val style = page.style
+        val m = Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }
+        val sheet = canvas.save()
+        canvas.clipRect(left, 0f, left + style.width * scale, style.height * scale)
+        // An imported PDF page is part of the document, so it's always included (as a picture).
+        val bg = page.pdf?.takeIf { pdfPages != null }
+        val pdfPage: ((Canvas) -> Unit)? = bg?.let {
+            { c -> PdfPageSource.drawBlocking(c, pdfPages!!, it, style.width, style.height, options.pdfPagePxPerPt) }
+        }
+        val paper = canvas.save()
+        canvas.concat(m)
+        if (options.includeBackground) {
+            PagePainter.drawPaper(canvas, style, background = pdfPage)
+        } else {
+            canvas.drawColor(Color.WHITE)
+            pdfPage?.invoke(canvas)
+        }
+        val dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb))
+        page.source?.let { PagePainter.drawSource(canvas, it.number, dark) }
+        canvas.restoreToCount(paper)
+        drawContent(canvas, m, store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures, dark)
+        canvas.restoreToCount(sheet)
     }
 
     private fun exportCanvas(

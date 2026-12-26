@@ -153,6 +153,9 @@ GitHub sees what any web request shows, such as your IP address, under
 Settings → About → Send feedback opens the project's GitHub page in your browser. Openink adds nothing
 to it; what you write there is public.
 
+Settings → About → Support Openink on Ko-fi, and the pop-up shown once after an update, open the developer's page on
+ko-fi.com in your browser, only when you tap them. Openink sends nothing itself; what you do there is under Ko-fi's own privacy policy.
+
 ## Focus sound downloads (on request)
 
 When you tap a nature sound (rain, café…) or **Download all** in the focus timer's Sound library,

@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 
 /** A page to show when a notebook opens (from a link, the graph or the Related panel), and the way back. */
 internal object NoteJump {
-    class Target(val notebookId: String, val pageId: String?, val pageIndex: Int?)
+    class Target(val notebookId: String, val pageId: String?, val pageIndex: Int?, val y: Float? = null)
     /** Where a followed link started: [view] is set for a jump inside one notebook. */
     class Back(val notebookId: String, val label: String, val page: Int?, val view: ViewStates.ViewState?, val to: String)
 

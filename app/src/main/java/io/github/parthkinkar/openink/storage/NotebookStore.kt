@@ -12,6 +12,7 @@ import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.InkMarks
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.PdfBackground
@@ -80,7 +81,9 @@ class NotebookStore(root: File) {
             pages = json.optJSONArray("pages").objects().map {
                 Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
                     PdfBackground(p.getString("asset"), p.getInt("page"))
-                }, bookmarked = it.optBoolean("bookmarked", false))
+                }, bookmarked = it.optBoolean("bookmarked", false), source = it.optJSONObject("source")?.let { s ->
+                    PageSource(s.getString("notebook"), s.getString("page"), s.optInt("number", 1))
+                })
             },
         )
     }
@@ -153,6 +156,7 @@ class NotebookStore(root: File) {
                 PageStyleJson.write(page.style, JSONObject().put("id", page.id)).apply {
                     page.pdf?.let { put("pdf", JSONObject().put("asset", it.asset).put("page", it.pageIndex)) }
                     if (page.bookmarked) put("bookmarked", true)
+                    page.source?.let { put("source", JSONObject().put("notebook", it.notebookId).put("page", it.pageId).put("number", it.number)) }
                 }
             }))
         writeAtomically(docFile(id)) { it.write(json.toString(2).toByteArray()) }
@@ -285,6 +289,13 @@ class NotebookStore(root: File) {
             bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
         }
         return ImportedImage(name, bitmap.width, bitmap.height).also { bitmap.recycle() }
+    }
+
+    /** Saves a picture made in the app (a cut-out of a page) in the notebook. */
+    fun addPicture(id: String, bitmap: Bitmap): ImportedImage {
+        val name = "${newId()}.jpg"
+        writeAtomically(File(assetsDir(id).apply { mkdirs() }, name)) { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        return ImportedImage(name, bitmap.width, bitmap.height)
     }
 
     data class ImportedImage(val name: String, val widthPx: Int, val heightPx: Int)

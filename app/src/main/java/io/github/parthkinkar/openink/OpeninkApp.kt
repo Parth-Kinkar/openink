@@ -67,6 +67,10 @@ class OpeninkApp : Application() {
     lateinit var viewStates: io.github.parthkinkar.openink.storage.ViewStates
         private set
 
+    /** What was open beside each notebook (side by side); this tablet only. */
+    lateinit var splitStates: io.github.parthkinkar.openink.storage.SplitStates
+        private set
+
     /** The last selections copied in Openink (clipboard panel); this tablet only. */
     lateinit var clipboard: io.github.parthkinkar.openink.storage.ClipboardHistory
         private set
@@ -98,6 +102,7 @@ class OpeninkApp : Application() {
         cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
+        splitStates = io.github.parthkinkar.openink.storage.SplitStates(File(filesDir, "split_states.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { clipboard.load() }
         todoist = io.github.parthkinkar.openink.tasks.TodoistManager(this, appScope)
@@ -116,7 +121,7 @@ class OpeninkApp : Application() {
             sync.notebooksDeleted(ids)
             tasks.unlinkNotebooks(ids)
             recordings.notebooksDeleted(ids)
-            appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids) }
+            appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids); splitStates.remove(ids); splitStates.save() }
         }
     }
 }

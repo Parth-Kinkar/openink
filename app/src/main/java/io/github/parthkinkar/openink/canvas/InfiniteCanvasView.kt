@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.NotebookStore
@@ -109,6 +110,39 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     fun zoomToFit() {
         val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
         showRect(area)
+    }
+
+    /** Puts something sent from [target] in view, under what's there. One undo step. */
+    fun addSent(note: SentNote, target: PageSource, targetY: Float?) {
+        val (cx, cy, vw, vh) = visibleCenterAndSize().toList()
+        val fit = fitSent(note, minOf(vw * 0.8f, 440f), maxOf(vh, 200f))
+        val left = cx - (fit.width + SentNote.BADGE) / 2
+        val right = left + fit.width + 6f + SentNote.BADGE
+        var top = cy - vh / 2 + 24f
+        val r = RectF()
+        for (region in regionsIn(left, top, right, cy + vh / 2)) {
+            region.elements.forEach { ElementGeometry.bounds(it, region.originX, region.originY, r); if (r.right > left && r.left < right && r.top < cy + vh / 2) top = maxOf(top, r.bottom + SentNote.GAP) }
+            region.strokes.forEach { if (SelectionMath.bounds(it, region.originX, region.originY, r) && r.right > left && r.left < right && r.top < cy + vh / 2) top = maxOf(top, r.bottom + SentNote.GAP) }
+        }
+        val (elements, strokes) = makeSent(note, fit, left, top, right - SentNote.BADGE / 2, style.paperArgb, target, targetY)
+        clearSelection()
+        val changes = ChangeSet()
+        for (e in elements) {
+            val to = regionForNewStroke(e.cx, e.cy) ?: continue
+            val placed = e.placed(e.cx - to.originX, e.cy - to.originY, e.width, e.height, e.rotation)
+            to.elements.add(placed)
+            changes.addElement(to.key, placed)
+        }
+        for (s in strokes) {
+            if (!SelectionMath.bounds(s, 0f, 0f, r)) continue
+            val to = regionForNewStroke(r.centerX(), r.centerY()) ?: continue
+            val placed = SelectionMath.transformed(s, 0f, 0f, android.graphics.Matrix(), 1f, to.originX, to.originY) ?: continue
+            to.strokes.add(placed)
+            changes.add(to.key, placed)
+        }
+        changes.commit()
+        centerOn(cx, top + fit.height / 2)
+        flashPlace(RectF(left, top, right, top + fit.height))
     }
 
     /** Removes all ink. Undoable. */

@@ -169,3 +169,7 @@ stop
 replay_10
 forward_10
 expand
+splitscreen_right
+layers
+layers_clear
+move_item
