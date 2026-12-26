@@ -90,7 +90,9 @@ is about 47 MB; AI models are separate, optional downloads.
   sets size, font, style, alignment and colour for the table or picked cells
 - **Open links**: press and hold a web or email address in your notes (typed, handwritten or PDF
   text) and tap the link button; the address is shown before your browser or mail app opens it.
-  A finger tap opens an imported PDF's own links (Android 15+). **Not a link** stops Openink from
+  **Links inside imported PDFs** open with a quick tap of the pen or a finger: web and email links,
+  and links to another place in the PDF, like a table of contents, with a button that takes you
+  back. Writing over a link still works, and a hovering pen shows where it leads. **Not a link** stops Openink from
   offering text that only looks like an address
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.

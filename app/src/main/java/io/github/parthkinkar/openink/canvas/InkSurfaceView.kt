@@ -552,6 +552,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawCrop(canvas)
             drawShapePreview(canvas)
             drawSpace(canvas)
+            drawPdfLinks(canvas)
             drawStickyPeek(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
@@ -722,6 +723,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (watchFingerTaps(event)) return true
         if (handleRulerTouch(event)) return true
         if (handleTaskMarkTouch(event)) return true
+        if (handlePdfLinkTouch(event)) return true
         if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
         watchLongPress(event)
         when (event.actionMasked) {
@@ -3678,9 +3680,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var fingerDownX = 0f
     private var fingerDownY = 0f
 
-    /** A still finger tap on a page (fingers scroll, or view-only): what's there and the point in page coordinates. */
-    var onFingerTap: (RegionSnapshot, x: Float, y: Float) -> Unit = { _, _, _ -> }
-
     /** A finger was held on a picture or sticky note (not in view-only). */
     var onLongPressObject: (regionKey: String, element: Element) -> Unit = { _, _ -> }
     /** A finger was held off the page (no text possible there): offer to paste. */
@@ -3807,6 +3806,161 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         canvas.translate(region.originX, region.originY)
         ElementPainter.draw(canvas, shown, null)
         canvas.restore()
+    }
+
+    // ---- Links of imported PDFs ---------------------------------------------------------------
+    // A finger that scrolls (and the pen in view-only) opens a link with a still tap. While writing,
+    // the touch draws as usual; if it turns out to be a quick, still tap on a link, the dot is
+    // dropped and the link opens, so underlining and writing over links work.
+
+    /** A link of a PDF page, with that page's origin in document coordinates. */
+    class PlacedPdfLink(val link: PdfLink, val originX: Float, val originY: Float)
+
+    /** The pen (or a finger that draws) opens links too, not only in view-only. */
+    var penOpensLinks = true
+    /** False for addresses the user marked "Not a link". */
+    var isLinkAllowed: (PdfLink) -> Boolean = { true }
+    var onPdfLinkTap: (PdfLink) -> Unit = {}
+    /** What a hovering pen reads beside a link: its address or page. */
+    var pdfLinkName: (PdfLink) -> String? = { null }
+
+    /** The links of the PDF page at a document point, and the page's origin; null if it isn't a PDF page. */
+    protected open fun pdfLinksAt(docX: Float, docY: Float): Triple<List<PdfLink>, Float, Float>? = null
+
+    private fun pdfLinkAt(sx: Float, sy: Float, slackDp: Float): PlacedPdfLink? {
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val (links, ox, oy) = pdfLinksAt(x, y) ?: return null
+        val link = PdfLinks.pick(links.filter(isLinkAllowed), x - ox, y - oy, slackDp * density / scale) ?: return null
+        // Not through something lying on top of it.
+        val covered = elementAt<Element>(x, y)?.second
+        if (covered is StickyElement || covered is TableElement || covered is TextElement || covered is io.github.parthkinkar.openink.model.ImageElement) return null
+        return PlacedPdfLink(link, ox, oy)
+    }
+
+    private fun toolOpensLinks() = viewOnly || (penOpensLinks &&
+        (tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.SHAPE || tool == Tool.LASER))
+
+    private var linkDown: PlacedPdfLink? = null
+    private var linkDownX = 0f
+    private var linkDownY = 0f
+
+    /** True when the touch that ends here was a tap on a link (what it drew is dropped). */
+    private fun handlePdfLinkTouch(event: MotionEvent): Boolean {
+        val stylus = isStylus(event.getToolType(0))
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                endLinkHover()
+                linkDownX = event.x; linkDownY = event.y
+                val scrolls = viewOnly || (!stylus && stylusOnly) // taps come through watchLongPress
+                val erases = event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+                linkDown = if (scrolls || erases || selection.isNotEmpty() || !toolOpensLinks()) null
+                else pdfLinkAt(event.x, event.y, if (stylus) LINK_PEN_DP else LINK_FINGER_DP)
+            }
+            MotionEvent.ACTION_MOVE -> if (linkDown != null) {
+                val still = if (stylus) LINK_STILL_PEN_DP * density else ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+                if (hypot(event.x - linkDownX, event.y - linkDownY) > still) linkDown = null
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> linkDown = null
+            MotionEvent.ACTION_UP -> {
+                val hit = linkDown ?: return false
+                linkDown = null
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (canceled || event.eventTime - event.downTime > LINK_TAP_MS) return false
+                removeCallbacks(longPress)
+                abortCurrent(event)
+                redraw()
+                onPdfLinkTap(hit.link)
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The link under a hovering pen, and whether its outline is shown yet. */
+    private var linkHover: PlacedPdfLink? = null
+    private var linkHoverShown = false
+    private val showLinkHover = Runnable { linkHoverShown = true; redraw() }
+
+    private fun watchLinkHover(event: MotionEvent) {
+        val at = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT || !toolOpensLinks()) null else pdfLinkAt(event.x, event.y, LINK_PEN_DP)
+        if (at?.link === linkHover?.link && at?.originY == linkHover?.originY) return
+        endLinkHover()
+        linkHover = at
+        if (at != null) postDelayed(showLinkHover, LINK_HOVER_MS)
+    }
+
+    private fun endLinkHover() {
+        removeCallbacks(showLinkHover)
+        linkHover = null
+        if (linkHoverShown) { linkHoverShown = false; redraw() }
+    }
+
+    private var placeFlash: RectF? = null
+    private var placeFlashAlpha = 0f
+    private var placeFlashAnim: ValueAnimator? = null
+
+    /** Lights up an area (document coordinates) for a moment, to show where a link led. */
+    fun flashPlace(area: RectF) {
+        placeFlashAnim?.cancel()
+        placeFlash = area
+        placeFlashAlpha = 1f
+        // A delay before it fades; with Android's animations off it simply goes away after that.
+        placeFlashAnim = ValueAnimator.ofFloat(1f, 0f).apply {
+            startDelay = 500
+            duration = 700
+            addUpdateListener { placeFlashAlpha = it.animatedValue as Float; redraw() }
+            start()
+        }
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            placeFlashAnim?.cancel()
+            postDelayed({ if (placeFlash === area) { placeFlash = null; redraw() } }, 1000)
+        }
+        redraw()
+    }
+
+    private val linkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val linkBox = RectF()
+
+    private fun drawPdfLinks(canvas: Canvas) {
+        val round = 4 * density
+        placeFlash?.takeIf { placeFlashAlpha > 0f }?.let { area ->
+            docToScreen.mapRect(linkBox, area)
+            linkPaint.style = Paint.Style.FILL
+            linkPaint.color = LINK_COLOR
+            linkPaint.alpha = (placeFlashAlpha * 70).roundToInt()
+            canvas.drawRoundRect(linkBox, round, round, linkPaint)
+        }
+        val hover = linkHover?.takeIf { linkHoverShown } ?: return
+        linkPaint.style = Paint.Style.STROKE
+        linkPaint.strokeWidth = 1.5f * density
+        linkPaint.color = LINK_COLOR
+        val all = RectF()
+        for (a in hover.link.areas) {
+            linkBox.set(a)
+            linkBox.offset(hover.originX, hover.originY)
+            docToScreen.mapRect(linkBox)
+            linkBox.inset(-2 * density, -2 * density)
+            canvas.drawRoundRect(linkBox, round, round, linkPaint)
+            if (all.isEmpty) all.set(linkBox) else all.union(linkBox)
+        }
+        val name = pdfLinkName(hover.link) ?: return
+        linkPaint.style = Paint.Style.FILL
+        linkPaint.textSize = 13 * density
+        val pad = 8 * density
+        val maxText = minOf(360 * density, width - 4 * pad)
+        val shown = if (linkPaint.measureText(name) <= maxText) name
+        else name.take(linkPaint.breakText(name, true, maxText - linkPaint.measureText("…"), null)) + "…"
+        val w = linkPaint.measureText(shown) + 2 * pad
+        val h = 26 * density
+        val left = all.left.coerceIn(pad, maxOf(pad, width - w - pad))
+        // Above the link, where the hand doesn't cover it; below when there's no room under the bars.
+        val top = if (all.top - h - 6 * density > padTop) all.top - h - 6 * density else all.bottom + 6 * density
+        linkBox.set(left, top, left + w, top + h)
+        linkPaint.color = 0xF0202127.toInt()
+        canvas.drawRoundRect(linkBox, h / 2, h / 2, linkPaint)
+        linkPaint.color = 0xFFF2F2F5.toInt()
+        canvas.drawText(shown, left + pad, top + h / 2 - (linkPaint.ascent() + linkPaint.descent()) / 2, linkPaint)
     }
 
     // ---- To-do ticks ------------------------------------------------------------------------
@@ -4031,12 +4185,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     linkMarkAt(event.x, event.y)?.let { (key, mark) -> onLinkMarkTap(key, mark, event.x, event.y); return }
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
-                    // A still finger tap (fingers scroll): the editor checks for a PDF link there.
-                    val docX = toDocX(event.x)
-                    val docY = toDocY(event.y)
-                    textSnapshot(docX, docY)?.let { snap ->
-                        searchOrigin(snap.regionKey)?.let { (ox, oy) -> onFingerTap(snap, docX - ox, docY - oy) }
-                    }
+                    pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link) }
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
@@ -4049,6 +4198,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             onPenSeen()
             removeCallbacks(longPress)
             watchStickyPeek(event)
+            watchLinkHover(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(event.x), toDocY(event.y))
@@ -4692,6 +4842,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
         const val LONG_PRESS_SLACK_DP = 10f
         /** How long the pen hovers over a folded note before it's shown. */
+        /** Links of PDFs: how far from the link a tap counts, how still and short it is. */
+        const val LINK_PEN_DP = 1f
+        const val LINK_FINGER_DP = 6f
+        const val LINK_STILL_PEN_DP = 6f
+        const val LINK_TAP_MS = 400L
+        const val LINK_HOVER_MS = 150L
+        val LINK_COLOR = 0xFF5C7CFA.toInt()
         const val PEEK_DELAY_MS = 220L
         const val TEXT_HANDLE_DP = 9f
         const val TEXT_HANDLE_TOUCH_DP = 28f

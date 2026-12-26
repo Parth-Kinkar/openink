@@ -160,6 +160,32 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
     }
 
+    override fun pdfLinksAt(docX: Float, docY: Float): Triple<List<PdfLink>, Float, Float>? {
+        val i = pageIndexAt(docY)
+        val page = pages.getOrNull(i)?.page ?: return null
+        val links = PdfLinks.of(page.pdf ?: return null).ifEmpty { return null }
+        if (docX < lefts[i] || docX > lefts[i] + page.style.width || docY < tops[i] || docY > tops[i] + page.style.height) return null
+        return Triple(links, lefts[i], tops[i])
+    }
+
+    /** The page a link inside a PDF leads to, or -1 (deleted, or moved to another notebook). */
+    fun pageOfPdf(asset: String, pdfPage: Int): Int = pages.indexOfFirst { it.page.pdf?.asset == asset && it.page.pdf?.pageIndex == pdfPage }
+
+    /** Goes to height [y] of page [index] (null: its top) at this zoom, and lights the place up. */
+    fun showPlaceOnPage(index: Int, y: Float?) {
+        val style = pages.getOrNull(index)?.page?.style ?: return
+        goToPage(index)
+        val at = y?.coerceIn(0f, style.height)
+        if (at != null) {
+            offsetY -= maxOf(0f, at * scale - 60 * density) // clear of the tool settings bar
+            clampViewport()
+        }
+        redraw()
+        val left = lefts[index]
+        val top = tops[index] + (at ?: 0f)
+        flashPlace(RectF(left, top, left + style.width, if (at == null) top + style.height else minOf(top + 26f, tops[index] + style.height)))
+    }
+
     override fun paperArgbAt(docX: Float, docY: Float): Int = pages.indices.firstOrNull { i ->
         val style = pages[i].page.style
         docX >= lefts[i] && docX <= lefts[i] + style.width && docY >= tops[i] && docY <= tops[i] + style.height

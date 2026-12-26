@@ -50,10 +50,19 @@ internal object NoteJump {
     fun open(target: Target) { pending = target }
     fun take(notebookId: String): Target? = pending?.takeIf { it.notebookId == notebookId }.also { pending = null }
 
-    fun push(back: Back) { backs += back }
+    fun push(back: Back) {
+        backs += back
+        if (backs.size > 30) backs.removeAt(0)
+    }
     /** The way back from [notebookId], if it was reached by following a link. */
     fun back(notebookId: String): Back? = backs.lastOrNull()?.takeIf { it.to == notebookId }
     fun pop() { backs.removeLastOrNull() }
+    /** No way back wanted: also forgets the earlier jumps inside this notebook. */
+    fun dismiss(notebookId: String) {
+        val inside = backs.last().notebookId == notebookId
+        pop()
+        if (inside) while (backs.lastOrNull()?.let { it.to == notebookId && it.notebookId == notebookId } == true) pop()
+    }
     /** Back in the library: there's nothing to go back to. */
     fun clear() { backs.clear() }
 }

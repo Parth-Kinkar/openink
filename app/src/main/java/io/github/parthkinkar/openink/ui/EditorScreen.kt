@@ -436,18 +436,9 @@ fun EditorScreen(
 
     // ---- Selecting text with a long press -------------------------------------------------------
     val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
-    // A finger tap on a PDF's own link (Android 15+) offers to open it.
+    // A web or mail link of an imported PDF was tapped: asks before opening it.
     var pdfLink by remember { mutableStateOf<String?>(null) }
 
-    SideEffect {
-        surface.onFingerTap = { snap, x, y ->
-            val pdf = snap.pdf
-            if (pdf != null) scope.launch {
-                val uri = withContext(DiskDispatcher) { io.github.parthkinkar.openink.ai.PdfLinks.at(app.notebookStore.assetsDir(notebookId), pdf, x, y) }
-                if (uri != null && io.github.parthkinkar.openink.ai.Links.key(uri) !in app.settings.state.value.ignoredLinks) pdfLink = uri
-            }
-        }
-    }
     // Audio recordings: strokes written while this notebook records note when; a tap on a word of the
     // recording being played goes to its moment.
     val recordings = remember(notebookId) { RecordingsState() }
@@ -789,6 +780,34 @@ fun EditorScreen(
             NoteJump.push(NoteJump.Back(notebookId, label, here, null, id))
             NoteJump.open(NoteJump.Target(id, pageId, pageIndex))
             onOpenNotebook(id)
+        }
+    }
+
+    /** The page of this notebook a link inside its PDF leads to, or -1. */
+    fun pageOfLink(link: io.github.parthkinkar.openink.canvas.PdfLink) = (surface as? PagedCanvasView)?.pageOfPdf(link.asset, link.page) ?: -1
+
+    SideEffect {
+        surface.penOpensLinks = settings.penOpensLinks
+        surface.isLinkAllowed = { l -> l.uri == null || io.github.parthkinkar.openink.ai.Links.key(l.uri) !in app.settings.state.value.ignoredLinks }
+        surface.pdfLinkName = { l ->
+            when {
+                l.uri != null -> l.uri.removePrefix("mailto:").removePrefix("https://").removePrefix("http://")
+                else -> pageOfLink(l).takeIf { it >= 0 }?.let { "Page ${it + 1}" }
+            }
+        }
+        surface.onPdfLinkTap = { l ->
+            val canvas = surface as? PagedCanvasView
+            if (l.uri != null) pdfLink = l.uri
+            else if (canvas != null) {
+                val to = pageOfLink(l)
+                if (to < 0) Toast.makeText(context, "That page isn't in this notebook any more", Toast.LENGTH_SHORT).show()
+                else {
+                    commitTyping()
+                    val here = canvas.currentPageIndex()
+                    NoteJump.push(NoteJump.Back(notebookId, "Back to p. ${here + 1}", here, canvas.currentView(zoomLocked), notebookId))
+                    canvas.showPlaceOnPage(to, l.y)
+                }
+            }
         }
     }
 
@@ -1518,7 +1537,7 @@ fun EditorScreen(
             if (loaded) BackJumpPill(
                 jump = BackJumpUi(back.notebookId, back.label, back.page),
                 onJumpBack = { jumpBack(back) },
-                onDismiss = { NoteJump.pop() },
+                onDismiss = { NoteJump.dismiss(notebookId) },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 12.dp, bottom = if (position == ToolbarPosition.BOTTOM && !viewOnly) BarSpan + 56.dp else 58.dp),

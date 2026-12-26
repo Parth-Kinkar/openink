@@ -154,6 +154,12 @@ fun SettingsPanel(
                     "Draw a line and keep the pen still before lifting: it turns straight. Works for the pen and the highlighter.",
                     settings.holdToStraighten, repo::setHoldToStraighten,
                 )
+                CardDivider()
+                PanelSwitchRow(
+                    "Open PDF links with the pen",
+                    "Tap a web address or a table of contents entry in an imported PDF to open it. Off: only fingers that scroll open links, and the pen in view only.",
+                    settings.penOpensLinks, repo::setPenOpensLinks,
+                )
             }
 
             PanelSection("Finger taps")

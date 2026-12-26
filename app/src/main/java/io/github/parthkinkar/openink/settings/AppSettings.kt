@@ -98,6 +98,8 @@ data class AppSettings(
     val straightHighlighter: Boolean = false,
     /** Holding the pen still at the end of a nearly straight line makes it straight (pen and highlighter). */
     val holdToStraighten: Boolean = true,
+    /** A quick pen tap on a link of an imported PDF opens it (view-only: always). */
+    val penOpensLinks: Boolean = true,
     /** How much the pen's shakes are evened out: 0 (off) to 10. */
     val penSmoothing: Int = 0,
     /** Addresses the user marked "Not a link" (as Links.key), on this tablet. */
@@ -181,6 +183,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyHidden = stringPreferencesKey("hidden_tools")
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
+    private val keyPenLinks = booleanPreferencesKey("pen_opens_links")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyPenPressure = booleanPreferencesKey("pen_pressure")
@@ -243,6 +246,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             penPressure = this[keyPenPressure] ?: true,
             straightHighlighter = this[keyStraightHighlighter] ?: false,
             holdToStraighten = this[keyHoldStraight] ?: true,
+            penOpensLinks = this[keyPenLinks] ?: true,
             penSmoothing = (this[keyPenSmoothing] ?: 0).coerceIn(0, 10),
             ignoredLinks = this[keyIgnoredLinks].orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
             fingerTaps = this[keyFingerTaps] ?: true,
@@ -327,6 +331,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setToolbarPosition(position: ToolbarPosition) = save { it[keyToolbar] = position.name }
 
+    fun setPenOpensLinks(on: Boolean) = save { it[keyPenLinks] = on }
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
 
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
