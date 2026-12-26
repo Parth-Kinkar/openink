@@ -142,11 +142,13 @@ fun SelectionActionBar(
 ) {
     // One slider pill at a time, just above the bar; the selection changes live while sliding and
     // the whole slide is one undo step.
+    val context = LocalContext.current
     var slider by remember { mutableStateOf<BarSlider?>(null) }
     var value by remember { mutableFloatStateOf(0f) }
     DisposableEffect(surface) {
         onDispose {
             surface.endRotatePreview(commit = true)
+            surface.endTidyPreview(commit = true)
             surface.endImagePreview(commit = true)
         }
     }
@@ -154,6 +156,7 @@ fun SelectionActionBar(
     fun closeSlider() {
         when (slider ?: return) {
             BarSlider.ROTATE -> surface.endRotatePreview(commit = true)
+            BarSlider.TIDY -> surface.endTidyPreview(commit = true)
             BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER, BarSlider.BORDER -> surface.endImagePreview(commit = true)
             BarSlider.THICKNESS -> {}
         }
@@ -161,6 +164,7 @@ fun SelectionActionBar(
     }
     fun apply(kind: BarSlider, v: Float) = when (kind) {
         BarSlider.ROTATE -> surface.setRotatePreview(v)
+        BarSlider.TIDY -> surface.setTidyPreview(v / 100f)
         BarSlider.CORNERS -> surface.previewImages { it.copy(cornerRadius = v / 100f) }
         BarSlider.OPACITY -> surface.previewImages { it.copy(opacity = v / 100f) }
         BarSlider.OUTER -> surface.previewElements { if (it is io.github.parthkinkar.openink.model.TableElement) it.copy(outerBorderWidth = v / 10f) else it }
@@ -175,6 +179,15 @@ fun SelectionActionBar(
         val image = surface.selectedImage()
         value = when (kind) {
             BarSlider.ROTATE -> 0f.also { surface.beginRotatePreview() }
+            // Starts fully tidy, so the first tap already shows what it does.
+            BarSlider.TIDY -> {
+                if (!surface.beginTidyPreview()) {
+                    Toast.makeText(context, "No lines of handwriting found here", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                surface.setTidyPreview(1f)
+                100f
+            }
             BarSlider.CORNERS -> ((image?.cornerRadius ?: 0f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OPACITY -> ((image?.opacity ?: 1f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OUTER -> ((surface.selectionTable()?.second?.outerBorderWidth ?: 1.5f) * 10f).also { surface.beginImagePreview() }
@@ -185,7 +198,7 @@ fun SelectionActionBar(
     }
     fun label(kind: BarSlider, v: Float) = when (kind) {
         BarSlider.ROTATE -> "${v.roundToInt()}°"
-        BarSlider.CORNERS, BarSlider.OPACITY -> "${v.roundToInt()}%"
+        BarSlider.TIDY, BarSlider.CORNERS, BarSlider.OPACITY -> "${v.roundToInt()}%"
         BarSlider.OUTER -> "${formatPt(v.roundToInt() / 10f)} pt"
         BarSlider.BORDER -> "${formatPt(v.roundToInt() / 2f)} pt"
         BarSlider.THICKNESS -> "${formatPt(Brushes.selectionWidths[v.roundToInt()].first)} pt"
@@ -254,6 +267,9 @@ fun SelectionActionBar(
             }
             if (revision >= 0 && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.TextFields, "Convert to text") { closeSlider(); onConvert() }
+            }
+            if (revision >= 0 && surface.selectionHasHandwriting()) {
+                ContextSymButton(Sym.AutoFixHigh, "Tidy up", selected = slider == BarSlider.TIDY) { toggleSlider(BarSlider.TIDY) }
             }
             if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
@@ -464,6 +480,8 @@ private object AboveAnchor : PopupPositionProvider {
 /** The slider pills the selection bar can show above itself. */
 private enum class BarSlider(val title: String, val range: ClosedFloatingPointRange<Float>, val reset: Float, val steps: Int = 0) {
     ROTATE("Rotate", 0f..360f, 0f),
+    /** Percent; Reset shows the writing as it was. */
+    TIDY("Tidy up", 0f..100f, 0f),
     CORNERS("Corners", 0f..100f, 0f),
     OPACITY("Opacity", 10f..100f, 100f),
     /** A table's outer border, in tenths of a point (0–6 pt). */

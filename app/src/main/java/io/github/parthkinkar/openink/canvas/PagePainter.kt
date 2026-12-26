@@ -14,6 +14,7 @@ import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.PdfBackground
 import java.io.File
 import kotlin.math.floor
+import kotlin.math.max
 
 /**
  * Draws paper: its colour and its line pattern (ruled, grid, dots), following a [PageStyle].
@@ -44,6 +45,25 @@ object PagePainter {
     private fun lineColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x66B9C7E6 else 0xFFC9D6EA.toInt()
     private fun gridColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x40FFFFFF else 0xFFDDE3EA.toInt()
     private fun dotColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x80FFFFFF.toInt() else 0xFFAEB8C6.toInt()
+
+    /**
+     * The printed horizontal lines of ruled or grid paper ([page] as in [drawLines]; the endless
+     * canvas's go on for ever around [nearY]), or null for blank and dotted paper.
+     */
+    fun printedLines(style: PageStyle, page: Boolean, nearY: Float): Tidy.Guide? {
+        val spacing = when (style.template) {
+            PageTemplate.RULED -> style.spacing(RULED_SPACING)
+            PageTemplate.GRID -> style.spacing(GRID_SPACING)
+            else -> return null
+        }
+        if (!page) {
+            val first = (floor(nearY / spacing) - 50) * spacing
+            return Tidy.Guide(first, spacing, first + 100 * spacing)
+        }
+        val first = if (style.template == PageTemplate.RULED) RULED_TOP else spacing
+        val end = style.height - if (style.template == PageTemplate.RULED) RULED_BOTTOM else 0f
+        return Tidy.Guide(first, spacing, first + max(0f, floor((end - first) / spacing)) * spacing)
+    }
 
     /**
      * A whole page: paper colour plus pattern, within 0,0 – width,height. Pass [pxPerPt] when

@@ -52,6 +52,9 @@ is about 47 MB; AI models are separate, optional downloads.
   background
 - **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), duplicate,
   recolour, change thickness or line style (dashed, dotted), copy, cut, paste, delete, screenshot
+- **Tidy up handwriting**: lasso your writing and tap Tidy up. Sloping lines become level, words get
+  about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
+  how much, from as you wrote it to fully tidy. Your letters keep their own shapes
 - **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
   lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
   saved. Pick colour, size, trail length and fade-out delay from its settings card

@@ -9,6 +9,7 @@ arrow_forward
 arrow_right_alt
 arrow_upward
 auto_awesome
+auto_fix_high
 block
 bookmark
 bookmark_border

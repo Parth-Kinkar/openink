@@ -436,6 +436,17 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun regionWidth(key: String): Float? = pages.firstOrNull { it.page.id == key }?.page?.style?.width
 
+    override fun printedLinesAt(docX: Float, docY: Float): Tidy.Guide? {
+        val i = pageIndexAt(docY)
+        val g = pages.getOrNull(i)?.page?.style?.let { PagePainter.printedLines(it, page = true, nearY = docY) } ?: return null
+        return Tidy.Guide(tops[i] + g.first, g.spacing, tops[i] + g.last)
+    }
+
+    override fun writingEdgeAt(docX: Float, docY: Float): Float? {
+        val i = pageIndexAt(docY)
+        return pages.getOrNull(i)?.let { lefts[i] + it.page.style.width - 8f }
+    }
+
     override fun showRegionStart(key: String) = goToPage(pages.indexOfFirst { it.page.id == key })
 
     override fun region(key: String, create: Boolean): RegionAccess? {

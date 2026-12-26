@@ -21,6 +21,7 @@ object Sym {
     const val ArrowRightAlt = "\uE941"
     const val ArrowUpward = "\uE5D8"
     const val AutoAwesome = "\uE65F"
+    const val AutoFixHigh = "\uE662"
     const val Block = "\uE033"
     const val Bookmark = "\uE866"
     const val BookmarkBorder = "\uE866"
