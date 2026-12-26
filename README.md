@@ -38,8 +38,10 @@ is about 47 MB; AI models are separate, optional downloads.
   portrait, in dark and light mode, with a new app icon: the library, the notebook editor and its
   toolbox, the notebook panels, the AI panel, Settings and every dialog
 - **Ink that keeps up with the pen**: front-buffered, low-latency drawing with motion prediction
-  (Jetpack Ink). Line width follows stylus pressure; a finger draws at a fixed width
-- **Pen, highlighter, eraser**: stroke widths you set as numbers, a partial or whole-stroke
+  (Jetpack Ink). Line width follows stylus pressure (you can switch
+  that off); a finger draws at a fixed width. **Stylus only** turns itself on the first time you use
+  a pen, so a resting hand scrolls instead of drawing
+- **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
   eraser (it also erases shapes, and text word by word), optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them).
@@ -72,7 +74,8 @@ is about 47 MB; AI models are separate, optional downloads.
   sets size, font, style, alignment and colour for the table or picked cells
 - **Open links**: press and hold a web or email address in your notes (typed, handwritten or PDF
   text) and tap the link button; the address is shown before your browser or mail app opens it.
-  A finger tap opens an imported PDF's own links (Android 15+)
+  A finger tap opens an imported PDF's own links (Android 15+). **Not a link** stops Openink from
+  offering text that only looks like an address
 - **Two notebook kinds**
   - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
     Pull up at the end of the last page to add a new one
@@ -82,7 +85,7 @@ is about 47 MB; AI models are separate, optional downloads.
   PowerPoint, Google Slides or WPS
 - **Folder import**: pick a folder on the tablet and its subfolders come in as they are, with a
   notebook for every PDF. You see what will be imported first, and can stop at any time
-- **Export** any notebook, or chosen pages, as PDF or as PNG pictures (with or without the paper
+- **Export** any notebook, the page you're on, or chosen pages (1-3, 5) as PDF or as PNG pictures (with or without the paper
   background; PNGs can be transparent), to share, save, copy or put in the Gallery
 - **Optional Google Drive sync**: off by default. Once connected, every notebook is backed up to
   an "Openink" folder in your own Drive, together with a PDF copy you can open anywhere (with the
@@ -174,7 +177,8 @@ is about 47 MB; AI models are separate, optional downloads.
   jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models
   and sounds take, Clear cache, and which services can receive data and whether they're on.
   A notebook keeps a short panel with the writing settings and a link to all of them
-- **Updates from inside the app**: Settings → About → Check for updates
+- **Updates from inside the app**: Settings → About → Check for updates. **What's new** there lists what
+  changed in each version, and **Send feedback** opens this project's issues page in your browser
 
 ## Planned
 

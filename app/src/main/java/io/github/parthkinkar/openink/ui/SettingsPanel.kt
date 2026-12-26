@@ -132,6 +132,12 @@ fun SettingsPanel(
             PanelSection("Pen and eraser")
             PanelCard {
                 PanelSwitchRow(
+                    "Pressure",
+                    "The pen draws thicker when you press harder. Off: always the width you picked.",
+                    settings.penPressure, repo::setPenPressure,
+                )
+                CardDivider()
+                PanelSwitchRow(
                     "Back to the pen after erasing",
                     "When you lift after using the eraser tool, the pen (or highlighter) is selected again. The pen side button and eraser end never change the tool.",
                     settings.eraserBackToPen, repo::setEraserBackToPen,

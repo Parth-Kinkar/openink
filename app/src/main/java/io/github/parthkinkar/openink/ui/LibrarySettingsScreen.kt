@@ -702,6 +702,10 @@ private fun CategoryBody(
                     }
                 }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsSectionLabel("What's new & feedback")
+                    Box(Modifier.flashScrollTarget(highlightedId?.startsWith("about_news") == true)) { NewsCard(highlightedId) }
+                }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsSectionLabel("Credits & licences")
                     SettingsGroup {
                         Box(Modifier.flashScrollTarget(highlightedId == "about_credits")) {
@@ -833,6 +837,16 @@ private fun NotebooksCategoryContent(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsSectionLabel("Pen and eraser")
             SettingsGroup {
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_pressure")) {
+                    SettingsSwitchRow(
+                        title = "Pressure",
+                        hint = "The pen draws thicker when you press harder. Off: always the width you picked.",
+                        checked = settings.penPressure,
+                        onChange = repo::setPenPressure,
+                        highlighted = highlightedId == "notebooks_pressure",
+                    )
+                }
+                SettingsInsetRule()
                 Box(Modifier.flashScrollTarget(highlightedId == "notebooks_back_to_pen")) {
                     SettingsSwitchRow(
                         title = "Back to the pen after erasing",
@@ -873,6 +887,18 @@ private fun NotebooksCategoryContent(
                     SettingsInsetRule()
                     TapActionRow("Three fingers", settings.threeFingerTap, 20.dp, repo::setThreeFingerTap, THREE_FINGER_HINT)
                 }
+            }
+        }
+
+        // Only there once something was marked "Not a link".
+        if (settings.ignoredLinks.isNotEmpty()) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Links")
+            SettingsGroup {
+                SettingsValueChevronRow(
+                    title = "Treat them as links again",
+                    hint = "Marked \"Not a link\": " + settings.ignoredLinks.joinToString(", "),
+                    onClick = repo::clearIgnoredLinks,
+                )
             }
         }
     }
@@ -1154,6 +1180,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
+    SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
     SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Notebooks › Finger taps", SettingsCategory.NOTEBOOKS, "gesture undo redo two-finger three-finger last tool eraser night"),
@@ -1173,6 +1200,8 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("privacy_services", "What leaves this tablet", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "drive todoist claude gemini huggingface github"),
     SettingsSearchEntry("privacy_policy", "Privacy policy", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "data legal browser"),
     SettingsSearchEntry("about_update", "Check for updates", "About › Version & updates", SettingsCategory.ABOUT, "version gpl github install"),
+    SettingsSearchEntry("about_news", "What's new", "About › What's new & feedback", SettingsCategory.ABOUT, "changelog changes version history release notes"),
+    SettingsSearchEntry("about_news_feedback", "Send feedback", "About › What's new & feedback", SettingsCategory.ABOUT, "bug report issue idea github contact"),
     SettingsSearchEntry("about_credits", "Credits", "About › Credits & licences", SettingsCategory.ABOUT, "freesound cc0 open source"),
 )
 

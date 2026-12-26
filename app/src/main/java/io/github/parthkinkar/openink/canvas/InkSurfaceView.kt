@@ -148,6 +148,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var eraserSize: EraserSize = EraserSize.MEDIUM
     lateinit var brush: Brush
     var stylusOnly: Boolean = false
+    /** A pen touched the page or hovers over it. */
+    var onPenSeen: () -> Unit = {}
     var selectMode: SelectMode = SelectMode.FREEHAND
     /** View-only mode: nothing can be drawn, erased or selected; pen and fingers only scroll and zoom. */
     var viewOnly: Boolean = false
@@ -642,6 +644,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         removedElements += e
                         kept?.let { addedElements += it }
                     }
+                    is io.github.parthkinkar.openink.model.LinkMarkElement -> if (LinkMarks.circleCenter(e).let { (x, y) -> area.contains(x, y) }) {
+                        region.elements.removeAt(index)
+                        removedElements += e
+                    }
                     else -> {}
                 }
             }
@@ -808,6 +814,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun beginSinglePointer(event: MotionEvent, index: Int) {
         val toolType = event.getToolType(index)
         val stylus = isStylus(toolType)
+        if (stylus) onPenSeen()
         val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
         eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
@@ -1637,8 +1644,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 }
             }
             // Objects: text loses the touched words (either mode). Shapes go whole with the
-            // whole-stroke eraser; the partial eraser turns them into ink and cuts that.
-            val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
+            // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Link badges go whole.
+            val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement || it is io.github.parthkinkar.openink.model.LinkMarkElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
             for (e in hitElements) {
                 val index = region.elements.indexOf(e)
                 if (index < 0) continue
@@ -2542,7 +2549,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Applies to pen strokes and shapes; highlighter strokes and pictures keep their look. */
     fun setSelectionLineStyle(style: LineStyle) = restyle(
-        stroke = { if (Brushes.isHighlighter(it.family)) it else it.copy(family = Brushes.penFamily(style)) },
+        stroke = { if (Brushes.isHighlighter(it.family)) it else it.copy(family = Brushes.penFamily(style, Brushes.followsPressure(it.family))) },
         element = { e -> if (e is ShapeElement) e.copy(lineStyle = style.name) else e },
     )
 
@@ -3234,7 +3241,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (!stylus && (stylusOnly || viewOnly)) return false // fingers scroll: taps come through watchLongPress
                 if (!viewOnly && (tool == Tool.LASSO || tool == Tool.TEXT)) return false
                 val mark = taskMarkAt(event.x, event.y)
-                val link = if (mark == null) linkMarkAt(event.x, event.y) else null
+                // The eraser rubs a link badge out instead of opening it.
+                val erases = !viewOnly && (tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
+                    (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0))
+                val link = if (mark == null && !erases) linkMarkAt(event.x, event.y) else null
                 val (tapX, tapY) = event.x to event.y
                 markTap = when {
                     mark != null -> ({ onTaskMarkTap(mark.first, mark.second) })
@@ -3369,6 +3379,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (isStylus(event.getToolType(0))) {
             lastStylusTime = event.eventTime
+            onPenSeen()
             removeCallbacks(longPress)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {

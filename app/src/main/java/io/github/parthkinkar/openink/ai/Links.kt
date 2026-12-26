@@ -24,6 +24,13 @@ object Links {
     )
     private const val TRAILING = ".,;:!?)]}'\""
 
+    /** One name for the same address however it was typed: no scheme, no "www.", no last slash, lower case. */
+    fun key(uri: String): String = uri.trim().lowercase()
+        .removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+
+    /** [links] without those the user marked "Not a link" ([ignored] holds [key]s). */
+    fun without(links: List<Link>, ignored: Set<String>) = links.filter { key(it.uri) !in ignored }
+
     fun find(text: String): List<Link> {
         val found = mutableListOf<Pair<IntRange, Link>>()
         fun taken(r: IntRange) = found.any { it.first.first <= r.last && r.first <= it.first.last }

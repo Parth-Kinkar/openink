@@ -124,7 +124,7 @@ object Eraser {
 
 /**
  * Whether an eraser swipe touches an object (region coordinates). Text boxes are hit anywhere
- * inside; shapes only on their outline (like erasing a drawn line). Pictures and PDF pages are
+ * inside; link badges on their circle; shapes only on their outline (like erasing a drawn line). Pictures and PDF pages are
  * never erased (delete them with the lasso).
  */
 object ObjectEraser {
@@ -160,6 +160,8 @@ object ObjectEraser {
                     }
                 }
             }
+            is io.github.parthkinkar.openink.model.LinkMarkElement ->
+                segDist(p, e.circleX, e.circleY, e.circleX, e.circleY) <= r + e.markSize / 2
             else -> false
         }
     }

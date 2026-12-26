@@ -49,7 +49,7 @@ internal fun LinkButton(links: List<Link>, onOpened: () -> Unit) {
 
 /**
  * Shows where a link goes before opening it (handwriting and scans can be misread): Open (the
- * browser or mail app), Copy, Cancel.
+ * browser or mail app), Copy, Cancel, or "Not a link" (this address is never offered again).
  */
 @Composable
 fun LinkDialog(uri: String, onDismiss: () -> Unit, onOpened: () -> Unit = {}) {
@@ -57,13 +57,25 @@ fun LinkDialog(uri: String, onDismiss: () -> Unit, onOpened: () -> Unit = {}) {
     val mail = uri.startsWith("mailto:", ignoreCase = true)
     val c = Oi.colors
     val shown = if (mail) uri.substringAfter(':') else uri
-    OiDialog(onDismiss = onDismiss, width = 460.dp, gap = 14.dp) {
+    OiDialog(onDismiss = onDismiss, width = 500.dp, gap = 14.dp) {
         DlgTitle(if (mail) "Write an email?" else "Open link?", if (mail) Sym.Mail else Sym.Link)
         val shape = RoundedCornerShape(14.dp)
         Box(Modifier.fillMaxWidth().clip(shape).background(c.field).border(1.dp, c.outline, shape).padding(horizontal = 14.dp, vertical = 12.dp)) {
             SelectionContainer { Text(shown, style = aiText(14f, lineHeight = 20f), color = c.text) }
         }
-        DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, padding = PaddingValues(horizontal = 14.dp)) }) {
+        DlgActions(start = {
+            DlgButton("Cancel", onDismiss, DlgKind.Quiet, padding = PaddingValues(horizontal = 14.dp))
+            // For text that only looks like an address (handwriting read as "notes.me").
+            DlgButton(
+                "Not a link",
+                {
+                    (context.applicationContext as io.github.parthkinkar.openink.OpeninkApp).settings.ignoreLink(io.github.parthkinkar.openink.ai.Links.key(uri))
+                    Toast.makeText(context, "Openink won't treat this as a link. Undo in Settings > Notebooks", Toast.LENGTH_LONG).show()
+                    onDismiss()
+                },
+                DlgKind.Quiet, padding = PaddingValues(horizontal = 14.dp),
+            )
+        }) {
             DlgButton(
                 "Copy",
                 {

@@ -529,6 +529,7 @@ internal class ToolbarState(
     val eraserSize: EraserSize, val onEraserSize: (EraserSize) -> Unit,
     /** App settings shown on the pen and eraser cards (also in the notebook's Settings panel). */
     val scribbleToErase: Boolean, val onScribbleToErase: (Boolean) -> Unit,
+    val penPressure: Boolean, val onPenPressure: (Boolean) -> Unit,
     val eraserBackToPen: Boolean, val onEraserBackToPen: (Boolean) -> Unit,
     /** "Clear current page" / "Clear canvas" on the eraser card (asks first). */
     val clearLabel: String, val onClear: () -> Unit,
@@ -787,7 +788,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     tune("Pen", Sym.InkPen) {
                         PenCardContent(
                             color, night, palette, paletteId, onColor, widths.getValue(WidthKind.PEN), { onWidths(WidthKind.PEN, it) },
-                            lineStyle, onLineStyle, scribbleToErase, onScribbleToErase,
+                            lineStyle, onLineStyle, penPressure, onPenPressure, scribbleToErase, onScribbleToErase,
                         )
                     }
                 }

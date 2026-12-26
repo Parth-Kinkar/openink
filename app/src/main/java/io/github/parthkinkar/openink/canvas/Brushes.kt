@@ -112,13 +112,13 @@ object Brushes {
      * continuous shape. A particle is [length]× the pen width long and a new one starts every
      * [period]× the pen width, so the gap is (period − length)× the width.
      */
-    private fun patternPen(length: Float, period: Float, rounding: Float, id: String) = BrushFamily(
+    private fun patternPen(length: Float, period: Float, rounding: Float, id: String, pressure: Boolean = true) = BrushFamily(
         tip = BrushTip(
             scaleX = length,
             scaleY = 1f,
             cornerRounding = rounding,
             particleGapDistanceScale = period,
-            behaviors = listOf(followDirection, pressureBehavior),
+            behaviors = if (pressure) listOf(followDirection, pressureBehavior) else listOf(followDirection),
         ),
         clientBrushFamilyId = id,
     )
@@ -127,23 +127,34 @@ object Brushes {
     private val longDashPen by lazy { patternPen(7f, 10f, 0.4f, "tabnotes:pen-longdash:v1") }
     private val dottedPen by lazy { patternPen(1f, 2.6f, 1f, "tabnotes:pen-dotted:v1") }
 
+    // The same pens with "Pressure" switched off: always the chosen width.
+    private val evenPen by lazy { BrushFamily(tip = BrushTip(), clientBrushFamilyId = "openink:pen-even:v1") }
+    private val evenDashedPen by lazy { patternPen(3f, 5f, 0.5f, "openink:pen-dashed-even:v1", pressure = false) }
+    private val evenLongDashPen by lazy { patternPen(7f, 10f, 0.4f, "openink:pen-longdash-even:v1", pressure = false) }
+    private val evenDottedPen by lazy { patternPen(1f, 2.6f, 1f, "openink:pen-dotted-even:v1", pressure = false) }
+
     private val highlighter: BrushFamily by lazy { StockBrushes.highlighter() }
 
-    fun penFamily(style: LineStyle): BrushFamily = when (style) {
-        LineStyle.SOLID -> pressurePen
-        LineStyle.DASHED -> dashedPen
-        LineStyle.LONG_DASH -> longDashPen
-        LineStyle.DOTTED -> dottedPen
+    /** [pressure] off: the pen draws at one width however hard it's pressed. */
+    fun penFamily(style: LineStyle, pressure: Boolean = true): BrushFamily = when (style) {
+        LineStyle.SOLID -> if (pressure) pressurePen else evenPen
+        LineStyle.DASHED -> if (pressure) dashedPen else evenDashedPen
+        LineStyle.LONG_DASH -> if (pressure) longDashPen else evenLongDashPen
+        LineStyle.DOTTED -> if (pressure) dottedPen else evenDottedPen
     }
+
+    /** Whether a pen family's width follows pressure. */
+    fun followsPressure(family: BrushFamily) =
+        family !== evenPen && family !== evenDashedPen && family !== evenLongDashPen && family !== evenDottedPen
 
     fun isHighlighter(family: BrushFamily) = family === highlighter
 
     /** Line style of a pen family; null for the highlighter. */
     fun lineStyleOf(family: BrushFamily): LineStyle? = when {
         family === highlighter -> null
-        family === dashedPen -> LineStyle.DASHED
-        family === longDashPen -> LineStyle.LONG_DASH
-        family === dottedPen -> LineStyle.DOTTED
+        family === dashedPen || family === evenDashedPen -> LineStyle.DASHED
+        family === longDashPen || family === evenLongDashPen -> LineStyle.LONG_DASH
+        family === dottedPen || family === evenDottedPen -> LineStyle.DOTTED
         else -> LineStyle.SOLID
     }
 
@@ -164,7 +175,7 @@ object Brushes {
 
     /** [width] is the highlighter's width for the highlighter, the pen's for every other tool. */
     /** The brush for live drawing; the pen draws in [lineStyle] (solid, dashed, long dash, dotted). */
-    fun create(tool: Tool, colorArgb: Int, width: Float, lineStyle: LineStyle = LineStyle.SOLID): Brush = when (tool) {
+    fun create(tool: Tool, colorArgb: Int, width: Float, lineStyle: LineStyle = LineStyle.SOLID, pressure: Boolean = true): Brush = when (tool) {
         Tool.HIGHLIGHTER -> Brush.createWithColorIntArgb(
             family = highlighter,
             colorIntArgb = (colorArgb and 0x00FFFFFF) or (HIGHLIGHTER_ALPHA shl 24),
@@ -172,7 +183,7 @@ object Brushes {
             epsilon = EPSILON,
         )
         else -> Brush.createWithColorIntArgb(
-            family = penFamily(lineStyle),
+            family = penFamily(lineStyle, pressure),
             colorIntArgb = colorArgb,
             size = width,
             epsilon = EPSILON,
@@ -186,13 +197,17 @@ object Brushes {
         LineStyle.DASHED -> "pen-dashed"
         LineStyle.LONG_DASH -> "pen-longdash"
         LineStyle.DOTTED -> "pen-dotted"
-    }
+    } + if (followsPressure(family)) "" else KEY_EVEN
 
     fun familyOf(key: String): BrushFamily = when (key) {
         KEY_HIGHLIGHTER -> highlighter
         "pen-dashed" -> dashedPen
         "pen-longdash" -> longDashPen
         "pen-dotted" -> dottedPen
+        KEY_PEN + KEY_EVEN -> evenPen
+        "pen-dashed$KEY_EVEN" -> evenDashedPen
+        "pen-longdash$KEY_EVEN" -> evenLongDashPen
+        "pen-dotted$KEY_EVEN" -> evenDottedPen
         else -> pressurePen
     }
 
@@ -204,6 +219,7 @@ object Brushes {
         CanvasStrokeRenderer.create(forcePathRendering = true)
 
     private const val KEY_PEN = "pen"
+    private const val KEY_EVEN = "-even"
     private const val KEY_HIGHLIGHTER = "highlighter"
 
     /** Smallest distance (in page points) Ink treats as visibly different. */

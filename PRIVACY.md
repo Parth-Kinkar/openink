@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 25 December 2026
+Last updated: 26 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -122,6 +122,9 @@ by default; at most once a day), Openink asks GitHub for the latest release. If 
 **Update**, it downloads the new version from GitHub. No notes or account details are sent;
 GitHub sees what any web request shows, such as your IP address, under
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+
+Settings → About → Send feedback opens the project's GitHub page in your browser. Openink adds nothing
+to it; what you write there is public.
 
 ## Focus sound downloads (on request)
 

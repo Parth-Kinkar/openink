@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -195,3 +197,61 @@ fun AboutCard(settings: AppSettings, repo: SettingsRepository) {
         )
     }
 }
+
+/** Settings → About: what each version changed (offline, from the app itself) and where to report things. */
+@Composable
+internal fun NewsCard(highlightedId: String?) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    SettingsGroup {
+        SettingsValueChevronRow(
+            title = "What's new",
+            hint = "What changed in each version",
+            highlighted = highlightedId == "about_news",
+            onClick = { open = true },
+        )
+        SettingsInsetRule()
+        SettingsValueChevronRow(
+            title = "Send feedback",
+            hint = "Report a problem or suggest something on GitHub (opens your browser)",
+            highlighted = highlightedId == "about_news_feedback",
+            onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(FEEDBACK_URL))) }
+                    .onFailure { Toast.makeText(context, "No browser found", Toast.LENGTH_SHORT).show() }
+            },
+        )
+    }
+    if (open) WhatsNewDialog { open = false }
+}
+
+@Composable
+private fun WhatsNewDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val c = Oi.colors
+    val entries = remember {
+        runCatching { io.github.parthkinkar.openink.update.Changelog.parse(context.assets.open("changelog.txt").bufferedReader().use { it.readText() }) }
+            .getOrDefault(emptyList())
+    }
+    OiDialog(onDismiss = onDismiss, width = 560.dp, gap = 14.dp) {
+        DlgTitle("What's new")
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            entries.forEach { e ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Version ${e.version}", style = aiText(15f, FontWeight.SemiBold), color = c.text)
+                    e.changes.forEach { change ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("•", style = aiText(13.5f, lineHeight = 19f), color = c.textFaint)
+                            Text(change, style = aiText(13.5f, lineHeight = 19f), color = c.textMuted, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        DlgActions { DlgButton("Close", onDismiss, DlgKind.Primary) }
+    }
+}
+
+private const val FEEDBACK_URL = "https://github.com/Parth-Kinkar/openink/issues"
