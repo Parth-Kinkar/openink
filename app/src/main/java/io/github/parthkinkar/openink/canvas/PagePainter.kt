@@ -197,6 +197,23 @@ object PagePainter {
         return bitmap
     }
 
+    /** One small picture of a PDF page, kept between thumbnails. */
+    class PdfMemo {
+        private var bg: PdfBackground? = null
+        private var scale = 0f
+        private var picture: Bitmap? = null
+
+        @Synchronized
+        fun get(bg: PdfBackground, scale: Float, render: () -> Bitmap?): Bitmap? {
+            if (this.bg != bg || this.scale != scale || picture == null) {
+                picture = render()
+                this.bg = bg
+                this.scale = scale
+            }
+            return picture
+        }
+    }
+
     /** Renders a page into a bitmap [widthPx] wide (height follows the page size), for thumbnails. */
     fun renderThumbnail(
         style: PageStyle,
@@ -206,6 +223,7 @@ object PagePainter {
         renderer: CanvasStrokeRenderer,
         widthPx: Int,
         pdf: Pair<File, PdfBackground>? = null,
+        memo: PdfMemo? = null,
     ): Bitmap {
         val scale = widthPx / style.width
         val bitmap = Bitmap.createBitmap(widthPx, (style.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -213,7 +231,11 @@ object PagePainter {
         val matrix = Matrix().apply { setScale(scale, scale) }
         canvas.setMatrix(matrix)
         val background: ((Canvas) -> Unit)? = pdf?.let { (dir, bg) ->
-            { c -> PdfPageSource(dir).use { PdfPageSource.drawBlocking(c, it, bg, style.width, style.height, scale) } }
+            { c ->
+                if (memo == null) PdfPageSource(dir).use { PdfPageSource.drawBlocking(c, it, bg, style.width, style.height, scale) }
+                else memo.get(bg, scale) { PdfPageSource(dir).use { it.render(bg, scale) } }
+                    ?.let { c.drawBitmap(it, null, RectF(0f, 0f, style.width, style.height), Paint(Paint.FILTER_BITMAP_FLAG)) }
+            }
         }
         drawPaper(canvas, style, pxPerPt = scale, background = background) // pxPerPt keeps lines visible when small
         for (e in elements) ElementPainter.draw(canvas, e, assets)

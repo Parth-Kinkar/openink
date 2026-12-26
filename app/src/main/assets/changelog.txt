@@ -1,3 +1,7 @@
+# 2.16.1
+- Writing on full pages is lighter, most of all on PDFs and slower tablets: a new stroke no longer redraws all the ink on the page. (Not on Android 14, where Android itself gets in the way)
+- Saving a PDF notebook takes less work: its picture in the library is only redone when the first page changes
+
 # 2.16.0
 - PDF and notes side by side: tap ... at the top right, then Side by side. Every PDF page gets its own notes page, which follows as you scroll. Or put any other notebook or canvas beside it
 - Drag the bar between the two to resize, swap the sides, and use one toolbar for both. Openink remembers how you left it

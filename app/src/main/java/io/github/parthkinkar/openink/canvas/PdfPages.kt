@@ -145,10 +145,17 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
                 failed += next
                 return@execute
             }
-            base.put(next, bitmap)
+            base.put(next, onGpu(bitmap))
             main.post { if (!closed) onReady() }
             source.readLinks(next)
         }
+    }
+
+    /** The picture in graphics memory, so drawing a frame never uploads it again (as it is if that fails). */
+    private fun onGpu(bitmap: Bitmap): Bitmap {
+        val hardware = runCatching { bitmap.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() ?: return bitmap
+        bitmap.recycle()
+        return hardware
     }
 
     /** What a sharp detail should cover: [area] (PDF points) of [bg] at [pxPerPt]. */
@@ -189,7 +196,7 @@ class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
         worker.execute {
             if (closed) return@execute
             val rendered = needed.mapNotNull { r ->
-                source.render(r.bg, r.pxPerPt, r.area)?.let { Detail(r.bg, RectF(r.area), r.pxPerPt, it) }
+                source.render(r.bg, r.pxPerPt, r.area)?.let { Detail(r.bg, RectF(r.area), r.pxPerPt, onGpu(it)) }
             }
             main.post {
                 if (closed || generation != detailGeneration) return@post
