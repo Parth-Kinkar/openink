@@ -244,7 +244,7 @@ is about 47 MB; AI models are separate, optional downloads.
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
 - **Links and graph**: link anything you pick with the lasso, or a text box, to a page or a place in this notebook, to
-  another notebook, or to a web or email address; a tap anywhere on it opens the link, with a way back, and holding it changes or removes the link. Links to pages and
+  another notebook, or to a web or email address; a tap anywhere on it opens the link, with a way back, and holding it changes or removes the link. Linked ink can have a blue border along it instead of a box around it. Links to pages and
   addresses also work in an exported PDF. The library's **Graph** page draws your notebooks and
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Tap one to see its details beside the graph and follow its links, tags and terms from

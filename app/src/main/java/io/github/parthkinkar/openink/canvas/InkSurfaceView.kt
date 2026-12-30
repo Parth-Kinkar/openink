@@ -118,7 +118,31 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val transform = if (contentSlide == 0f) regionToScreen else Matrix(regionToScreen).apply { postTranslate(0f, -contentSlide) }
         NightMode.drawElements(canvas, elements.filter { it !is TapeElement && !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id && !(mode == Mode.SHAPE && it.id == growing?.id) }.map(::stickyDragPreview).map(::numbered), night, nightInvertsPictures) { e ->
             if (e is StickyElement) drawSticky(canvas, e, transform)
-            else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
+            else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty(), linkBox = e.id !in borderedLinks)
+        }
+    }
+
+    /** Linked ink has a border along it instead of a box around it. */
+    var linkBorders = false
+        set(value) { if (value != field) { field = value; if (!value) borderedLinks = emptySet(); redraw() } }
+
+    /** Links whose ink has its border: nothing else needs the box. */
+    private var borderedLinks: Set<String> = emptySet()
+
+    /** Finds out which links of [regions] (elements to strokes) have ink of their own; before their elements are drawn. */
+    protected fun noteLinkBorders(regions: List<Pair<List<Element>, List<Stroke>>>) {
+        if (!linkBorders) return
+        // Links with objects in them keep the box, so those show too.
+        val only = regions.flatMap { it.first }.filterIsInstance<io.github.parthkinkar.openink.model.LinkMarkElement>().filter { it.members.isEmpty() }.mapTo(HashSet()) { it.id }
+        borderedLinks = if (only.isEmpty()) emptySet() else regions.flatMapTo(HashSet()) { r -> r.second.mapNotNull { s -> if (InkOrder.isHighlighter(s)) null else InkMarks.linkOf(s)?.takeIf(only::contains) } }
+    }
+
+    /** Draws the borders of linked ink, under all ink. */
+    protected fun drawLinkBorders(canvas: Canvas, strokes: List<Stroke>, dark: Boolean, toScreen: Matrix) {
+        if (!linkBorders || playId != null) return
+        for (s in strokes) {
+            if (InkOrder.isHighlighter(s) || InkMarks.linkOf(s) == null) continue
+            renderer.draw(canvas, LinkMarks.border(s, dark), toScreen)
         }
     }
 

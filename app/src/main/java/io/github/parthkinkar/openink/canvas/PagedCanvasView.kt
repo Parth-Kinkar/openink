@@ -1066,12 +1066,14 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             }
             state.page.source?.let { PagePainter.drawSource(canvas, it.number, night || paperDark(state.page)) }
             if (notesHidden) { canvas.restoreToCount(save); continue }
+            noteLinkBorders(listOf(state.elements to state.strokes))
             drawElements(canvas, state.elements, night, pageToScreen)
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {
                 val dim = TaskMarks.dimmer(state.elements)
                 val strokes = state.strokes.filter { !isHidden(it) }
                 val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
+                drawLinkBorders(canvas, strokes, night || paperDark(state.page), pageToScreen)
                 drawFinished(canvas, listOf(RegionInk(state.page.id, strokes, shown)), line, night, paperDark(state.page) != night, pageToScreen)
             }
             drawTapes(canvas, state.elements, night)

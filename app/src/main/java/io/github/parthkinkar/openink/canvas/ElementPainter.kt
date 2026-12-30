@@ -118,7 +118,7 @@ object ElementPainter {
      */
     fun draw(
         canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList(),
-        regionToCanvas: Matrix? = null, inkRenderer: CanvasStrokeRenderer? = null,
+        regionToCanvas: Matrix? = null, inkRenderer: CanvasStrokeRenderer? = null, linkBox: Boolean = true,
     ) {
         if (e is StickyElement && e.folded) { StickyFold.drawMarker(canvas, e); return }
         val save = canvas.save()
@@ -134,7 +134,7 @@ object ElementPainter {
             is StickyElement -> drawSticky(canvas, box, e, regionToCanvas, inkRenderer)
             is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
-            is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
+            is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e, linkBox)
         }
         canvas.restoreToCount(save)
     }

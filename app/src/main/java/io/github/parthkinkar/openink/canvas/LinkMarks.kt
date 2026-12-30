@@ -3,8 +3,10 @@ package io.github.parthkinkar.openink.canvas
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.LinkMarkElement
+import java.util.WeakHashMap
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -25,16 +27,31 @@ object LinkMarks {
     /** The badge's radius: much less than [LinkMarkElement.markSize], which is the room it's given. */
     fun radius(e: LinkMarkElement) = e.markSize * (if (e.isAround) 0.22f else 0.32f)
 
-    /** Draws the badge; the canvas is at the box centre, already rotated (see ElementPainter). */
-    fun draw(canvas: Canvas, e: LinkMarkElement) {
+    /** How far the border along linked ink reaches out from it, points. */
+    private const val BORDER = 1.4f
+
+    /** The borders made so far, while their strokes live. */
+    private val borders = WeakHashMap<Stroke, Stroke>()
+
+    /** What to draw under linked [stroke] for a border along it: the same stroke, thicker and blue. */
+    fun border(stroke: Stroke, dark: Boolean): Stroke {
+        val argb = if (dark) 0xFF74C0FC.toInt() else BLUE
+        return synchronized(borders) {
+            borders[stroke]?.takeIf { it.brush.colorIntArgb == argb }
+                ?: stroke.copy(stroke.brush.copy(size = stroke.brush.size + 2 * BORDER).copyWithColorIntArgb(argb)).also { borders[stroke] = it }
+        }
+    }
+
+    /** Draws the badge; the canvas is at the box centre, already rotated (see ElementPainter). [box] = false: without the highlight around what was linked. */
+    fun draw(canvas: Canvas, e: LinkMarkElement, box: Boolean = true) {
         val r = radius(e)
         val x = e.circleX
         val y = e.circleY
-        if (e.isAround) {
-            val box = RectF(-e.width / 2 - PAD, -e.height / 2 - PAD, x + PAD, e.height / 2 + PAD)
-            val round = minOf(4f, box.height() / 3)
-            canvas.drawRoundRect(box, round, round, glow)
-            canvas.drawRoundRect(box, round, round, edge)
+        if (e.isAround && box) {
+            val area = RectF(-e.width / 2 - PAD, -e.height / 2 - PAD, x + PAD, e.height / 2 + PAD)
+            val round = minOf(4f, area.height() / 3)
+            canvas.drawRoundRect(area, round, round, glow)
+            canvas.drawRoundRect(area, round, round, edge)
         }
         canvas.drawCircle(x, y, r, fill)
         line.strokeWidth = r * 0.14f

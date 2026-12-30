@@ -1080,6 +1080,7 @@ fun EditorScreen(
     SideEffect {
         // A tap opens the link; with that switched off (Settings), it only offers to while writing. Holding always shows the card.
         surface.linkTapsAnywhere = settings.tapOpensLinks
+        surface.linkBorders = settings.linkBorders
         surface.onLinkMarkHold = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) }
         surface.onLinkMarkTap = { key, mark, x, y -> if (viewOnly || tool == Tool.LASSO || settings.tapOpensLinks) tapLink(key, mark, x, y) else linkTap = LinkTap(key, mark, x, y) }
         surface.linkMarkName = { mark ->

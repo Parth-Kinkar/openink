@@ -109,6 +109,8 @@ data class AppSettings(
     val penOpensLinks: Boolean = true,
     /** One tap on anything linked opens the link; off: while editing, a tap on the badge shows the link first. */
     val tapOpensLinks: Boolean = true,
+    /** Linked ink has a border along it instead of a box around it. */
+    val linkBorders: Boolean = false,
     /** How much the pen's shakes are evened out: 0 (off) to 10. */
     val penSmoothing: Int = 0,
     /** Addresses the user marked "Not a link" (as Links.key), on this tablet. */
@@ -216,6 +218,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyPenLinks = booleanPreferencesKey("pen_opens_links")
     private val keyTapLinks = booleanPreferencesKey("tap_opens_links")
+    private val keyLinkBorders = booleanPreferencesKey("link_borders")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
     private val keyEraserGrows = booleanPreferencesKey("eraser_grows")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
@@ -304,6 +307,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             holdToStraighten = this[keyHoldStraight] ?: true,
             penOpensLinks = this[keyPenLinks] ?: true,
             tapOpensLinks = this[keyTapLinks] ?: true,
+            linkBorders = this[keyLinkBorders] ?: false,
             penSmoothing = (this[keyPenSmoothing] ?: 0).coerceIn(0, 10),
             ignoredLinks = this[keyIgnoredLinks].orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
             fingerTaps = this[keyFingerTaps] ?: true,
@@ -414,6 +418,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setPenOpensLinks(on: Boolean) = save { it[keyPenLinks] = on }
     fun setTapOpensLinks(on: Boolean) = save { it[keyTapLinks] = on }
+    fun setLinkBorders(on: Boolean) = save { it[keyLinkBorders] = on }
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
     fun setEraserGrows(on: Boolean) = save { it[keyEraserGrows] = on }
 
