@@ -100,7 +100,7 @@ class TextFinder(private val ai: AiManager, private val notebooks: NotebookStore
 
     /** The words of a text box, where its layout puts them. */
     private fun typedWords(e: TextElement): List<Word> {
-        val layout = TextMeasure.layout(e, e.width)
+        val layout = TextMeasure.boxLayout(e, e.width)
         val left = -e.width / 2 + TextMeasure.PAD
         val top = -e.height / 2 + TextMeasure.PAD
         val angle = Math.toRadians(e.rotation.toDouble())

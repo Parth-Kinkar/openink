@@ -24,3 +24,20 @@ internal fun hoverPreviewWidth(width: Float, height: Float): Int {
     // If even a 1px-wide preview exceeds the height cap, don't attempt to allocate it.
     return min(1000.0, 1400.0 * width.toDouble() / height.toDouble()).toInt()
 }
+
+/** Document viewport within a pane-local host (dp). A rail preview never covers chrome or the rail. */
+internal data class PreviewBounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+internal fun railPreviewPlacement(w: Float, h: Float, bounds: PreviewBounds?): StylusPreviewPlacement? {
+    val b = bounds ?: return null
+    if (!listOf(w, h, b.left, b.top, b.right, b.bottom).all { it.isFinite() } || w <= 0f || h <= 0f) return null
+    val left = b.left.coerceIn(0f, w)
+    val top = b.top.coerceIn(0f, h)
+    val right = b.right.coerceIn(0f, w)
+    val bottom = b.bottom.coerceIn(0f, h)
+    val margin = 12f
+    val width = min(420f, right - left - 2 * margin)
+    val height = min(600f, bottom - top - 2 * margin)
+    if (width < 120f || height < 160f) return null
+    return StylusPreviewPlacement((left + right - width) / 2, (top + bottom - height) / 2, width, height)
+}

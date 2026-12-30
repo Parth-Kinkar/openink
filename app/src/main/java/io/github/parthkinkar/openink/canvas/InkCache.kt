@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.Build
+import android.os.SystemClock
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import kotlin.math.ceil
@@ -18,6 +19,8 @@ import kotlin.math.floor
  *
  * While the page stands still, a region with much ink is also kept as a picture in graphics memory
  * (a compositing layer): the graphics chip then only redraws the part around the last group.
+ *
+ * With very much ink ([TILES_FROM]) it is kept as [InkTiles] instead, also while moving and zooming.
  *
  * It checks itself: a recording is used only while it holds exactly the strokes asked for, at the
  * same zoom. So nothing needs to tell it about edits, undo or colour changes. Main thread only.
@@ -42,8 +45,12 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
         var x = 0f
         var y = 0f
         var scale = 0f
+        /** Used instead of all the above while there's very much ink. */
+        var tiles: InkTiles? = null
     }
 
+    private val frame = InkTiles.Frame()
+    private var zoomedAt = 0L
     private val regions = HashMap<String, Region>()
     private val used = HashSet<String>()
     private val box = RectF()
@@ -62,6 +69,9 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
     /** Before drawing a frame at [scale], the document's origin at [x], [y] on screen. While the zoom changes, recordings would be for nothing. */
     fun begin(scale: Float, x: Float, y: Float) {
         steady = scale == lastScale
+        val now = SystemClock.uptimeMillis()
+        if (!steady && lastScale != 0f) zoomedAt = now
+        frame.start(settled = now - zoomedAt >= REST_MS)
         still = steady && x == lastX && y == lastY
         lastX = x
         lastY = y
@@ -69,9 +79,13 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
         used.clear()
     }
 
-    /** After a frame: forgets regions that are no longer on screen, once there are many. */
-    fun end() {
+    /**
+     * After a frame: forgets regions that are no longer on screen, once there are many. Returns after
+     * how many milliseconds to draw again (some pictures aren't made or sharp yet), or null.
+     */
+    fun end(): Long? {
         if (regions.size > KEEP) regions.keys.retainAll(used)
+        return if (frame.more) 0 else if (frame.stretched) REST_MS else null
     }
 
     fun clear() = regions.clear()
@@ -79,9 +93,20 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
     /**
      * Draws [strokes] in order on [canvas], which is in the region's coordinates at [scale] pixels
      * per point; [toScreen] is its whole transform. [key] names the region (and kind of ink).
+     * [total] = how many strokes are drawn with these, in all regions.
      */
-    fun draw(canvas: Canvas, key: String, strokes: List<Stroke>, scale: Float, toScreen: Matrix) {
+    fun draw(canvas: Canvas, key: String, strokes: List<Stroke>, scale: Float, toScreen: Matrix, total: Int = strokes.size) {
         if (strokes.isEmpty()) return
+        if (total >= TILES_FROM && canvas.isHardwareAccelerated) {
+            used += key
+            val region = regions.getOrPut(key) { Region() }
+            region.groups.clear()
+            region.shown = emptyList()
+            region.picture.discardDisplayList()
+            (region.tiles ?: InkTiles(renderer).also { region.tiles = it }).draw(canvas, strokes, scale, toScreen, frame)
+            return
+        }
+        regions[key]?.tiles = null
         if (!steady || !canvas.isHardwareAccelerated) {
             for (s in strokes) if (!offScreen(canvas, s)) renderer.draw(canvas, s, toScreen)
             return
@@ -190,6 +215,10 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
         /** With fewer strokes a picture costs more than it saves. */
         private const val PICTURE_FROM = 48
         private const val STEP = 256
+        /** From this many strokes on, drawing each of them again for every frame gets too slow. */
+        const val TILES_FROM = 300
+        /** How long the zoom must rest before stretched ink is made sharp. */
+        private const val REST_MS = 120L
 
         /**
          * Not on Android 14: there a stroke's mesh may be freed about 5 s after it was last drawn

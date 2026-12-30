@@ -735,7 +735,7 @@ fun LibraryScreen(
                         },
                         showSearch = true,
                         onCancelSearch = if (searching) ({ clearSearch() }) else null,
-                        focusAction = if (folder == null && page == LibraryPage.HOME && !tagged && !searching) ({ FocusTopButtonWired(compact = !wide) }) else null,
+                        focusAction = if (folder == null && page == LibraryPage.HOME && !tagged && !searching) ({ FocusTopButtonWired(compact = !wide); StatsTopButton(compact = !wide) }) else null,
                         sortMenu = if (page == LibraryPage.RECENT && folder == null || searching) null else ({ open, close ->
                             SortMenuContent(sort, byFolder = if (folder == null && page == LibraryPage.NOTEBOOKS && !tagged) settings.notebooksByFolder else null,
                                 onSort = { close(); chooseSort(it); if (folder == null && page == LibraryPage.NOTEBOOKS) app.settings.setNotebooksByFolder(false) },

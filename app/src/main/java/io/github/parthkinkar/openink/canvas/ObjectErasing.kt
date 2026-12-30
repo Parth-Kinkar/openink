@@ -22,7 +22,7 @@ import kotlin.math.sin
 object ObjectErasing {
     private const val SAMPLE_MS = 12L
 
-    /** The shape's outline as ink strokes (an arrow is two: the line and its head). */
+    /** The shape's outline as ink strokes (an arrow is two: the line and its head), of the moment it was drawn. */
     fun shapeAsInk(e: ShapeElement): List<Stroke> {
         val hw = e.width / 2
         val hh = e.height / 2
@@ -74,7 +74,7 @@ object ObjectErasing {
                     ))
                 }
             }
-            runCatching { Stroke(brushes.getValue(line), batch) }.getOrNull()
+            runCatching { Stroke(brushes.getValue(line), batch) }.getOrNull()?.also { InkMarks.set(it, e.moment) }
         }
     }
 
@@ -90,7 +90,7 @@ object ObjectErasing {
         fun ly(x: Float, y: Float) = (x - e.cx) * s + (y - e.cy) * c + oy
         val p = floatArrayOf(lx(ax, ay), ly(ax, ay), lx(bx, by), ly(bx, by))
 
-        val layout = TextMeasure.layout(e, e.width)
+        val layout = TextMeasure.boxLayout(e, e.width)
         val touched = ArrayList<IntRange>()
         val rect = RectF()
         for (word in Regex("\\S+").findAll(e.text)) {

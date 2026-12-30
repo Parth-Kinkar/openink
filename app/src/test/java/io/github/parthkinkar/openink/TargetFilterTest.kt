@@ -49,6 +49,16 @@ class TargetFilterTest {
         for (e in listOf(text, shape, tape, badge, picture, table, note)) assertFalse(e.id, f.erases(e))
     }
 
+    /** A line or shape made by holding the pen still goes with the writing, not with the shapes. */
+    @Test fun whatThePenDrewCountsAsHandwriting() {
+        val line = ShapeElement("h", 50f, 50f, 40f, 12f, 30f, ShapeKind.LINE, 0, 1f, null, byPen = true)
+        assertEquals(TargetType.HANDWRITING, TargetType.of(line))
+        assertTrue(TargetFilter.INK_ONLY.erases(line))
+        assertFalse(TargetFilter.HIGHLIGHTER_ONLY.erases(line))
+        assertEquals("changing it keeps that", TargetType.HANDWRITING, TargetType.of(line.placed(60f, 50f, 90f, 12f, 0f)))
+        assertEquals(TargetType.SHAPES, TargetType.of(shape))
+    }
+
     @Test fun eraserModesSwitchOnAndOff() {
         val ink = TargetFilter.INK_ONLY
         val marker = TargetFilter.HIGHLIGHTER_ONLY

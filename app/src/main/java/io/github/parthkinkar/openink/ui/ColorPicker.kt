@@ -100,6 +100,12 @@ internal fun Color.inPalette(light: List<Color>, dark: List<Color>, palette: Lis
     return palette.getOrNull(i) ?: this
 }
 
+/**
+ * What each of the app's own pen colours for light paper becomes on dark paper, without alpha. Not the
+ * user's palettes: after a colour is added or removed, the places in the two no longer belong together.
+ */
+internal val InksOnDark: Map<Int, Int> = InkColors.zip(InkColorsOnDark) { a, b -> (a.toArgb() and 0xFFFFFF) to (b.toArgb() and 0xFFFFFF) }.toMap()
+
 private val HueColors = listOf(
     Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red,
 )

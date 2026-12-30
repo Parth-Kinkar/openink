@@ -2,6 +2,9 @@ package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.ui.hoverPreviewWidth
 import io.github.parthkinkar.openink.ui.previewPlacement
+import io.github.parthkinkar.openink.ui.PreviewBounds
+import io.github.parthkinkar.openink.ui.railPreviewPlacement
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +42,27 @@ class StylusPreviewPlacementTest {
         assertTrue(hoverPreviewWidth(500f, 1000f) * 2 <= 1400)
         assertEquals(0, hoverPreviewWidth(1f, 100000f))
         assertEquals(0, hoverPreviewWidth(Float.NaN, 100f))
+    }
+    @Test fun railPreviewFitsWideAndSplitDocumentViewport() {
+        for ((w, h, b) in listOf(
+            Triple(1280f, 800f, PreviewBounds(320f, 80f, 1230f, 740f)),
+            Triple(460f, 700f, PreviewBounds(84f, 48f, 440f, 660f)),
+            Triple(640f, 1000f, PreviewBounds(280f, 90f, 610f, 930f)),
+        )) {
+            val p = requireNotNull(railPreviewPlacement(w, h, b))
+            assertTrue(p.x >= b.left + 12f && p.y >= b.top + 12f)
+            assertTrue(p.x + p.width <= b.right - 12f && p.y + p.height <= b.bottom - 12f)
+            assertTrue(p.width <= 420f && p.height <= 600f)
+        }
+    }
+
+    @Test fun railPreviewNeverEscapesHostOrCoversTinyViewport() {
+        val p = requireNotNull(railPreviewPlacement(360f, 720f, PreviewBounds(-100f, -10f, 400f, 800f)))
+        assertTrue(p.x >= 12f && p.y >= 12f && p.x + p.width <= 348f && p.y + p.height <= 708f)
+        assertNull(railPreviewPlacement(360f, 720f, PreviewBounds(235f, 20f, 360f, 700f)))
+        assertNull(railPreviewPlacement(360f, 720f, PreviewBounds(100f, 600f, 360f, 720f)))
+        assertNull(railPreviewPlacement(360f, 720f, PreviewBounds(Float.NaN, 0f, 360f, 720f)))
+        assertNull(railPreviewPlacement(360f, 720f, null))
+        assertNull(railPreviewPlacement(0f, 720f, PreviewBounds(0f, 0f, 360f, 720f)))
     }
 }

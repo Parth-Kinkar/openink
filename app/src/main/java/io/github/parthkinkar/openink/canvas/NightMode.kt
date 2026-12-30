@@ -8,6 +8,7 @@ import android.graphics.Paint
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableElement
@@ -33,19 +34,36 @@ object NightMode {
     private val PAPER = intArrayOf(22, 23, 27)
     private val BLACK_PAPER = intArrayOf(0, 0, 0)
     private val INK = intArrayOf(232, 232, 235)
+    private val INK_ON_BLACK = intArrayOf(241, 243, 245)
 
     /** The area around pages in night mode, when the app itself is in light mode. */
     const val DESK = 0xFF2B2D32.toInt()
 
-    /** Pure black paper instead of dark grey (a setting; the open notebook's view sets it). */
+    /** The same with [blackPaper]; the thin line around each page still shows where it ends. */
+    const val BLACK_DESK = 0xFF000000.toInt()
+
+    /**
+     * Pure black paper instead of dark grey (a setting; the open notebook's view sets it). It looks the
+     * same as a notebook with black paper: the same dots and lines ([onBlack]), the same pen colours
+     * ([blackInks]). Only filled objects stay dimmed ([fill]), or they would glare in the dark.
+     */
     @Volatile var blackPaper = false
 
-    private val greyMatrix = matrixFor(PAPER)
-    private val blackMatrix = matrixFor(BLACK_PAPER)
+    /** Pen colours for light paper → the ones in their place for dark paper, both without alpha (see [blackPaper]). */
+    @Volatile var blackInks: Map<Int, Int> = emptyMap()
+
+    /** Light paper as it's drawn at night with [blackPaper]: black, with the lines black paper has. */
+    fun onBlack(style: PageStyle): PageStyle = style.copy(
+        paperArgb = BLACK_DESK,
+        lineArgb = if (style.lineArgb == 0) 0 else ink(style.lineArgb), accentArgb = if (style.accentArgb == 0) 0 else ink(style.accentArgb),
+    )
+
+    private val greyMatrix = matrixFor(PAPER, INK)
+    private val blackMatrix = matrixFor(BLACK_PAPER, INK_ON_BLACK)
     private val matrix get() = if (blackPaper) blackMatrix else greyMatrix
 
     /** 4×5 colour matrix (rows R, G, B, A; the last column is an offset in 0–255). */
-    private fun matrixFor(paper: IntArray): FloatArray {
+    private fun matrixFor(paper: IntArray, ink: IntArray): FloatArray {
         val hueTurn = arrayOf(
             floatArrayOf(-0.574f, 1.430f, 0.144f),
             floatArrayOf(0.426f, 0.430f, 0.144f),
@@ -53,9 +71,9 @@ object NightMode {
         )
         return FloatArray(20).also { m ->
             for (row in 0..2) {
-                val range = (INK[row] - paper[row]) / 255f
+                val range = (ink[row] - paper[row]) / 255f
                 for (col in 0..2) m[row * 5 + col] = -range * hueTurn[row][col]
-                m[row * 5 + 4] = INK[row].toFloat()
+                m[row * 5 + 4] = ink[row].toFloat()
             }
             m[18] = 1f // alpha unchanged
         }
@@ -84,7 +102,10 @@ object NightMode {
     private const val READABLE = 4.0
 
     /** How ink of this colour looks in night mode: unchanged if it reads well on dark paper, else lightened. */
-    fun ink(argb: Int): Int = if (contrast(argb, PAPER_ARGB) >= READABLE) argb else color(argb)
+    fun ink(argb: Int): Int {
+        if (blackPaper) blackInks[argb and 0xFFFFFF]?.let { return (argb and 0xFF000000.toInt()) or it }
+        return if (contrast(argb, PAPER_ARGB) >= READABLE) argb else color(argb)
+    }
 
     /**
      * The colour to store when [argb] was picked while night mode was on. White and light greys
@@ -138,7 +159,7 @@ object NightMode {
     /** A fill so dark that it would vanish on the night page: it turns light, as black ink does. */
     private fun vanishes(argb: Int) = contrast(argb, PAPER_ARGB) < 1.35
 
-    /** How much of a fill's brightness stays: all of it for dark colours, 70% for bright ones. */
+    /** How much of a fill's brightness stays: all of it for dark colours, 70% for bright ones, which would glare. */
     private fun dim(argb: Int) = 1.0 - 0.3 * ((luminance(argb) - 0.15) / 0.35).coerceIn(0.0, 1.0)
 
     private fun scaled(argb: Int, by: Double) = argb(
@@ -185,6 +206,11 @@ object NightMode {
 
     fun isDarkPaper(argb: Int): Boolean =
         0.299 * (argb shr 16 and 0xFF) + 0.587 * (argb shr 8 and 0xFF) + 0.114 * (argb and 0xFF) < 128
+
+    /** Draws paper of [style] with [content], which gets the style to draw. Black night paper isn't filtered: it is drawn as black paper. */
+    inline fun drawPaper(canvas: Canvas, night: Boolean, style: PageStyle, content: (PageStyle) -> Unit) {
+        if (night && blackPaper) content(onBlack(style)) else draw(canvas, night) { content(style) }
+    }
 
     /** Runs [content], through the night filter if [on] (drawn into a layer, then filtered). */
     inline fun draw(canvas: Canvas, on: Boolean, content: () -> Unit) {

@@ -314,6 +314,8 @@ fun SplitEditor(
         LockedScreen(shown?.let(library::notebook)?.title.orEmpty(), onBack = onClose, onCloseBeside = if (firstLocked) null else state::close)
         return
     }
+    // Side by side, focus time counts for the side in use.
+    FocusOpenNotebook(if (state.secondActive && state.secondId != null && !state.sideNotes) state.secondId else notebookId)
     val tools = remember { EditorTools(app.settings.toolChoices) }
     val host = remember { PagesHost(context) }
     val density = LocalDensity.current

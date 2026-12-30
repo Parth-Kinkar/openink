@@ -35,6 +35,14 @@ class OpeninkApp : Application() {
     lateinit var templates: io.github.parthkinkar.openink.storage.TemplateStore
         private set
 
+    /** The user's own fonts for typed text (synced through Drive). */
+    lateinit var fonts: io.github.parthkinkar.openink.storage.FontStore
+        private set
+
+    /** Previews and downloads of Google Fonts; no network until the user opens the list. */
+    lateinit var googleFonts: io.github.parthkinkar.openink.storage.GoogleFonts
+        private set
+
     /** Optional Google Drive sync (off until the user connects it in Settings). */
     lateinit var sync: SyncManager
         private set
@@ -114,6 +122,9 @@ class OpeninkApp : Application() {
         lock = io.github.parthkinkar.openink.lock.NotebookLock(this)
         templates = io.github.parthkinkar.openink.storage.TemplateStore(File(filesDir, "templates"), appScope)
         library.templates = templates
+        fonts = io.github.parthkinkar.openink.storage.FontStore(File(filesDir, "fonts"), appScope)
+        googleFonts = io.github.parthkinkar.openink.storage.GoogleFonts(this, fonts, appScope)
+        io.github.parthkinkar.openink.canvas.OwnFonts.find = fonts::typeface
         tasks = io.github.parthkinkar.openink.storage.TaskStore(File(filesDir, "tasks.json"), appScope)
         io.github.parthkinkar.openink.canvas.TaskMarks.isDone = { id -> tasks.state.value.task(id)?.done == true }
         sync = SyncManager(this, appScope)
@@ -121,6 +132,7 @@ class OpeninkApp : Application() {
         ai = AiManager(this, settings, library, notebookStore, appScope)
         graph = io.github.parthkinkar.openink.graph.GraphManager(this, library, notebookStore, ai, appScope)
         templates.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
+        fonts.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         graph.store.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         models = ModelManager(this, settings, appScope)
         cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)
@@ -140,6 +152,7 @@ class OpeninkApp : Application() {
         }
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
+        focus.onHistoryChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
         recordings.recover()
         notesFolder = io.github.parthkinkar.openink.folder.NotesFolderManager(this, appScope)

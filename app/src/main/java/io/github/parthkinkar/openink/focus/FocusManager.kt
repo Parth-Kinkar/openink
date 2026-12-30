@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import io.github.parthkinkar.openink.MainActivity
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.R
+import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.writeAtomically
 import io.github.parthkinkar.openink.tasks.TaskReminders
 import kotlinx.coroutines.CoroutineScope
@@ -32,10 +33,12 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.util.UUID
 
 /**
- * The focus timer, app-wide. State, settings and the session log live in `files/focus.json`
- * (this tablet only). While a phase runs:
+ * The focus timer, app-wide. State and settings live in `files/focus.json`
+ * (this tablet only), the finished sessions in `files/focus_history.json` (synced through Drive
+ * when sync is on). While a phase runs:
  * - its end time is fixed, so the time left is always worked out from the clock (never drifts);
  * - an ongoing notification shows a countdown that Android itself keeps current;
  * - an alarm (exact when Android allows it) wakes us at the end, even if the app was closed;
@@ -49,8 +52,12 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     val state: StateFlow<FocusState> = _state.asStateFlow()
     private val _settings = MutableStateFlow(FocusSettings())
     val settings: StateFlow<FocusSettings> = _settings.asStateFlow()
-    private val _log = MutableStateFlow(FocusLog())
-    val log: StateFlow<FocusLog> = _log.asStateFlow()
+    private val historyFile = File(app.filesDir, "focus_history.json")
+    private val _history = MutableStateFlow(FocusHistory())
+    /** Every session, for the stats page, today's total and the counts of tasks. */
+    val history: StateFlow<FocusHistory> = _history.asStateFlow()
+    /** After a local change of the history (asks for a sync). */
+    var onHistoryChanged: () -> Unit = {}
 
     private var ticker: Job? = null
 
@@ -74,12 +81,24 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     private var previewJob: Job? = null
     private var pollJob: Job? = null
     private var saveJob: Job? = null
+    /** Totals of an older version that couldn't be moved to the history yet: kept in `focus.json`. */
+    private var oldLog: FocusLog? = null
 
     init {
         runCatching { JSONObject(file.readText()) }.getOrNull()?.let { o ->
             _state.value = FocusState.from(o.optJSONObject("state"))
             _settings.value = FocusSettings.from(o.optJSONObject("settings"))
-            _log.value = FocusLog.from(o.optJSONObject("log"))
+            // Older versions kept totals per day here: they become the start of the history. Written at
+            // once, before anything saves this file without them.
+            val log = FocusLog.from(o.optJSONObject("log"))
+            if (!historyFile.exists() && log != FocusLog()) {
+                _history.value = FocusHistory(old = mapOf(UUID.randomUUID().toString() to log), rev = 1)
+                runCatching { writeHistory(_history.value) }.onFailure { oldLog = log; Log.w(TAG, "Couldn't keep the older focus totals", it) }
+            }
+        }
+        if (historyFile.exists()) runCatching { _history.value = FocusHistory.from(JSONObject(historyFile.readText())) }.onFailure {
+            Log.w(TAG, "Couldn't read the focus history", it)
+            historyFile.renameTo(File(app.filesDir, "focus_history.unreadable.json"))
         }
         // Catch up on time that passed while the app wasn't running, then set alarm + notification again.
         tick()
@@ -91,8 +110,8 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     fun pause() = change { FocusTimer.pause(it, now()) }
     fun resume() { clearSoundPause(); change { FocusTimer.resume(it, now()) } }
     fun addFive() = change { FocusTimer.addFive(it) }
-    fun skip() = change { FocusTimer.skip(it, _settings.value, now()) }
-    fun reset() { clearSoundPause(); change { FocusTimer.reset(it) } }
+    fun skip() = change { keepTime(it); FocusTimer.skip(it, _settings.value, now()) }
+    fun reset() { clearSoundPause(); change { keepTime(it); FocusTimer.reset(it) } }
     fun pick(phase: FocusPhaseKind) = change { FocusTimer.pick(it, phase) }
     fun linkTask(id: String?) = change { it.copy(taskId = id) }
 
@@ -107,6 +126,50 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
             }
         }
     }
+
+    // ---- History (stats page) --------------------------------------------------------------------
+
+    /** The notebook on screen (null: the library or another app); a running focus counts its time for it. */
+    fun opened(notebookId: String?) {
+        // Side notes belong to their notebook.
+        val book = notebookId?.let { app.library.state.value.notebook(it)?.notesOf ?: it }
+        val st = FocusTimer.opened(_state.value, book, now())
+        if (st == _state.value) return
+        _state.value = st
+        if (st.active) save()
+    }
+
+    private fun setHistory(h: FocusHistory, tell: Boolean = true) {
+        if (h === _history.value) return
+        _history.value = h
+        scope.launch(DiskDispatcher) { runCatching { writeHistory(h) }.onFailure { Log.w(TAG, "Couldn't save the focus history", it) } }
+        if (tell) onHistoryChanged()
+    }
+
+    private fun writeHistory(h: FocusHistory) = writeAtomically(historyFile) { it.write(h.json().put("rev", h.rev).toString().toByteArray()) }
+
+    private fun record(list: List<FinishedFocus>) = list.forEach { f ->
+        setHistory(_history.value.add(FocusSession(UUID.randomUUID().toString(), dayOf(f.at), f.start, f.at, f.minutes, f.books, f.taskId, f.early)))
+    }
+
+    /** A focus about to be stopped or skipped: its time counts, the session doesn't. */
+    private fun keepTime(st: FocusState) = record(listOfNotNull(FocusTimer.stoppedEarly(st, now())))
+
+    fun deleteSession(id: String) = setHistory(_history.value.delete(id, now()))
+    fun restoreSession(s: FocusSession) = setHistory(_history.value.restore(s, now()))
+
+    /** Study time away from the timer. */
+    fun addByHand(day: String, minutes: Int, notebookId: String?) = setHistory(
+        _history.value.add(
+            FocusSession(
+                UUID.randomUUID().toString(), day, 0, 0, minutes,
+                notebookId?.let { mapOf(it to minutes * 60) }.orEmpty(), byHand = true, at = now(),
+            ),
+        ),
+    )
+
+    /** What another tablet had in Drive. */
+    fun mergeHistory(remote: FocusHistory) = setHistory(_history.value.merged(remote), tell = false)
 
     fun updateSettings(f: (FocusSettings) -> FocusSettings) {
         _settings.value = f(_settings.value)
@@ -347,16 +410,12 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     }
 
     /** Sessions and minutes today. */
-    fun today(): Pair<Int, Int> = _log.value.days[dayOf(now())] ?: (0 to 0)
+    fun today(): Pair<Int, Int> = _history.value.days[dayOf(now())] ?: (0 to 0)
 
     /** Lets time pass: ends phases whose time has come. Called by the alarm, the ticker and on start. */
     fun tick() {
         val step = FocusTimer.advance(_state.value, _settings.value, now())
-        if (step.finished.isNotEmpty()) {
-            var log = _log.value
-            step.finished.forEach { log = log.add(dayOf(it.at), it) }
-            _log.value = log
-        }
+        record(step.finished)
         _state.value = step.state
         save()
         // Alert only for an end that just happened (not one caught up on hours later).
@@ -367,14 +426,15 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     private fun change(f: (FocusState) -> FocusState) {
         // Time may have passed since the last tick (e.g. the alarm is a little late).
         val caught = FocusTimer.advance(_state.value, _settings.value, now())
-        if (caught.finished.isNotEmpty()) caught.finished.forEach { _log.value = _log.value.add(dayOf(it.at), it) }
+        record(caught.finished)
         _state.value = f(caught.state)
         save()
         refresh()
     }
 
     private fun save() = runCatching {
-        val o = JSONObject().put("state", _state.value.json()).put("settings", _settings.value.json()).put("log", _log.value.json())
+        val o = JSONObject().put("state", _state.value.json()).put("settings", _settings.value.json())
+        oldLog?.let { o.put("log", it.json()) }
         writeAtomically(file) { it.write(o.toString().toByteArray()) }
     }.onFailure { Log.w(TAG, "Couldn't save the focus timer", it) }
 

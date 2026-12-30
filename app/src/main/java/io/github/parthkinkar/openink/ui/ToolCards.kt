@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
@@ -451,7 +452,7 @@ internal fun PenCardContent(
     )
     CardHint("Evens out small shakes. The ink trails a little behind the pen.")
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
-    SwitchRow("Hold to straighten", "Keep the pen still at the end of a line", on = hold, onChange = onHold)
+    SwitchRow("Hold to draw shapes", "Keep the pen still at the end of a line, circle, box, triangle, hexagon or arrow", on = hold, onChange = onHold)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
@@ -740,6 +741,20 @@ internal fun ShapesCardContent(
 
 // ---- Text box -----------------------------------------------------------------------------------
 
+/** A spacing from [from] to [to] in steps of [step], [shown] on the right. */
+@Composable
+private fun SpacingSlider(label: String, value: Float, from: Float, to: Float, step: Float, shown: String, onChange: (Float) -> Unit) {
+    // Whole steps, so that 1× and 0% are exactly the font's own spacing.
+    fun set(v: Float) = onChange((((v.coerceIn(from, to) / step).roundToInt() * step) * 1000).roundToInt() / 1000f)
+    LabelValueRow(label, shown)
+    StepSlider(
+        ((value - from) / (to - from)).coerceIn(0f, 1f), { set(from + it * (to - from)) },
+        onMinus = { set(value - step) }, onPlus = { set(value + step) },
+        minusEnabled = value > from + step / 2, plusEnabled = value < to - step / 2,
+        minusLabel = "Less ${label.lowercase()}", plusLabel = "More ${label.lowercase()}",
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TextCardContent(
@@ -749,6 +764,7 @@ internal fun TextCardContent(
     val c = Oi.colors
     var wheel by remember { mutableStateOf(false) }
     var bgWheel by remember { mutableStateOf(false) }
+    var ownFontsOpen by remember { mutableStateOf(false) }
     PreviewWell {
         val bg = style.backgroundArgb?.let { Color(it) }
         Box(
@@ -761,7 +777,8 @@ internal fun TextCardContent(
                 "Text",
                 color = color.inkAt(night).let { if (bg == null && it.luminance() < 0.2f) c.text else it },
                 style = TextStyle(
-                    fontFamily = style.font.composeFamily(),
+                    fontFamily = fontFamily(style.font, style.bold, style.italic),
+                    letterSpacing = style.letterSpacing.em,
                     fontSize = style.size.coerceIn(10, 28).sp,
                     fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal,
@@ -784,8 +801,10 @@ internal fun TextCardContent(
     )
     CardLabel("Font")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextFont.entries.forEach { f ->
-            val on = f == style.font
+        val own = ownFonts()
+        val current = if (fontChoices(own).any { it.first == style.font }) style.font else TextFont.SANS.name
+        fontChoices(own).forEach { (f, name) ->
+            val on = f == current
             val shape = RoundedCornerShape(15.dp)
             Box(
                 Modifier.height(30.dp).clip(shape).background(if (on) c.primarySoft else c.field)
@@ -793,10 +812,19 @@ internal fun TextCardContent(
                     .clickable { onStyle(style.copy(font = f)) }.padding(horizontal = 13.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(f.label, fontFamily = f.composeFamily(), style = if (on) SmallStrong.copy(fontSize = 12.5.sp) else SmallStyle.copy(fontSize = 12.5.sp), color = if (on) c.onPrimarySoft else c.textMuted)
+                Text(name, fontFamily = fontFamily(f), maxLines = 1, style = if (on) SmallStrong.copy(fontSize = 12.5.sp) else SmallStyle.copy(fontSize = 12.5.sp), color = if (on) c.onPrimarySoft else c.textMuted)
             }
         }
+        Row(
+            Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).border(1.dp, c.outline, RoundedCornerShape(15.dp))
+                .clickable { ownFontsOpen = true }.padding(start = 9.dp, end = 13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SymIcon(Sym.Add, size = 16.dp, tint = c.primary)
+            Text("More fonts…", style = SmallStrong.copy(fontSize = 12.5.sp), color = c.primary)
+        }
     }
+    if (ownFontsOpen) OwnFontsDialog(style.font, onPick = { onStyle(style.copy(font = it)) }, onDismiss = { ownFontsOpen = false })
     SettingRow("Style") {
         IconSegmented(
             listOf(
@@ -811,6 +839,10 @@ internal fun TextCardContent(
         val aligns = listOf("LEFT" to Sym.FormatAlignLeft, "CENTER" to Sym.FormatAlignCenter, "RIGHT" to Sym.FormatAlignRight, "JUSTIFY" to Sym.FormatAlignJustify)
         IconSegmented(aligns.map { (a, s) -> Triple(s, "Align ${a.lowercase()}", style.align == a) }) { onStyle(style.copy(align = aligns[it].first)) }
     }
+    SpacingSlider("Line spacing", style.lineSpacing, 0.8f, 3f, 0.05f, "%.2f×".format(style.lineSpacing)) { onStyle(style.copy(lineSpacing = it)) }
+    SpacingSlider("Word spacing", style.wordSpacing, 0f, 1f, 0.05f, "${(style.wordSpacing * 100).roundToInt()}%") { onStyle(style.copy(wordSpacing = it)) }
+    SpacingSlider("Letter spacing", style.letterSpacing, -0.05f, 0.5f, 0.01f, "${(style.letterSpacing * 100).roundToInt()}%") { onStyle(style.copy(letterSpacing = it)) }
+    SwitchRow("Snap to lines", "Text stands on the paper's lines, grid or dots", strong = true, on = style.snap) { onStyle(style.copy(snap = it)) }
     CardLabel("Text colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     CardLabel("Box background")

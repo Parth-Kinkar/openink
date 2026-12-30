@@ -45,6 +45,16 @@ object StraightLines {
         }.getOrNull()
     }
 
+    /** How thick [brush] draws with this [pressure]: some pens draw thinner than their size, the flat nib differently each way. */
+    fun width(brush: Brush, pressure: Float, toolType: InputToolType): Float {
+        val level = stroke(brush, 0f, 0f, WIDTH_SAMPLE_PT, 0f, pressure, toolType)?.shape?.computeBoundingBox()
+        val upright = stroke(brush, 0f, 0f, 0f, WIDTH_SAMPLE_PT, pressure, toolType)?.shape?.computeBoundingBox()
+        if (level == null || upright == null) return brush.size
+        return ((level.yMax - level.yMin + upright.xMax - upright.xMin) / 2).coerceIn(brush.size * 0.25f, brush.size * 1.5f)
+    }
+
+    private const val WIDTH_SAMPLE_PT = 40f
+
     /** The end of a line from ([x0], [y0]) towards ([x], [y]), exactly level or upright when it's nearly so. */
     fun snapEnd(x0: Float, y0: Float, x: Float, y: Float, degrees: Float = SNAP_DEGREES): Pair<Float, Float> {
         val dx = abs(x - x0)

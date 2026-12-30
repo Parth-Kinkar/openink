@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.storage
 
+import io.github.parthkinkar.openink.audio.InkMark
 import io.github.parthkinkar.openink.model.TapeElement
 import io.github.parthkinkar.openink.model.TapePattern
 import io.github.parthkinkar.openink.model.Element
@@ -53,6 +54,13 @@ object ElementCodec {
                 .put("font", e.font).put("bold", e.bold).put("italic", e.italic)
                 .put("underline", e.underline).put("strike", e.strike).put("align", e.align)
                 .put("background", e.backgroundArgb ?: JSONObject.NULL)
+                .apply {
+                    if (e.lineSpacing != 1f) put("lineSpacing", e.lineSpacing.toDouble())
+                    if (e.wordSpacing != 0f) put("wordSpacing", e.wordSpacing.toDouble())
+                    if (e.letterSpacing != 0f) put("letterSpacing", e.letterSpacing.toDouble())
+                    if (e.snap) put("snap", true)
+                    if (e.lineHeight != 0f) put("lineHeight", e.lineHeight.toDouble())
+                }
             is ShapeElement -> o.put("type", "shape").put("shape", e.shape.name)
                 .put("stroke", e.strokeArgb).put("strokeWidth", e.strokeWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("lineStyle", e.lineStyle)
@@ -60,6 +68,8 @@ object ElementCodec {
                     if (e.points.isNotEmpty()) put("points", JSONArray(e.points.map { it.toDouble() }))
                     if (e.mirrored) put("mirrored", true)
                     if (e.cornerRadius > 0f) put("cornerRadius", e.cornerRadius.toDouble())
+                    if (e.byPen) put("byPen", true)
+                    e.moment?.let { put("recording", it.recording).put("recordedAt", it.ms) }
                 }
             is StickyElement -> o.put("type", "sticky").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb).put("fill", e.fillArgb)
@@ -139,6 +149,8 @@ object ElementCodec {
                 font = o.optString("font", "SANS"), bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),
                 underline = o.optBoolean("underline"), strike = o.optBoolean("strike"), align = o.optString("align", "LEFT"),
                 backgroundArgb = if (o.isNull("background")) null else o.optInt("background"),
+                lineSpacing = o.optDouble("lineSpacing", 1.0).toFloat(), wordSpacing = o.optDouble("wordSpacing", 0.0).toFloat(),
+                letterSpacing = o.optDouble("letterSpacing", 0.0).toFloat(), snap = o.optBoolean("snap"), lineHeight = o.optDouble("lineHeight", 0.0).toFloat(),
             )
             "shape" -> ShapeElement(
                 id, cx, cy, w, h, rot,
@@ -150,6 +162,8 @@ object ElementCodec {
                 points = o.optJSONArray("points")?.let { a -> (0 until a.length()).map { a.optDouble(it, 0.0).toFloat() } }.orEmpty(),
                 mirrored = o.optBoolean("mirrored"),
                 cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
+                byPen = o.optBoolean("byPen"),
+                moment = o.optString("recording").takeIf { it.isNotEmpty() }?.let { InkMark(it, o.optLong("recordedAt")) },
             )
             "sticky" -> StickyElement(
                 id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(),

@@ -30,6 +30,12 @@ class SyncState(
     /** The same for the user's own page templates (`templates.json`). */
     var pushedTemplatesRev: Long = -1,
     var templatesMd5: String? = null,
+    /** The same for the user's own fonts (`fonts.json`). */
+    var pushedFontsRev: Long = -1,
+    var fontsMd5: String? = null,
+    /** The same for the focus sessions (`focus_history.json`). */
+    var pushedFocusRev: Long = -1,
+    var focusMd5: String? = null,
     /** Notebooks deleted here that still have to be moved to Drive's bin (added from the main thread during a run). */
     val pendingDeletes: MutableSet<String> = ConcurrentHashMap.newKeySet(),
     /** Ids deleted on any device, kept in Drive's library copy so other devices delete them too. */
@@ -83,6 +89,8 @@ class SyncState(
         .put("pushedTasksRev", pushedTasksRev).put("tasksMd5", tasksMd5)
         .put("pushedGraphRev", pushedGraphRev).put("graphMd5", graphMd5)
         .put("pushedTemplatesRev", pushedTemplatesRev).put("templatesMd5", templatesMd5)
+        .put("pushedFontsRev", pushedFontsRev).put("fontsMd5", fontsMd5)
+        .put("pushedFocusRev", pushedFocusRev).put("focusMd5", focusMd5)
         .put("pendingDeletes", JSONArray(pendingDeletes.toList()))
         .put("tombstones", JSONArray(tombstones.toList()))
         .put("pdfFolders", JSONObject(pdfFolders as Map<*, *>))
@@ -106,6 +114,8 @@ class SyncState(
             pushedTasksRev = o.optLong("pushedTasksRev", -1), tasksMd5 = o.str("tasksMd5"),
             pushedGraphRev = o.optLong("pushedGraphRev", -1), graphMd5 = o.str("graphMd5"),
             pushedTemplatesRev = o.optLong("pushedTemplatesRev", -1), templatesMd5 = o.str("templatesMd5"),
+            pushedFontsRev = o.optLong("pushedFontsRev", -1), fontsMd5 = o.str("fontsMd5"),
+            pushedFocusRev = o.optLong("pushedFocusRev", -1), focusMd5 = o.str("focusMd5"),
             pendingDeletes = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("pendingDeletes")) },
             tombstones = ConcurrentHashMap.newKeySet<String>().apply { addAll(o.strings("tombstones")) },
             notebooks = o.optJSONObject("notebooks")?.let { all ->

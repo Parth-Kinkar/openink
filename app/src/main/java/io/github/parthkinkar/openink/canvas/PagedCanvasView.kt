@@ -791,6 +791,13 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return Tidy.Guide(tops[i] + g.first, g.spacing, tops[i] + g.last)
     }
 
+    override fun textGuideAt(docX: Float, docY: Float): TextGuide? {
+        val i = pageIndexAt(docY)
+        val page = pages.getOrNull(i)?.page?.takeIf { it.pdf == null } ?: return null
+        val g = PagePainter.textGuide(page.style, page = true, nearY = docY) ?: return null
+        return TextGuide(tops[i] + g.first, g.spacing, tops[i] + g.last, lefts[i], g.columnStep)
+    }
+
     override fun writingEdgeAt(docX: Float, docY: Float): Float? {
         val i = pageIndexAt(docY)
         return pages.getOrNull(i)?.let { lefts[i] + it.page.style.width - 8f }
@@ -1059,9 +1066,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             val bg = state.page.pdf
             val pdf = pdfPages
             val night = nightMode && !paperDark(state.page)
-            NightMode.draw(canvas, night) {
-                PagePainter.drawPaper(canvas, style, background = if (bg != null && pdf != null) {
-                    { c -> pdf.draw(c, bg, style.width, style.height) }
+            NightMode.drawPaper(canvas, night, style) { shown ->
+                PagePainter.drawPaper(canvas, shown, background = if (bg != null && pdf != null) {
+                    // A PDF page is always turned dark by the filter.
+                    { c -> NightMode.draw(c, shown !== style) { pdf.draw(c, bg, style.width, style.height) } }
                 } else null)
             }
             state.page.source?.let { PagePainter.drawSource(canvas, it.number, night || paperDark(state.page)) }

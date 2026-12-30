@@ -1,13 +1,13 @@
 # Openink privacy policy
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
 
 ## Your notes
 
-Notes, tasks, page templates, imported PDFs, pictures and settings are stored in the app's private storage on your
+Notes, tasks, page templates, fonts you add, imported PDFs, pictures and settings are stored in the app's private storage on your
 device. They leave it only in these cases:
 
 - **You export, share or copy something.** It goes where you send it.
@@ -62,7 +62,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 - Openink asks only for the `drive.file` permission: it can see and change only the files it
   created itself, not the rest of your Drive.
-- It stores your notebooks, your to-do list, your own page templates, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
+- It stores your notebooks, your to-do list, your own page templates, the fonts you added, the key terms you hid in the graph, your focus sessions (see "Focus stats"), the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
   Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.
@@ -174,6 +174,14 @@ Searching for a feature stays on your tablet.
 Settings → About → Support Openink on Ko-fi, and the pop-up shown once after an update, open the developer's page on
 ko-fi.com in your browser, only when you tap them. Openink sends nothing itself; what you do there is under Ko-fi's own privacy policy.
 
+## Focus stats
+
+When you use the focus timer, Openink keeps each session on the tablet: when it started and ended,
+how long it was, how long each notebook was open during it, and the linked task. They stay until you
+delete them on the stats page or remove the app's data. They leave the tablet only through Google
+Drive sync, if you turned it on, or when you copy or share them yourself. Notebooks and tasks are
+stored by an internal number, not by name.
+
 ## Focus sound downloads (on request)
 
 When you tap a nature sound (rain, café…) or **Download all** in the focus timer's Sound library,
@@ -183,9 +191,19 @@ details are sent; GitHub sees what any web request shows, such as your IP addres
 Audio files you add as your own sounds are copied into Openink's storage on the device; they are
 never uploaded or synced.
 
+## Google Fonts (on request)
+
+Openink contacts Google Fonts only when you open its list (**Browse Google Fonts** in Settings → Fonts, or
+**Google Fonts** from a font menu), without an account. The names you scroll past, the font you pick and the
+fonts you download are then asked for from Google (fonts.googleapis.com and fonts.gstatic.com). For a
+preview Openink sends the font's name and the different letters it needs, in alphabetical order, not
+the words you typed. Your searches stay on your device, because the list of names is part of the app. Google sees what any
+web request shows, such as your IP address, under [Google's privacy policy](https://policies.google.com/privacy). Downloaded fonts work
+offline; with Drive sync on, they are stored in your Drive like fonts you add yourself.
+
 ## Permissions
 
-Internet and network state (Drive sync, Todoist sync, update checks, model and focus sound downloads, and cloud AI with your own key), permission to install apps (only to
+Internet and network state (Drive sync, Todoist sync, update checks, model, font and focus sound downloads, and cloud AI with your own key), permission to install apps (only to
 open Android's installer for an Openink update; you allow it yourself and confirm each install), and the background-work permissions Android's
 WorkManager needs to run those syncs, the notes folder and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer; and a running recording), the microphone (only for audio recordings; Android asks you the first time you tap Record; while one runs, a microphone foreground service with a notification keeps it going), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms & reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
 PDFs, your own sound files and the notes folder are chosen through Android's pickers, so Openink asks for no storage permission.

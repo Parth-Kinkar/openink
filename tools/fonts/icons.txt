@@ -10,6 +10,7 @@ arrow_right_alt
 arrow_upward
 auto_awesome
 auto_fix_high
+bar_chart
 block
 bookmark
 bookmark_border
@@ -73,6 +74,7 @@ left_panel_close
 left_panel_open
 line_weight
 link
+local_fire_department
 lock
 lock_open
 mail

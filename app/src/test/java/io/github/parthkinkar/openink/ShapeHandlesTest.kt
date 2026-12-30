@@ -75,15 +75,29 @@ class ShapeHandlesTest {
     @Test fun oneRayOfTheAxesAtATime() {
         for (kind in listOf(ShapeKind.AXES, ShapeKind.AXES_2D)) for (turn in listOf(0f, 30f)) {
             val e = shape(kind, turn)
-            assertEquals(if (kind == ShapeKind.AXES) 5 else 4, dots(e).size)
+            assertEquals(if (kind == ShapeKind.AXES) 6 else 4, dots(e).size)
             for (h in dots(e).values) {
-                val a = h.axis ?: ShapePoint(-0.7f, 0.7f)
+                // Along itself: the third axis may also be turned (below).
+                val o = ShapeHandles.origin(e)
+                val a = h.axis ?: hypot(h.x - o.x, h.y - o.y).let { ShapePoint((h.x - o.x) / it, (h.y - o.y) / it) }
                 val now = drag(e, h.id, a.x * 40, a.y * 40)
                 near("$kind origin", ShapeHandles.origin(e), ShapeHandles.origin(now))
                 for ((id, other) in dots(e)) if (id != h.id) near("$kind $id stays", other.at, dots(now).getValue(id).at)
                 near("$kind ${h.id} moves", ShapePoint(h.x + a.x * 40, h.y + a.y * 40), dots(now).getValue(h.id).at)
             }
         }
+        // The third axis goes both ways too, in one line; older axes only had its front half.
+        val z = shape(ShapeKind.AXES)
+        val long = drag(z, 6, 60f, -50f)
+        assertEquals("four rays", 8, ShapeOutlines.of(long).size)
+        val turned = drag(long, 3, 30f, 0f)
+        val o = ShapeHandles.origin(turned)
+        val front = dots(turned).getValue(3); val back = dots(turned).getValue(6)
+        near("the origin", ShapeHandles.origin(z), o)
+        assertEquals("in one line", 0f, ((front.x - o.x) * (back.y - o.y) - (front.y - o.y) * (back.x - o.x)) / hypot(front.x - o.x, front.y - o.y), 0.1f)
+        assertTrue((front.x - o.x) * (back.x - o.x) < 0f)
+        val old = z.copy(points = ShapeOutlines.fit(ShapeKind.AXES, ShapeOutlines.nodes(z)).points.dropLast(2))
+        assertEquals(dots(z).keys, dots(old).keys); for ((id, h) in dots(z)) near("$id", h.at, dots(old).getValue(id).at)
         // All the way back in, and out again.
         val e = shape(ShapeKind.AXES_2D)
         val gone = drag(e, 3, 500f, 0f)

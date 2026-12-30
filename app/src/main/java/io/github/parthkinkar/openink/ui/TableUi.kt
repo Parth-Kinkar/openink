@@ -87,7 +87,6 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.CellLook
 import io.github.parthkinkar.openink.canvas.TableLooks
-import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.ElementPainter
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.NightMode
@@ -422,6 +421,7 @@ internal fun TableCellEditOverlay(surface: InkSurfaceView, typing: TableTyping, 
     val style = TextStyle(
         color = Color(cell.textArgb ?: t.textArgb).let { if (fill == null) it.inkAt(night) else it.onFillAt(night, fill) },
         fontSize = with(density) { (t.fontSize * scale).toSp() },
+        fontFamily = fontFamily(cell.font ?: t.font, cell.bold || Tables.isHeader(t, typing.row, typing.col), cell.italic),
         fontWeight = if (cell.bold || Tables.isHeader(t, typing.row, typing.col)) FontWeight.Bold else FontWeight.Normal,
         textAlign = when (cell.align) { "CENTER" -> TextAlign.Center; "RIGHT" -> TextAlign.Right; else -> TextAlign.Left },
     )
@@ -517,7 +517,9 @@ internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (
     var fontMenu by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
     var wheel by remember { mutableStateOf(false) }
-    val font = TextFont.of(look.font)
+    val own = ownFonts()
+    var ownFontsOpen by remember { mutableStateOf(false) }
+    if (ownFontsOpen) OwnFontsDialog(look.font, onPick = { f -> onChange({ it.copy(font = f) }, false) }, onDismiss = { ownFontsOpen = false })
     // Preview
     Box(
         Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp))
@@ -529,7 +531,7 @@ internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (
             style = TextStyle(
                 color = Color(look.colorArgb),
                 fontSize = with(LocalDensity.current) { (minOf(size, 40f) * 1.6f).dp.toSp() },
-                fontFamily = font.composeFamily(),
+                fontFamily = fontFamily(look.font, look.bold, look.italic),
                 fontWeight = if (look.bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (look.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                 textDecoration = androidx.compose.ui.text.style.TextDecoration.combine(listOfNotNull(
@@ -561,14 +563,15 @@ internal fun TableTextContent(look: CellLook, fillLabel: String, onChange: (f: (
             Box(
                 Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clickable { fontMenu = true }.padding(horizontal = 16.dp, vertical = 8.dp),
-            ) { Text(font.label, fontFamily = font.composeFamily(), style = MaterialTheme.typography.labelLarge) }
+            ) { Text(fontLabel(look.font, own), fontFamily = fontFamily(look.font), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
             androidx.compose.material3.DropdownMenu(expanded = fontMenu, onDismissRequest = { fontMenu = false }) {
-                TextFont.entries.forEach { f ->
+                fontChoices(own).forEach { (f, name) ->
                     DropdownMenuItem(
-                        text = { Text(f.label, fontFamily = f.composeFamily(), color = if (f == font) MaterialTheme.colorScheme.primary else Color.Unspecified) },
-                        onClick = { onChange({ it.copy(font = f.name) }, false); fontMenu = false },
+                        text = { Text(name, fontFamily = fontFamily(f), color = if (f == look.font) MaterialTheme.colorScheme.primary else Color.Unspecified) },
+                        onClick = { onChange({ it.copy(font = f) }, false); fontMenu = false },
                     )
                 }
+                DropdownMenuItem(text = { Text("More fonts…") }, onClick = { fontMenu = false; ownFontsOpen = true })
             }
         }
     }
