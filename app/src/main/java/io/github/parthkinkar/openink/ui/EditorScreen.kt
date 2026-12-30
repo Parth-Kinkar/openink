@@ -181,6 +181,10 @@ private object ToolMemory {
     var ruler = RulerState()
     /** The tool-settings bar is open (opened with the arrow at the end of the toolbar). */
     var optionsOpen = true
+    /** The elements panel: the chip it shows, where it is, and the pack something was saved in last. */
+    var elementsTab = io.github.parthkinkar.openink.storage.LibraryIndex.BUILT_IN
+    var elementsPlace = ElementsPlace()
+    var elementsPack = ""
     private var loaded = false
 
     /** Reads the saved choices once per app start; unknown or missing values keep the defaults. */
@@ -292,6 +296,11 @@ private object ToolMemory {
             )
         }
         optionsOpen = o.optBoolean("optionsOpen", optionsOpen)
+        o.optJSONObject("elements")?.let { e ->
+            elementsTab = e.optString("tab", elementsTab)
+            elementsPack = e.optString("pack", elementsPack)
+            elementsPlace = ElementsPlace(e.optBoolean("docked", true), e.optDouble("x", 1.0).toFloat().coerceIn(0f, 1f), e.optDouble("y", 0.3).toFloat().coerceIn(0f, 1f))
+        }
     }
 
     fun toJson(): String = JSONObject()
@@ -328,6 +337,9 @@ private object ToolMemory {
             .put("fullCircle", ruler.fullCircle).put("triangle", ruler.triangle.name).put("fixedSize", ruler.fixedSize)
             .put("fx", ruler.fx.toDouble()).put("fy", ruler.fy.toDouble()).put("angle", ruler.angle.toDouble())
             .put("protractor", ruler.protractorDp.toDouble()).put("triangleSize", ruler.triangleDp.toDouble()))
+        .put("elements", JSONObject()
+            .put("tab", elementsTab).put("pack", elementsPack)
+            .put("docked", elementsPlace.docked).put("x", elementsPlace.x.toDouble()).put("y", elementsPlace.y.toDouble()))
         .put("text", JSONObject()
             .put("font", textStyle.font.name).put("size", textStyle.size)
             .put("bold", textStyle.bold).put("italic", textStyle.italic)
@@ -372,6 +384,9 @@ class EditorTools(saved: String) {
     var ruler by mutableStateOf(ToolMemory.ruler)
     var rulerBar by mutableStateOf(true)
     var optionsOpen by mutableStateOf(ToolMemory.optionsOpen)
+    var elementsTab by mutableStateOf(ToolMemory.elementsTab)
+    var elementsPlace by mutableStateOf(ToolMemory.elementsPlace)
+    var elementsPack by mutableStateOf(ToolMemory.elementsPack)
 }
 
 private fun Tool.toolId() = when (this) {
@@ -500,6 +515,11 @@ fun EditorScreen(
     var relatedPanel by remember(notebookId) { mutableStateOf(false) }
     var marksPanel by remember(notebookId) { mutableStateOf(false) }
     var featurePanel by remember(notebookId) { mutableStateOf(false) }
+    /** Stickers and saved elements; and what the lasso picked to be saved there. */
+    var elementsPanel by remember(notebookId) { mutableStateOf(false) }
+    /** The library's recent things in the bar beside the toolbar, until a tool is picked there. */
+    var elementsBar by remember(notebookId) { mutableStateOf(false) }
+    var keeping by remember(notebookId) { mutableStateOf<io.github.parthkinkar.openink.storage.ClipContent?>(null) }
     /** Bumped with every change of the notebook's content or pages, for the list of highlights. */
     var marksTick by remember { mutableIntStateOf(0) }
     /** The focus timer card under its chip / button. */
@@ -1271,6 +1291,16 @@ fun EditorScreen(
     }
     val paneColors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
 
+    // The elements panel is moved with many small steps: saved when it rests.
+    LaunchedEffect(active, tools.elementsTab, tools.elementsPlace, tools.elementsPack) {
+        if (!active || (ToolMemory.elementsTab == tools.elementsTab && ToolMemory.elementsPlace == tools.elementsPlace && ToolMemory.elementsPack == tools.elementsPack)) return@LaunchedEffect
+        delay(400)
+        ToolMemory.elementsTab = tools.elementsTab
+        ToolMemory.elementsPlace = tools.elementsPlace
+        ToolMemory.elementsPack = tools.elementsPack
+        app.settings.saveToolChoices(ToolMemory.toJson())
+    }
+
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
     LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
@@ -1593,6 +1623,23 @@ fun EditorScreen(
         }
     }
 
+    /** Puts something from the elements library on the page, selected: where it was dropped ([at], pixels), or in the middle. */
+    fun insertFromLibrary(item: io.github.parthkinkar.openink.storage.LibraryItem, at: androidx.compose.ui.geometry.Offset?) {
+        if (item.copied) {
+            clipEntries.firstOrNull { it.asItem().id == item.id }?.let { pasteEntry(it, at?.let { p -> surface.docPoint(p.x, p.y) }) }
+            return
+        }
+        scope.launch {
+            val content = withContext(DiskDispatcher) { app.elements.read(item.id) }
+            if (content == null) { Toast.makeText(context, "Couldn't read that element", Toast.LENGTH_SHORT).show(); return@launch }
+            val (cx, cy, vw, vh) = surface.visibleCenterAndSize().toList()
+            val (x, y) = at?.let { surface.docPoint(it.x, it.y) } ?: (cx to cy)
+            val size = io.github.parthkinkar.openink.storage.LibraryPlacing.scale(content.width, content.height, surface.zoomPercent() / 100f, vw, vh)
+            withLasso { surface.insertCopy(content.strokes, content.elements, content.assetDir, content.width, content.height, x, y, size) }
+            app.appScope.launch(DiskDispatcher) { app.elements.markUsed(item.id) }
+        }
+    }
+
     // The "Paste" bubble after a long press on empty paper: where, and what it would paste.
     var pasteOffer by remember { mutableStateOf<Pair<FloatArray, PasteSource>?>(null) }
     fun offerPaste(): Boolean {
@@ -1634,9 +1681,15 @@ fun EditorScreen(
     // A favourite saved on light paper is the same pen on dark paper, where its colour has a lighter twin.
     val penInUse = FavouritePen(penType, colors.getValue(penType.kind).toArgb(), widths.getValue(penType.kind).current, lineStyle, nibAngle, penSpec(penType).pressure).clean()
         .let { now -> favouritePens.firstOrNull { now == it.copy(colorArgb = Color(it.colorArgb).inPalette(light, dark, palette).toArgb()) } ?: now }
+    fun showElements(on: Boolean) {
+        commitTyping()
+        elementsPanel = on
+        if (on) { tasksPanel = false; relatedPanel = false; marksPanel = false; aiPanel = null }
+    }
+
     /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
-    fun toolbarStateFor(shown: Tool, rulerBar: Boolean) = ToolbarState(
-        tool = shown, onTool = { tool = it }, penErasing = penErasing,
+    fun toolbarStateFor(shown: Tool, rulerBar: Boolean, library: Boolean = false) = ToolbarState(
+        tool = shown, onTool = { tool = it; elementsBar = false }, penErasing = penErasing,
         color = colors.getValue(colorKindOf(shown)), onColor = { colors = colors + (colorKindOf(shown) to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
@@ -1678,6 +1731,7 @@ fun EditorScreen(
         lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
         settingsFor = tools.settingsFor, settingsAt = tools.settingsAt, onSettingsShown = { tools.settingsFor = null },
         onToolSettings = { id, at ->
+            elementsBar = false
             if (id == ToolId.RULER) ruler = ruler.copy(on = true)
             tools.rulerBar = id == ToolId.RULER
             optionsOpen = true
@@ -1712,11 +1766,16 @@ fun EditorScreen(
         },
         onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
-        optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
+        optionsOpen = optionsOpen || elementsBar,
+        onToggleOptions = { optionsOpen = !(optionsOpen || elementsBar); elementsBar = false },
         canPaste = selectionTick.let { !InkClipboard.isEmpty() },
         onPaste = surface::paste,
         canUndo = canUndo, canRedo = canRedo,
         onUndo = { commitTyping(); surface.undo() }, onRedo = { commitTyping(); surface.redo() },
+        elementsOpen = elementsBar || elementsPanel,
+        onElements = { commitTyping(); elementsBar = !(elementsBar || elementsPanel); elementsPanel = false },
+        onElementsPanel = { elementsBar = true; showElements(true) },
+        elementsBar = if (!library) null else { vertical -> LibraryBar(vertical, elementsPanel, onInsert = { insertFromLibrary(it, null) }, onPanel = { showElements(!elementsPanel) }) },
         onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         canPasteImage = {
             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -1728,16 +1787,17 @@ fun EditorScreen(
             doPaste(floatArrayOf(0f, 0f, cx, cy), PasteSource.Picture)
         },
     )
-    val toolbarState = toolbarStateFor(tool, rulerBar)
+    val toolbarState = toolbarStateFor(tool, rulerBar, library = elementsBar)
+    val optionsOut = optionsOpen || elementsBar
     val hoverTool = toolHover.takeIf { settings.hoverTools }
-    val barShown = optionsOpen || toolHover.shown != null
+    val barShown = optionsOut || toolHover.shown != null
     val optionsBar: @Composable (Boolean) -> Unit = { vertical ->
         val peeked = toolHover.shown
         Box(
             Modifier.penHover(onOver = { toolHover.enter(HoverArea.OPENED) }, onLeft = { toolHover.leave(HoverArea.OPENED) }, fingers = true, onPress = {
                 // A tap in a hovered tool's settings picks that tool too. The bar stays the same
                 // one, so the tap goes on to what it was meant for.
-                if (peeked != null) { tool = peeked; rulerBar = false }
+                if (peeked != null) { tool = peeked; rulerBar = false; elementsBar = false }
             }),
         ) { ToolOptionsBar(if (peeked == null) toolbarState else toolbarStateFor(peeked, rulerBar = false), vertical) }
     }
@@ -1829,7 +1889,7 @@ fun EditorScreen(
                 viewOnly -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
                 place.tool in settings.hiddenTools -> { say("${place.tool.label} is hidden from the toolbar. Switch it on here"); FeatureJump.setting = "notebooks_tools" }
                 else -> {
-                    place.tool.canvasTool()?.let { tool = it; optionsOpen = true; rulerBar = false }
+                    place.tool.canvasTool()?.let { tool = it; optionsOpen = true; rulerBar = false; elementsBar = false }
                     Spotlight.light(place.tool)
                 }
             }
@@ -1949,6 +2009,7 @@ fun EditorScreen(
                     colors = palette,
                     penSpec = ::penSpec, night = nightShown,
                     onScreenshot = { showScreenshot = true },
+                    onKeep = { keeping = surface.selectionToKeep() },
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
@@ -1982,6 +2043,12 @@ fun EditorScreen(
             if (linkingNote != null) LinkHereBar { surface.lassoPassage()?.let(::linkWaiting) }
             else SendPrintedBar(if (canSend) ::sendSelection else null) { surface.lassoPassage()?.let { startLinkedNote(it, Tool.LASSO) } }
         }
+        keeping?.let { content ->
+            SaveToLibraryDialog(
+                content, locked = app.library.state.value.isLocked(notebookId), lastPack = tools.elementsPack,
+                onSaved = { keeping = null; tools.elementsPack = it.pack; tools.elementsTab = it.pack }, onDismiss = { keeping = null },
+            )
+        }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
         }
@@ -2000,7 +2067,15 @@ fun EditorScreen(
             })
         }
         // Side panels start under the clusters (and the settings bar), where those reach over this pane.
-        val panelTop = if (!area.atTop) 6.dp else BarSpan + if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) BarSpan else 6.dp
+        val panelTop = if (!area.atTop) 6.dp else BarSpan + if (position == ToolbarPosition.TOP && optionsOut && !viewOnly) BarSpan else 6.dp
+        if (elementsPanel && loaded && !viewOnly && !searching && !tasksPanel && !relatedPanel && !marksPanel && aiPanel == null) {
+            ElementsPanel(
+                tab = tools.elementsTab, onTab = { tools.elementsTab = it },
+                place = tools.elementsPlace, onPlace = { tools.elementsPlace = it },
+                left = position == ToolbarPosition.RIGHT, top = panelTop, bottom = chrome.bottom + 6.dp,
+                onInsert = ::insertFromLibrary, onClose = { elementsPanel = false },
+            )
+        }
         if (tasksPanel && !searching) {
             EditorTasksPanel(
                 notebookId = notebookId,
@@ -2112,7 +2187,7 @@ fun EditorScreen(
                 onClose = ::close,
                 // Under the top-right cluster (below the settings bar when that is open); left of a toolbar on the right edge.
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = if (!area.atTop) 12.dp else if (position == ToolbarPosition.TOP && optionsOpen && !viewOnly) 124.dp else 72.dp, end = if (position == ToolbarPosition.RIGHT && !viewOnly) 110.dp else 12.dp),
+                    .padding(top = if (!area.atTop) 12.dp else if (position == ToolbarPosition.TOP && optionsOut && !viewOnly) 124.dp else 72.dp, end = if (position == ToolbarPosition.RIGHT && !viewOnly) 110.dp else 12.dp),
             ) }
         }
         // Actions for text selected with a long press.
@@ -2193,9 +2268,9 @@ fun EditorScreen(
             val chipLeft = viewOnly || position == ToolbarPosition.TOP || position == ToolbarPosition.RIGHT
             val chipTop = !viewOnly && position == ToolbarPosition.BOTTOM
             // The tool's settings bar is in the middle: in the way on narrow screens and beside the middle.
-            val options = if (optionsOpen && !viewOnly && (compactClusters || !(if (left) area.atLeft else area.atRight))) BarSpan else 0.dp
+            val options = if (optionsOut && !viewOnly && (compactClusters || !(if (left) area.atLeft else area.atRight))) BarSpan else 0.dp
             // With the toolbar on the handle's own side, that bar stands next to it.
-            val beside = if (optionsOpen && !viewOnly && (if (left) position == ToolbarPosition.LEFT && area.atLeft else position == ToolbarPosition.RIGHT && area.atRight)) BarSpan + 6.dp else 0.dp
+            val beside = if (optionsOut && !viewOnly && (if (left) position == ToolbarPosition.LEFT && area.atLeft else position == ToolbarPosition.RIGHT && area.atRight)) BarSpan + 6.dp else 0.dp
             FastScrollHandle(
                 paged, scrollTick, { viewportTick }, left,
                 onStart = { flyStart(paged) }, onEnd = { flyEnd(paged) },
@@ -2235,7 +2310,7 @@ fun EditorScreen(
             Modifier.align(Alignment.BottomCenter).padding(
                 start = 12.dp, end = 12.dp,
                 bottom = when {
-                    position == ToolbarPosition.BOTTOM && !viewOnly -> BarSpan * (if (optionsOpen) 2 else 1) + 14.dp
+                    position == ToolbarPosition.BOTTOM && !viewOnly -> BarSpan * (if (optionsOut) 2 else 1) + 14.dp
                     compactClusters -> 60.dp
                     else -> 12.dp
                 },

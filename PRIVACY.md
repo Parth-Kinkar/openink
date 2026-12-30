@@ -21,6 +21,9 @@ device. They leave it only in these cases:
 - **Android's own device backup is on.** Android may then include app data in the backup in your
   Google account. This is controlled in your device's settings.
 
+The library of stickers and elements keeps what you save or import there, on the device, until you
+delete it. It isn't locked with a locked notebook, and isn't synced to Google Drive.
+
 The clipboard panel keeps copies of the last 20 selections you copied in the app (with their
 pictures) in the same private storage, on this device only; they are never synced. Openink reads
 Android's clipboard only when you tap Paste after pressing and holding the page.
@@ -42,7 +45,7 @@ backup, exported files or a PDF you edit in its original file can be read there.
 ## Notes folder (optional, off by default)
 
 If you choose a folder in Settings → Storage & privacy or on the empty library, Openink keeps a copy
-of your notebooks there: the notes, imported files, recordings, folders, tags, to-do list, the key
+of your notebooks there: the notes, imported files, recordings, folders, tags, to-do list, your stickers and elements, the key
 terms you hid in the graph, and PDF copies if you want them. It also writes the tablet's model name
 and a random number there, to notice when another tablet uses the same folder.
 

@@ -86,6 +86,9 @@ class OpeninkApp : Application() {
     /** The last selections copied in Openink (clipboard panel); this tablet only. */
     lateinit var clipboard: io.github.parthkinkar.openink.storage.ClipboardHistory
         private set
+    /** Stickers and reusable pieces of notes, kept until they're deleted. */
+    lateinit var elements: io.github.parthkinkar.openink.storage.ElementLibrary
+        private set
 
     /** Audio recordings of notebooks: recording, playing, their lists. */
     lateinit var recordings: io.github.parthkinkar.openink.audio.RecordingManager
@@ -127,6 +130,8 @@ class OpeninkApp : Application() {
         tabs = io.github.parthkinkar.openink.storage.OpenTabs(File(filesDir, "open_tabs.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { clipboard.load() }
+        elements = io.github.parthkinkar.openink.storage.ElementLibrary(File(filesDir, "elements"))
+        appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { elements.load() }
         todoist = io.github.parthkinkar.openink.tasks.TodoistManager(this, appScope)
         tasks.onChanged = {
             sync.requestSync(SyncManager.EDIT_DELAY_MS)

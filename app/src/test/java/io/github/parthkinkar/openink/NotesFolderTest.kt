@@ -79,11 +79,17 @@ class NotesFolderTest {
         override suspend fun pdf(id: String, to: File): Boolean { pdfs++; to.writeText("pdf of ${ink(id)}"); return true }
         override fun writing(meta: NotebookMeta) = meta.id == open
         override fun recording(id: String) = false
-        override fun extras() = mapOf("tasks.json" to tasks)
+        override fun extras() = mapOf("tasks.json" to tasks) + if (elementList.isEmpty()) emptyMap() else mapOf("elements.json" to elementList)
+        val elements = File(base, "elements-$name")
+        var elementList = ""
+        var elementsReady = true
+        fun element(path: String, text: String) = File(elements, path).run { parentFile!!.mkdirs(); writeText(text) }
+        override fun elementFiles() = if (!elementsReady) null else elements.walkTopDown().filter { it.isFile }.associateBy { it.relativeTo(elements).invariantSeparatorsPath }
+        override fun elementTarget(path: String) = File(elements, path).takeIf { !it.exists() && "bad" !in path }
         override suspend fun unzip(zip: File, id: String) = NotebookZip.unzip(zip, File(dir, id))
         override suspend fun addFoldersAndTags(from: LibraryRepository.State) { lib = lib.copy(folders = (lib.folders + from.folders).distinctBy { it.id }) }
         override suspend fun addNotebook(meta: NotebookMeta) { lib = lib.copy(notebooks = lib.notebooks + meta) }
-        override suspend fun mergeExtra(name: String, contents: String) { tasks = contents }
+        override suspend fun mergeExtra(name: String, contents: String) { if (name == "elements.json") elementList = contents else tasks = contents }
         override suspend fun discard(id: String) { if (lib.notebook(id) == null) File(dir, id).deleteRecursively() }
     }
 
@@ -355,6 +361,35 @@ class NotesFolderTest {
         a.save(tree, st)
         assertEquals("pdf of milk", File(tree.root, "Shopping.pdf").readText())
         assertTrue(tree.files().none { it.endsWith(".part") })
+    }
+
+    @Test fun theElementsLibraryIsBackedUp() {
+        val tree = newFolder()
+        fun there() = File(tree.root, "$data/elements").walkTopDown().filter { it.isFile }.map { it.relativeTo(File(tree.root, "$data/elements")).invariantSeparatorsPath }.toSortedSet()
+        val a = filled(); val st = state()
+        a.save(tree, st)
+        assertFalse("nothing without elements", File(tree.root, "$data/elements").exists())
+        a.element("assets/one.png", "1"); a.element("groups/g/ink", "ink"); a.element("groups/g/notes/n.ink", "n"); a.element("groups/bad/ink", "x"); a.elementList = "{\"e\":1}"
+        a.save(tree, st)
+        assertEquals(sortedSetOf("assets/one.png", "groups/g/ink", "groups/g/notes/n.ink", "groups/bad/ink"), there())
+        val writes = tree.writes
+        a.save(tree, st)
+        assertEquals("nothing twice", writes, tree.writes)
+
+        val b = Tablet("B")
+        val found = b.engine(tree).look()!!
+        runBlocking { b.engine(tree).restore(found, false) { _, _ -> } }
+        assertEquals("{\"e\":1}", b.elementList)
+        assertEquals("only what the app wants", setOf("assets/one.png", "groups/g/ink", "groups/g/notes/n.ink"), b.elementFiles()!!.keys)
+        assertEquals("n", File(b.elements, "groups/g/notes/n.ink").readText())
+
+        File(a.elements, "groups/g").deleteRecursively()
+        a.elementsReady = false
+        a.save(tree, st, full = true)
+        assertEquals("a list that can't be read clears nothing", 4, there().size)
+        a.elementsReady = true
+        a.save(tree, st)
+        assertEquals(sortedSetOf("assets/one.png", "groups/bad/ink"), there())
     }
 
     @Test fun names() {

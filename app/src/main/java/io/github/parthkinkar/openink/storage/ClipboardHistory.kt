@@ -23,8 +23,13 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
 
-/** One copied selection in the clipboard panel. [label] says what it holds ("Ink", "Picture", "3 items"). */
-data class ClipEntry(val id: String, val time: Long, val label: String, val width: Float, val height: Float)
+/**
+ * One copied selection in the clipboard panel. [label] says what it holds ("Ink", "Picture", "3 items").
+ * [recent]: also among the library's recent things ([LibraryIndex.recent]), unless it was put in a pack or taken off there.
+ */
+data class ClipEntry(val id: String, val time: Long, val label: String, val width: Float, val height: Float, val recent: Boolean = true) {
+    fun asItem() = LibraryItem(LibraryItem.COPY + id, LibraryKind.GROUP, label, pack = "", width = width, height = height, createdAt = time)
+}
 
 /** A copied selection read back from disk, ready to paste; its pictures are in [assetDir]. */
 class ClipContent(val strokes: List<Stroke>, val elements: List<Element>, val assetDir: File, val width: Float, val height: Float)
@@ -49,7 +54,7 @@ class ClipboardHistory(private val root: File) {
             val a = JSONObject(index.readText()).getJSONArray("entries")
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
-                ClipEntry(o.getString("id"), o.getLong("time"), o.optString("label"), o.optDouble("w").toFloat(), o.optDouble("h").toFloat())
+                ClipEntry(o.getString("id"), o.getLong("time"), o.optString("label"), o.optDouble("w").toFloat(), o.optDouble("h").toFloat(), o.optBoolean("recent", true))
             }
         }.getOrDefault(emptyList())
         _entries.value = list.filter { File(root, it.id).isDirectory }
@@ -98,6 +103,9 @@ class ClipboardHistory(private val root: File) {
         save(_entries.value.filter { it.id != id })
     }
 
+    /** Not among the library's recent things any more; it stays in the clipboard. */
+    fun leaveRecent(id: String) = save(_entries.value.map { if (it.id == id) it.copy(recent = false) else it })
+
     fun clear() {
         _entries.value.forEach { File(root, it.id).deleteRecursively() }
         save(emptyList())
@@ -105,32 +113,32 @@ class ClipboardHistory(private val root: File) {
 
     private fun save(list: List<ClipEntry>) {
         _entries.value = list
-        val a = JSONArray(list.map { JSONObject().put("id", it.id).put("time", it.time).put("label", it.label).put("w", it.width.toDouble()).put("h", it.height.toDouble()) })
+        val a = JSONArray(list.map { JSONObject().put("id", it.id).put("time", it.time).put("label", it.label).put("w", it.width.toDouble()).put("h", it.height.toDouble()).put("recent", it.recent) })
         root.mkdirs()
         writeAtomically(index) { it.write(JSONObject().put("entries", a).toString().toByteArray()) }
-    }
-
-    /** A small transparent picture of the copy, longest side [THUMB_PX]. */
-    private fun render(strokes: List<Stroke>, elements: List<Element>, assets: File, width: Float, height: Float): Bitmap {
-        val pad = 6f
-        val w = width + 2 * pad
-        val h = height + 2 * pad
-        val s = (THUMB_PX / maxOf(w, h, 1f)).coerceAtMost(3f)
-        val bitmap = Bitmap.createBitmap((w * s).roundToInt().coerceAtLeast(1), (h * s).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val m = Matrix().apply { setTranslate(pad, pad); postScale(s, s) }
-        canvas.setMatrix(m)
-        val pictures = AssetCache(assets).blocking
-        for (e in elements) if (e !is TapeElement) ElementPainter.draw(canvas, e, pictures)
-        val renderer = Brushes.createOffscreenRenderer()
-        io.github.parthkinkar.openink.canvas.InkOrder.draw(canvas, strokes, dark = false) { renderer.draw(canvas, it, m) }
-        for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures)
-        return bitmap
     }
 
     companion object {
         const val MAX = 20
         private const val THUMB_PX = 320f
+
+        /** A small transparent picture of the copy, longest side [THUMB_PX]. */
+        internal fun render(strokes: List<Stroke>, elements: List<Element>, assets: File, width: Float, height: Float): Bitmap {
+            val pad = 6f
+            val w = width + 2 * pad
+            val h = height + 2 * pad
+            val s = (THUMB_PX / maxOf(w, h, 1f)).coerceAtMost(3f)
+            val bitmap = Bitmap.createBitmap((w * s).roundToInt().coerceAtLeast(1), (h * s).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val m = Matrix().apply { setTranslate(pad, pad); postScale(s, s) }
+            canvas.setMatrix(m)
+            val pictures = AssetCache(assets).blocking
+            for (e in elements) if (e !is TapeElement) ElementPainter.draw(canvas, e, pictures)
+            val renderer = Brushes.createOffscreenRenderer()
+            io.github.parthkinkar.openink.canvas.InkOrder.draw(canvas, strokes, dark = false) { renderer.draw(canvas, it, m) }
+            for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures)
+            return bitmap
+        }
 
         fun loadThumb(file: File): Bitmap? = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
 

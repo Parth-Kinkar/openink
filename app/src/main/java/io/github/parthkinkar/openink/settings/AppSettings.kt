@@ -79,6 +79,7 @@ enum class ToolId(val label: String) {
     CLIPBOARD("Clipboard"),
     TABLE("Table"),
     SPACE("Insert space"),
+    ELEMENTS("Stickers and elements"),
 }
 
 data class AppSettings(

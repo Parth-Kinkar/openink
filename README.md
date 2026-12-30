@@ -117,6 +117,12 @@ is about 47 MB; AI models are separate, optional downloads.
   restart); tap one to paste it. **Press and hold** empty paper with a finger to paste there,
   whether it's ink or objects from Openink or a picture or text copied in another app; press and
   hold a picture or sticky note to select it
+- **Stickers and elements**: a library that keeps what you save with the lasso (writing, shapes, tables, pictures; it
+  stays editable) and pictures you import (PNG, WebP, simple SVG). Tap one to insert it or drag it to its place.
+  The library's own bar beside the toolbar has what you used, saved or copied lately, one tap from the page; copies leave it
+  after three days unless you save them to a pack. Packs, favourites, names and tags keep it tidy; a pack can be saved as a
+  file and opened on another tablet. Callouts, arrows, checkboxes and study labels are included. It's in the notes folder,
+  but not synced to Drive
 - **Tables**: tap or drag with the table tool; header row and column, border width and colour, fill.
   Tap a cell to type in it (rows grow with the text); press and hold, then drag, to pick cells and
   colour them, make them bold, align them, insert or delete rows and columns. Add rows and columns

@@ -114,7 +114,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.STICKY -> Tool.STICKY
     ToolId.TABLE -> Tool.TABLE
     ToolId.SPACE -> Tool.SPACE
-    ToolId.IMAGE, ToolId.RULER, ToolId.CLIPBOARD -> null
+    ToolId.IMAGE, ToolId.RULER, ToolId.CLIPBOARD, ToolId.ELEMENTS -> null
 }
 
 // ---- Bar frame ----------------------------------------------------------------------------------
@@ -635,6 +635,10 @@ internal class ToolbarState(
     val canPaste: Boolean, val onPaste: () -> Unit,
     val canUndo: Boolean, val canRedo: Boolean,
     val onUndo: () -> Unit, val onRedo: () -> Unit,
+    /** Stickers and saved elements: their bar or panel is open. A tap shows or hides the bar, a second quick one opens the panel. */
+    val elementsOpen: Boolean, val onElements: () -> Unit, val onElementsPanel: () -> Unit,
+    /** The library's bar, in place of the tool's settings (null: not open). Gets whether it's vertical. */
+    val elementsBar: (@Composable (Boolean) -> Unit)?,
     /** The Image card: Android's photo picker, or the picture on Android's clipboard. */
     val onInsertImage: () -> Unit,
     val canPasteImage: () -> Boolean, val onPasteImage: () -> Unit,
@@ -703,6 +707,7 @@ internal fun Toolbar(
                             }
                         }
                     }
+                    ToolId.ELEMENTS -> ToolButton(id.label, selected = elementsOpen, onClick = { if (taps.isSecond(id)) onElementsPanel() else onElements() }) { outline -> ToolGlyph(id, outline) }
                     // An add-on, not a tool: it's shown or put away, whatever the tool.
                     ToolId.RULER -> ToolButton(id.label, selected = ruler.on, modifier = Modifier.onGloballyPositioned { spots[id] = it }, onClick = {
                         if (taps.isSecond(id)) { onToolSettings(id, spot(id)); return@ToolButton }
@@ -810,6 +815,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.CLIPBOARD -> SymIcon(Sym.ContentPaste, size = 20.dp, tint = outline)
         ToolId.TABLE -> SymIcon(Sym.TableChart, size = 20.dp, tint = outline)
         ToolId.SPACE -> SymIcon(Sym.Expand, size = 21.dp, tint = outline)
+        ToolId.ELEMENTS -> SymIcon(Sym.Widgets, size = 21.dp, tint = outline)
         ToolId.IMAGE -> SymIcon(Sym.AddPhotoAlternate, size = 21.dp, tint = outline)
     }
 }
@@ -846,6 +852,7 @@ private fun ToolButton(
  */
 @Composable
 internal fun ToolOptionsBar(state: ToolbarState, vertical: Boolean) = with(state) {
+    if (elementsBar != null) { elementsBar.invoke(vertical); return@with }
     if (!ruler.on) { CurrentToolOptions(state, vertical); return@with }
     val content: @Composable () -> Unit = {
         if (rulerBar) {

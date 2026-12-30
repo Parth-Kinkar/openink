@@ -34,6 +34,10 @@ interface NotesSource {
     fun recording(id: String): Boolean
     /** Other files kept beside the notebooks: name → contents. */
     fun extras(): Map<String, String>
+    /** Files of the elements library ("assets/…", "groups/…"), which never change; null: leave its backup as it is. */
+    fun elementFiles(): Map<String, File>? = null
+    /** Where a file of the elements library belongs; null when it isn't wanted. */
+    fun elementTarget(path: String): File? = null
 
     // Restoring
     suspend fun unzip(zip: File, id: String)
@@ -53,7 +57,7 @@ class NewerFormat : IOException("Written by a newer version of Openink")
  * Backs the library up into a folder the user picked, and brings it back from there.
  *
  * In the folder: a PDF copy of every notebook in the library's own folders; [DATA] with
- * `library.json`, `tasks.json`, `graph.json` and `notebooks/<id>/` (`notebook.openink`, `assets/`,
+ * `library.json`, `tasks.json`, `graph.json`, `elements.json` with `elements/` and `notebooks/<id>/` (`notebook.openink`, `assets/`,
  * `recordings/`); [DELETED] with what was deleted in the last [KEEP_DAYS] days. One way: only a
  * restore reads notes from it. Files Openink didn't make are never touched.
  */
@@ -114,6 +118,7 @@ class NotesFolderEngine(
         for (id in st.notebooks.keys - live) { putAway(st, home, notebooks, id); persist() }
         removeOld(home)
 
+        saveElements(st, data, full)
         for ((name, text) in source.extras()) writeIfChanged(st, data, name, text)
         val places = NotesFolderNames.plan(lib)
         val byNewest = lib.notebooks.sortedByDescending { it.modifiedAt }
@@ -268,8 +273,57 @@ class NotesFolderEngine(
         }
     }
 
+    /** The files of the elements library. They come before the list that names them (one of the extras). */
+    private suspend fun saveElements(st: NotesFolderState, data: String, full: Boolean) {
+        val local = source.elementFiles() ?: return
+        val print = printOf(local.keys.sorted().joinToString("\n"))
+        val before = st.written[ELEMENT_FILES]
+        // Nothing here and nothing saved by this tablet yet: what's in the folder isn't ours to clear.
+        if (local.isEmpty() && before == null || before == print && !full) return
+        val top = walker.folder(data, ELEMENT_FILES)
+        for ((path, file) in local) {
+            coroutineContext.ensureActive()
+            val parts = path.split('/')
+            val parent = parts.dropLast(1).fold(top) { at, name -> walker.folder(at, name) }
+            val there = walker.child(parent, parts.last())
+            if (there == null || (there.size >= 0 && there.size != file.length())) {
+                walker.write(parent, parts.last(), file.length()) { out -> file.inputStream().use { it.copyTo(out) } }
+            }
+        }
+        fun tidy(folder: String, path: String) {
+            for (item in walker.list(folder)) {
+                val at = "$path${item.name}"
+                when {
+                    !item.folder -> if (at !in local) walker.delete(folder, item)
+                    local.keys.none { it.startsWith("$at/") } -> walker.delete(folder, item)
+                    else -> tidy(item.id, "$at/")
+                }
+            }
+        }
+        try { tidy(top, "") } catch (e: FolderHidden) { /* the next run */ }
+        st.written[ELEMENT_FILES] = print
+    }
+
+    /** Copies the files of the elements library that aren't here yet to this tablet. */
+    private suspend fun bringElements(data: String) {
+        suspend fun bring(folder: String, path: String) {
+            for (item in walker.list(folder)) {
+                coroutineContext.ensureActive()
+                if (item.folder) { bring(item.id, "$path${item.name}/"); continue }
+                val to = source.elementTarget("$path${item.name}") ?: continue
+                to.parentFile?.mkdirs()
+                val part = File(to.path + ".tmp")
+                walker.tree.read(item.id).use { input -> part.outputStream().use { input.copyTo(it) } }
+                if (!part.renameTo(to)) part.delete()
+            }
+        }
+        walker.child(data, ELEMENT_FILES)?.takeIf { it.folder }?.let { bring(it.id, "") }
+    }
+
+    private fun printOf(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
     private fun writeIfChanged(st: NotesFolderState, data: String, name: String, text: String, compare: String = text) {
-        val print = java.security.MessageDigest.getInstance("SHA-256").digest(compare.toByteArray()).joinToString("") { "%02x".format(it) }
+        val print = printOf(compare)
         if (st.written[name] == print && walker.child(data, name) != null) return
         val bytes = text.toByteArray()
         walker.write(data, name, bytes.size.toLong()) { it.write(bytes) }
@@ -481,6 +535,7 @@ class NotesFolderEngine(
                 failed += Failed(id, title ?: UNNAMED, "It couldn't be read")
             }
         }
+        try { bringElements(data.id) } catch (e: IOException) { /* the elements that did arrive are used */ }
         for (name in EXTRAS) runCatching { readText(data.id, name) }.getOrNull()?.let { t -> runCatching { source.mergeExtra(name, t) } }
         return failed
     }
@@ -538,9 +593,11 @@ class NotesFolderEngine(
         const val LIBRARY = "library.json"
         const val TASKS = "tasks.json"
         const val GRAPH = "graph.json"
-        private val EXTRAS = listOf(TASKS, GRAPH)
+        const val ELEMENTS = "elements.json"
+        private const val ELEMENT_FILES = "elements"
+        private val EXTRAS = listOf(TASKS, GRAPH, ELEMENTS)
         private val COPY = Regex(Regex.escape(DATA) + " \\(\\d+\\)")
-        private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH)
+        private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH, ELEMENTS, ELEMENT_FILES)
         private const val INFO = "deleted.json"
         const val FORMAT = 1
         private const val UNNAMED = "Notebook without a name"

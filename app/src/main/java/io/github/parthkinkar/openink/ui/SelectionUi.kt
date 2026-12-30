@@ -157,6 +157,8 @@ fun SelectionActionBar(
     onLink: (() -> Unit)? = null,
     /** Set when the selection already is a link: its badge, and what to do with it. */
     link: SelectedLink? = null,
+    /** More → Add to library (null hides it). */
+    onKeep: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
     onTable: (() -> Unit)? = null,
     /** Set when the selection is one shape: switch to changing it by its dots. */
@@ -352,6 +354,7 @@ fun SelectionActionBar(
 
             ContextMenuButton("More", "More", width = 200.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
                 OiMenuItem("Cut", Sym.ContentCut, onClick = { surface.cutSelection(); close() })
+                onKeep?.let { keep -> OiMenuItem("Add to library", Sym.Widgets, onClick = { close(); closeSlider(); keep() }) }
                 OiMenuItem("Screenshot", Sym.Screenshot, onClick = { close(); onScreenshot() })
             }
         }

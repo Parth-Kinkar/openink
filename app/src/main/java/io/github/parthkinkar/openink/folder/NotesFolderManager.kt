@@ -102,6 +102,7 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         watch(app.library.state.map { s -> Triple(s.folders, s.notebooks, s.tags) })
         watch(app.tasks.state.map { it.rev })
         watch(app.graph.store.state.map { it.rev })
+        watch(app.elements.state.map { it.rev })
         if (current?.refresh == true) request(EDIT_DELAY_MS)
     }
 
@@ -306,7 +307,12 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
             if (tasks.tasks.isNotEmpty() || tasks.lists.isNotEmpty() || tasks.deleted.isNotEmpty()) put(NotesFolderEngine.TASKS, TaskStore.toJson(tasks).toString())
             val graph = app.graph.store.state.value
             if (graph.terms.isNotEmpty()) put(NotesFolderEngine.GRAPH, GraphStore.toJson(graph).toString())
+            val elements = app.elements.state.value
+            if (app.elements.ready && (elements.packs.isNotEmpty() || elements.items.isNotEmpty() || elements.builtInUse.isNotEmpty())) put(NotesFolderEngine.ELEMENTS, elements.toJson().toString())
         }
+
+        override fun elementFiles() = if (app.elements.ready) app.elements.backupFiles() else null
+        override fun elementTarget(path: String) = app.elements.restoreTarget(path)
 
         override suspend fun unzip(zip: File, id: String) = withContext(DiskDispatcher) { NotebookZip.unzip(zip, store.notebookDir(id)) }
         override suspend fun addFoldersAndTags(from: LibraryRepository.State) =
@@ -316,6 +322,7 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
             when (name) {
                 NotesFolderEngine.TASKS -> app.tasks.merge(TaskStore.parse(JSONObject(contents)))
                 NotesFolderEngine.GRAPH -> app.graph.store.merge(GraphStore.parse(JSONObject(contents)))
+                NotesFolderEngine.ELEMENTS -> withContext(DiskDispatcher) { app.elements.merge(io.github.parthkinkar.openink.storage.LibraryIndex.parse(JSONObject(contents))) }
             }
             Unit
         }

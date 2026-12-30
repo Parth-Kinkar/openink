@@ -89,7 +89,7 @@ object Features {
         Feature("Flip", Topic.SELECT, "Pick something with the lasso, then Turn in the bar: flip horizontally or vertically. Typed text stays readable.", "mirror, mirror image, reflect, reverse, invert, upside down, symmetric, symmetry", tool(ToolId.LASSO)),
         Feature("Duplicate", Topic.SELECT, "Pick something with the lasso, then Duplicate in the bar.", "copy selection, clone, repeat", tool(ToolId.LASSO)),
         Feature("Copy and paste", Topic.SELECT, "Circle it with the lasso and tap Copy. Hold a finger on empty paper to paste there.", "paste image, long press, cut, copy between notebooks", tool(ToolId.LASSO)),
-        Feature("Clipboard", Topic.SELECT, "The last 20 things you copied, in every notebook.", "clipboard history, copied, paste again, stickers, reuse, elements", tool(ToolId.CLIPBOARD)),
+        Feature("Clipboard", Topic.SELECT, "The last 20 things you copied, in every notebook.", "clipboard history, copied, paste again, reuse", tool(ToolId.CLIPBOARD)),
         Feature("Tidy up handwriting", Topic.SELECT, "Circle writing with the lasso, then Writing → Tidy up. The slider sets how much.", "neat, straighten writing, align handwriting, beautify, messy, clean up", tool(ToolId.LASSO)),
         Feature("Handwriting to text", Topic.SELECT, "Circle writing with the lasso, then Writing → Convert to text.", "convert, ocr, recognize, recognise, typed text, digitize", tool(ToolId.LASSO)),
         Feature("Screenshot of a selection", Topic.SELECT, "Circle something with the lasso and take a picture of it to copy or share.", "share selection, picture of notes, snip, crop page, image copy", tool(ToolId.LASSO)),
@@ -100,6 +100,8 @@ object Features {
         // ---- Text, notes and pictures
         Feature("Text box", Topic.OBJECTS, "Draw a box on the page and type.", "type, typing, keyboard, font, bigger text, font size, bold, italic, underline, write text", tool(ToolId.TEXT)),
         Feature("Checkboxes in text", Topic.OBJECTS, "While typing in a text box, the checklist button adds boxes to tick.", "checklist, to do in note, tick box, bullet list", tool(ToolId.TEXT)),
+        Feature("Stickers and elements", Topic.OBJECTS, "Its bar shows what you used, saved or copied lately: tap one to insert it. The button at the end, or two quick taps on the tool, opens the whole library. There, hold and drag one onto the page, or onto another one to rearrange. The star keeps it in Favourites, and its ⋮ renames, moves or deletes it.", "recent, recents, copied, library bar, rearrange stickers, reorder, delete sticker, favorite, sticker, library, elements, stamps, icons, svg, packs, callouts, badges, checkbox, labels", tool(ToolId.ELEMENTS)),
+        Feature("Add to library", Topic.OBJECTS, "Circle something with the lasso, then More → Add to library. It stays there until you delete it.", "keep, reuse, own stickers, favourite drawing, save selection, element", tool(ToolId.LASSO)),
         Feature("Pictures", Topic.OBJECTS, "Insert from the gallery or the clipboard.", "image, photo, insert picture, gallery, camera, add image", tool(ToolId.IMAGE)),
         Feature("Crop a picture", Topic.OBJECTS, "Hold a finger on the picture, then Crop in the bar.", "cut image, trim photo, resize picture"),
         Feature("Picture border, corners and opacity", Topic.OBJECTS, "Hold a finger on the picture and use the bar.", "transparent image, rounded corners, frame, fade picture"),
