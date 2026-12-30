@@ -832,6 +832,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val region = region(key, create = true) ?: continue
             // A pen scribble over writing erases it and isn't kept itself.
             if (scribbleStrokes.remove(id) && eraseUnderScribble(region, stroke)) continue
+            InkMarks.setCell(stroke, tableCellFor(stroke, region))
             region.strokes += stroke
             record(listOf(RegionChange(key, removed = emptyList(), added = listOf(stroke))))
             markModified(key)
@@ -1195,6 +1196,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         // Starting to write or erase puts a text selection away; scrolling keeps it.
         if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
         if (shapeEdit != null && !viewOnly && !erase && grabShape(event, index, stylus)) return
+        if (!viewOnly && !stylus && stylusOnly && fingerOnTableFrame(event, index)) { startTable(event, index, stylus); return }
         when {
             (viewOnly || (!stylus && stylusOnly)) && (tapeTarget != null || tool == Tool.TAPE) -> startPan(event, index)
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
@@ -1439,6 +1441,167 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var tableCells: CellRange? = null
     /** The table being moved or resized (drawn instead of the saved one until the finger lifts). */
     private var tablePreview: TableElement? = null
+        set(value) {
+            if (value == null) liftedInk = emptyList()
+            else if (field == null) liftedInk = tableKey?.let { cellInk(it, setOf(value.id)) }.orEmpty()
+            liftedStrokes.clear()
+            liftedInk.mapTo(liftedStrokes) { it.stroke }
+            field = value
+        }
+
+    // ---- Handwriting in table cells (CellInk) ---
+
+    private class CellStroke(val region: RegionAccess, val stroke: Stroke, val anchor: CellAnchor)
+
+    /** Ink of the table being moved or resized: drawn with it, not with the page. */
+    private var liftedInk: List<CellStroke> = emptyList()
+    private val liftedStrokes: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
+
+    /** The ink that belongs to cells of [tables] in region [key]. On the canvas a stroke can lie in another tile than its table. */
+    private fun cellInk(key: String, tables: Set<String>): List<CellStroke> {
+        if (tables.isEmpty()) return emptyList()
+        val keys = if (regionWidth(key) != null) listOf(key) else allRegionKeys()
+        return keys.mapNotNull { region(it, create = false) }.flatMap { r ->
+            r.strokes.mapNotNull { s -> InkMarks.cellOf(s)?.takeIf { it.tableId in tables }?.let { CellStroke(r, s, it) } }
+        }
+    }
+
+    /** The cell [stroke] (in the coordinates of [home], on the page or not yet) was written in, or null. [near] = any cell under its middle will do. */
+    private fun tableCellFor(stroke: Stroke, home: RegionAccess, near: Boolean = false): CellAnchor? {
+        val b = stroke.shape.computeBoundingBox() ?: return null
+        val point = StrokeInput()
+        return tableCellAt(stroke.inputs.size, home, LinkBox(b.xMin, b.yMin, b.xMax, b.yMax), near) { i -> stroke.inputs.populate(i, point); point.x to point.y }
+    }
+
+    /** The same for a line of [size] points, [at] each of them; [area] = the box around them, if known. */
+    private fun tableCellAt(size: Int, home: RegionAccess, area: LinkBox? = null, near: Boolean = false, at: (Int) -> Pair<Float, Float>): CellAnchor? {
+        val step = maxOf(1, size / 48)
+        val some = (0 until size step step).map(at)
+        if (some.isEmpty()) return null
+        val b = area ?: LinkBox(some.minOf { it.first }, some.minOf { it.second }, some.maxOf { it.first }, some.maxOf { it.second })
+        val regions = if (regionWidth(home.key) != null) listOf(home)
+            else regionsIn(b.left + home.originX, b.top + home.originY, b.right + home.originX, b.bottom + home.originY)
+        if (regions.none { r -> r.elements.any { it is TableElement } }) return null
+        for (region in regions) {
+            val dx = home.originX - region.originX
+            val dy = home.originY - region.originY
+            val xs = FloatArray(some.size) { some[it].first + dx }
+            val ys = FloatArray(some.size) { some[it].second + dy }
+            for (t in region.elements.asReversed()) {
+                if (t !is TableElement) continue
+                val cell = CellInk.cellFor(t, xs, ys)
+                    ?: (if (near) CellInk.toTable(t, (b.left + b.right) / 2 + dx, (b.top + b.bottom) / 2 + dy).let { (x, y) -> Tables.cellAt(t, x, y) } else null)
+                    ?: continue
+                val fresh = CellInk.anchor(t, cell.first, cell.second)
+                return cellInk(region.key, setOf(t.id)).firstOrNull { it.anchor.row == fresh.row && it.anchor.column == fresh.column }?.anchor ?: fresh
+            }
+        }
+        return null
+    }
+
+    /** Ink of a cell that was moved or pasted without its table belongs to the cell it's in now, if any. */
+    private fun settle(stroke: Stroke, region: RegionAccess) {
+        val was = InkMarks.cellOf(stroke) ?: return
+        val now = tableCellFor(stroke, region)
+        if (now == null || now.tableId != was.tableId || now.row != was.row || now.column != was.column) InkMarks.setCell(stroke, now)
+    }
+
+    private fun matrixOf(move: InkMove) = Matrix().apply {
+        setScale(move.scale, move.scale)
+        postRotate(move.degrees)
+        postTranslate(move.dx, move.dy)
+    }
+
+    /** A table changed from [old] to [new] (null = deleted): its cells' ink goes along, as part of [changes]. */
+    private fun followTable(key: String, old: TableElement, new: TableElement?, changes: ChangeSet) {
+        if (new != null && CellInk.sameLayout(old, new)) return
+        val table = region(key, create = false) ?: return
+        for (ink in cellInk(key, setOf(old.id))) {
+            val i = ink.region.strokes.indexOf(ink.stroke)
+            if (new == null || CellInk.gone(old, new, ink.anchor)) {
+                changes.remove(ink.region.key, ink.stroke)
+                ink.region.strokes.removeAt(i)
+                continue
+            }
+            val move = CellInk.move(old, new, ink.anchor)
+            if (move.isNone) continue
+            val dx = ink.region.originX - table.originX
+            val dy = ink.region.originY - table.originY
+            val moved = SelectionMath.transformed(ink.stroke, dx, dy, matrixOf(move), move.scale, dx, dy) ?: continue
+            ink.region.strokes[i] = moved
+            changes.remove(ink.region.key, ink.stroke)
+            changes.add(ink.region.key, moved)
+        }
+    }
+
+    /** Ink of selected tables that isn't selected itself (filtered out, or outside the loop): it goes where its table goes. */
+    private fun ridersOf(items: List<Selected>): List<Selected> {
+        val tables = items.filter { it.element is TableElement }
+        if (tables.isEmpty()) return emptyList()
+        val picked: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
+        items.forEach { item -> item.stroke?.let { picked += it } }
+        return tables.flatMap { cellInk(it.key, setOf(it.element!!.id)) }.filter { it.stroke !in picked }.map { Selected(it.region.key, stroke = it.stroke) }
+    }
+
+    /** What [copy] (duplicated, pasted or sent ink) belongs to: the copy of its link and table, or the cell it landed in. [ids] = old → new object ids. */
+    protected fun adopt(copy: Stroke, ids: Map<String, String>, region: RegionAccess?) {
+        InkMarks.linkOf(copy)?.let { InkMarks.setLink(copy, ids[it]) }
+        val cell = InkMarks.cellOf(copy) ?: return
+        val table = ids[cell.tableId]
+        if (table != null) InkMarks.setCell(copy, cell.copy(tableId = table)) else if (region != null) settle(copy, region) else InkMarks.setCell(copy, null)
+    }
+
+    /** Some selected ink moves with a table. */
+    fun selectionInCells() = selection.any { item -> item.stroke?.let(InkMarks::cellOf) != null }
+
+    /** Some selected ink lies on a table but doesn't belong to it. */
+    fun selectionOnTable() = selection.any { item ->
+        val s = item.stroke ?: return@any false
+        InkMarks.cellOf(s) == null && region(item.key, create = false)?.let { tableCellFor(s, it, near = true) } != null
+    }
+
+    /** The selected ink stays where it is when its table moves. One undo step. */
+    fun detachSelectionFromTables() = changeCells { _, _ -> null }
+
+    /** The selected ink belongs to the table cells it lies in, and moves with them. One undo step. */
+    fun attachSelectionToCells() = changeCells { s, region -> InkMarks.cellOf(s) ?: tableCellFor(s, region, near = true) }
+
+    private fun changeCells(cellOf: (Stroke, RegionAccess) -> CellAnchor?) {
+        val changes = ChangeSet()
+        val result = selection.map { item ->
+            val s = item.stroke ?: return@map item
+            val region = region(item.key, create = false) ?: return@map item
+            val cell = cellOf(s, region)
+            val i = region.strokes.indexOf(s)
+            if (i < 0 || cell == InkMarks.cellOf(s)) return@map item
+            val copy = InkMarks.copyOf(s).also { InkMarks.setCell(it, cell) }
+            region.strokes[i] = copy
+            changes.remove(item.key, s)
+            changes.add(item.key, copy)
+            Selected(item.key, stroke = copy)
+        }
+        changes.commit()
+        setSelection(result)
+    }
+
+    /** The lifted ink where the table being dragged takes it. */
+    private fun drawLiftedInk(canvas: Canvas, key: String, saved: TableElement, now: TableElement) {
+        if (liftedInk.isEmpty()) return
+        val table = region(key, create = false) ?: return
+        val night = showsNight(now.cx + table.originX, now.cy + table.originY)
+        InkOrder.draw(canvas, liftedInk.map { it.stroke }, looksDark(now.cx + table.originX, now.cy + table.originY)) { stroke ->
+            val ink = liftedInk.first { it.stroke === stroke }
+            if (CellInk.gone(saved, now, ink.anchor)) return@draw
+            val m = matrixOf(CellInk.move(saved, now, ink.anchor))
+            m.preTranslate(ink.region.originX - table.originX, ink.region.originY - table.originY)
+            m.postTranslate(table.originX, table.originY)
+            m.postConcat(docToScreen)
+            val save = canvas.save()
+            canvas.concat(m)
+            renderer.draw(canvas, if (night) NightMode.ink(stroke) else stroke, m)
+            canvas.restoreToCount(save)
+        }
+    }
 
     /** The table selection or its cells changed (or went away). */
     var onTableSelectionChanged: () -> Unit = {}
@@ -1449,7 +1612,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** The round + at the table's corner was tapped. */
     var onTablePlus: () -> Unit = {}
 
-    private enum class TableAction { NONE, CREATE, TAP, CELLS, MOVE, RESIZE }
+    private enum class TableAction { NONE, CREATE, TAP, CELLS, MOVE, RESIZE, COLUMN, ROW, PICK_COLUMNS, PICK_ROWS, PLUS }
+
+    /** How the picked cells were picked: one by one, or by the bars along the top and the left. */
+    enum class TablePart { CELLS, COLUMNS, ROWS }
+    var tablePart = TablePart.CELLS
+        private set
+    /** The column or row whose far edge is being dragged, and the cells its strip picks when it's only tapped. */
+    private var tableEdge = 0
+    private var tableStripCells: CellRange? = null
     private var tableAction = TableAction.NONE
     private var tableDownX = 0f
     private var tableDownY = 0f
@@ -1465,10 +1636,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return key to t
     }
 
-    fun tableCellRange(): CellRange? = tableCells
-
-    /** The one shape selected with the lasso, if that's all that's selected. */
-    fun selectionShape(): Pair<String, ShapeElement>? = selection.singleOrNull()?.let { only -> (only.element as? ShapeElement)?.let { only.key to it } }
+    /** The picked cells; joined ones are in it as a whole. */
+    fun tableCellRange(): CellRange? = tableCells?.let { cells -> selectedTable()?.let { (_, t) -> Tables.whole(t, cells) } }
 
     /** Adds a new table (document coordinates) and selects it. One undo step. */
     fun addTable(table: TableElement) {
@@ -1486,6 +1655,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return only.key to t
     }
 
+    /** The one shape selected with the lasso, if that's all that's selected. */
+    fun selectionShape(): Pair<String, ShapeElement>? = selection.singleOrNull()?.let { only -> (only.element as? ShapeElement)?.let { only.key to it } }
+
     /** Outer border of tables selected with the lasso. */
     fun setSelectionOuterBorder(width: Float) = restyle(stroke = { it }, element = { e -> if (e is TableElement) e.copy(outerBorderWidth = width) else e })
 
@@ -1495,6 +1667,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         tableKey = regionKey
         tableId = id
         tableCells = cells
+        tablePart = TablePart.CELLS
         onTableSelectionChanged()
         redraw()
     }
@@ -1567,8 +1740,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** The selected table's bounds on screen (for placing its bar), or null. */
     fun tableScreenRect(): RectF? {
-        val (key, t) = selectedTable() ?: return null
-        val m = tableMatrix(key, tablePreview ?: t) ?: return null
+        val (key, saved) = selectedTable() ?: return null
+        val t = tablePreview ?: saved
+        val m = tableMatrix(key, t) ?: return null
         return RectF(-t.width / 2, -t.height / 2, t.width / 2, t.height / 2).also { m.mapRect(it) }
     }
 
@@ -1584,9 +1758,69 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun tableCellScreen(row: Int, col: Int): FloatArray? {
         val (key, t) = selectedTable() ?: return null
         val m = tableMatrix(key, t) ?: return null
-        val r = Tables.rangeRect(t, CellRange(row, col, row, col), RectF())
+        val r = Tables.rangeRect(t, Tables.span(t, row, col), RectF())
         val p = floatArrayOf(r.left, r.top).also { m.mapPoints(it) }
         return floatArrayOf(p[0], p[1], r.width() * scale, r.height() * scale, t.rotation)
+    }
+
+    /** What a touch on the frame of the selected table takes hold of. [index] = the corner, or the column or row before the edge. */
+    private class TableGrip(val action: TableAction, val index: Int = 0, val cells: CellRange? = null)
+
+    /** The part of the selected table's frame at a point of the screen, or null: beside it, or on its cells. */
+    private fun tableGrip(x: Float, y: Float): TableGrip? {
+        val (_, t) = selectedTable() ?: return null
+        val p = screenToTable(x, y) ?: return null
+        val lx = p[0]; val ly = p[1]
+        val u = density / scale // one dp in table units
+        val off = TABLE_BUTTON_OFFSET_DP * u
+        val w2 = t.width / 2
+        val h2 = t.height / 2
+        fun near(ax: Float, ay: Float, dp: Float = 22f) = hypot(lx - ax, ly - ay) <= dp * u
+        if (near(-w2 - off, -h2 - off)) return TableGrip(TableAction.MOVE)
+        val strip = TABLE_STRIP_DP * u
+        val cs = Tables.colEdges(t)
+        val rs = Tables.rowEdges(t)
+        val picked = tableCellRange()
+        if (picked == null) {
+            if (near(w2 + off, h2 + off)) return TableGrip(TableAction.PLUS)
+            tableCorners(t).forEachIndexed { i, (cx, cy) -> if (near(cx, cy)) return TableGrip(TableAction.RESIZE, i) }
+        } else if (tablePart == TablePart.COLUMNS) {
+            // The dots at both ends of the picked columns.
+            for (i in listOf(picked.right + 1, picked.left)) if (i > 0 && near(cs[i], -h2 - strip / 2, 14f)) return TableGrip(TableAction.COLUMN, i - 1, picked)
+        } else if (tablePart == TablePart.ROWS) {
+            for (i in listOf(picked.bottom + 1, picked.top)) if (i > 0 && near(-w2 - strip / 2, rs[i], 14f)) return TableGrip(TableAction.ROW, i - 1, picked)
+        }
+        if (ly in (-h2 - strip - 6 * u)..(-h2) && lx in -w2..w2) {
+            val c = Tables.cellAt(t, lx, -h2 + 0.01f)?.second ?: return null
+            val column = CellRange(0, c, t.rows - 1, c)
+            return edgeAt(cs, lx, u)?.let { TableGrip(TableAction.COLUMN, it, column) } ?: TableGrip(TableAction.PICK_COLUMNS, c, column)
+        }
+        if (lx in (-w2 - strip - 6 * u)..(-w2) && ly in -h2..h2) {
+            val r = Tables.cellAt(t, -w2 + 0.01f, ly)?.first ?: return null
+            val row = CellRange(r, 0, r, t.cols - 1)
+            return edgeAt(rs, ly, u)?.let { TableGrip(TableAction.ROW, it, row) } ?: TableGrip(TableAction.PICK_ROWS, r, row)
+        }
+        return null
+    }
+
+    private fun tableCorners(t: TableElement) = (t.width / 2 to t.height / 2).let { (w, h) -> listOf(-w to -h, w to -h, w to h, -w to h) }
+
+    /** The column or row whose far edge is at [at] on a strip, or null. */
+    private fun edgeAt(edges: FloatArray, at: Float, dp: Float): Int? {
+        val i = (1 until edges.size).minByOrNull { abs(edges[it] - at) } ?: return null
+        // Never more than a third of a narrow column: its middle still picks it.
+        return if (abs(edges[i] - at) > minOf(9 * dp, (edges[i] - edges[i - 1]) / 3)) null else i - 1
+    }
+
+    /** Whether a finger that otherwise scrolls takes hold of the selected table's frame here. */
+    private fun fingerOnTableFrame(event: MotionEvent, index: Int) = tool == Tool.TABLE && !notesHidden && !penElsewhere() &&
+        event.getTouchMajor(index) <= PALM_DP * density && tableGrip(event.getX(index), event.getY(index)) != null
+
+    private fun pickCells(cells: CellRange?, part: TablePart = TablePart.CELLS) {
+        tableCells = cells
+        tablePart = part
+        onTableSelectionChanged()
+        redraw()
     }
 
     private fun startTable(event: MotionEvent, index: Int, stylus: Boolean) {
@@ -1596,76 +1830,80 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val x = event.getX(index)
         val y = event.getY(index)
         tableDownX = x; tableDownY = y; tableDragX = x; tableDragY = y
-        tableAction = TableAction.NONE
+        aim = null
+        aimed = null
+        val grip = tableGrip(x, y)
+        // The + adds and removes rows and columns: what's being typed belongs to the cell as it's numbered now.
+        if (grip?.action == TableAction.PLUS && typingInTable) { typingInTable = false; onTableTypingDone() }
         val sel = selectedTable()
-        if (sel != null) {
-            val (_, t) = sel
-            val p = screenToTable(x, y)!!
-            val lx = p[0]; val ly = p[1]
-            val u = density / scale // one dp in table units
-            val reach = 22 * u
-            val off = TABLE_BUTTON_OFFSET_DP * u
-            val w2 = t.width / 2
-            val h2 = t.height / 2
-            fun near(ax: Float, ay: Float) = hypot(lx - ax, ly - ay) <= reach
-            when {
-                near(-w2 - off, -h2 - off) -> { tableAction = TableAction.MOVE; tableStartElement = t; return }
-                near(w2 + off, h2 + off) -> { onTablePlus(); return }
+        if (sel != null && grip != null) {
+            tableAction = grip.action
+            tableStartElement = sel.second
+            tableStripCells = grip.cells
+            when (grip.action) {
+                TableAction.RESIZE -> tableCorner = grip.index
+                TableAction.COLUMN, TableAction.ROW -> tableEdge = grip.index
+                TableAction.PICK_COLUMNS -> pickCells(grip.cells, TablePart.COLUMNS)
+                TableAction.PICK_ROWS -> pickCells(grip.cells, TablePart.ROWS)
+                else -> Unit
             }
-            val corners = listOf(-w2 to -h2, w2 to -h2, w2 to h2, -w2 to h2)
-            corners.forEachIndexed { i, (cx, cy) ->
-                if (near(cx, cy)) { tableAction = TableAction.RESIZE; tableCorner = i; tableStartElement = t; return }
-            }
-            val strip = TABLE_STRIP_DP * u
-            if (ly in (-h2 - strip - 6 * u)..(-h2) && lx in -w2..w2) {
-                // The strip above a column picks the column.
-                val c = Tables.cellAt(t, lx, -h2 + 0.01f)?.second ?: return
-                tableCells = CellRange(0, c, t.rows - 1, c)
-                onTableSelectionChanged(); redraw(); return
-            }
-            if (lx in (-w2 - strip - 6 * u)..(-w2) && ly in -h2..h2) {
-                val r = Tables.cellAt(t, -w2 + 0.01f, ly)?.first ?: return
-                tableCells = CellRange(r, 0, r, t.cols - 1)
-                onTableSelectionChanged(); redraw(); return
-            }
-            val cell = Tables.cellAt(t, lx, ly)
-            if (cell != null) {
-                tableAction = TableAction.TAP
-                tableTapCell = cell
-                postDelayed(tableLongPress, ViewConfiguration.getLongPressTimeout().toLong())
-                return
-            }
-            clearTableSelection() // a tap away puts the table down
+            if (grip.action == TableAction.MOVE || grip.action == TableAction.RESIZE) regionOrigin(sel.first)?.let { (ox, oy) -> aim = Aim(snapTargets(ox, oy, setOf(sel.second.id))) }
             return
         }
-        val hit = elementAt<TableElement>(toDocX(x), toDocY(y))
-        if (hit != null) { selectTable(hit.first, hit.second.id); return }
+        val cell = if (tableOnTop(x, y)) tableCellAtScreen(x, y) else null
+        if (cell != null) {
+            tableAction = TableAction.TAP
+            tableTapCell = cell
+            postDelayed(tableLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+            return
+        }
+        // Dragging draws a new table, also over another one; a tap picks a table, puts it down or places a new one.
         tableAction = TableAction.CREATE
     }
 
+    /** No other table covers the selected one here. */
+    private fun tableOnTop(x: Float, y: Float) = elementAt<TableElement>(toDocX(x), toDocY(y)).let { it == null || it.second.id == tableId }
+
+    /** A tap on a cell of the selected table picks it; one on the picked cell, or while typing, types in it. */
+    private fun tapCell(r: Int, c: Int) {
+        val (key, t) = selectedTable() ?: return
+        val (row, col) = Tables.head(t, r, c)
+        if (typingInTable || tableCellRange() == Tables.span(t, row, col)) {
+            pickCells(null)
+            onTableCellTap(key, t, row, col)
+        } else pickCells(CellRange(row, col, row, col))
+    }
+
+    /** Types in the picked cell (the first one, if there are several). */
+    fun typeInPickedCell() {
+        val (key, t) = selectedTable() ?: return
+        val range = tableCellRange() ?: return
+        val (row, col) = Tables.head(t, range.top, range.left)
+        pickCells(null)
+        onTableCellTap(key, t, row, col)
+    }
+
+    /** The editor has a cell of the selected table open for typing. */
+    var typingInTable = false
+    /** Saves what's being typed in a cell and ends typing. */
+    var onTableTypingDone: () -> Unit = {}
+
     /** A finger tap with the table tool: like the pen's tap, but fingers never draw a new table. */
     private fun tableFingerTap(x: Float, y: Float) {
-        val sel = selectedTable()
-        if (sel != null) {
-            val (key, t) = sel
-            val p = screenToTable(x, y) ?: return
-            val u = density / scale
-            val off = TABLE_BUTTON_OFFSET_DP * u
-            if (hypot(p[0] - (t.width / 2 + off), p[1] - (t.height / 2 + off)) <= 22 * u) { onTablePlus(); return }
-            val cell = Tables.cellAt(t, p[0], p[1])
-            if (cell != null) {
-                tableCells = null
-                onTableSelectionChanged()
-                onTableCellTap(key, t, cell.first, cell.second)
-                redraw()
-                return
-            }
-        }
+        val cell = if (selectedTable() != null && tableOnTop(x, y)) tableCellAtScreen(x, y) else null
+        if (cell != null) { tapCell(cell.first, cell.second); return }
+        tapBesideTable(x, y)
+    }
+
+    /** Picks the table at a point, or puts the selected one down. False if there was neither. */
+    private fun tapBesideTable(x: Float, y: Float): Boolean {
         val hit = elementAt<TableElement>(toDocX(x), toDocY(y))
         when {
-            hit != null && hit.second.id != tableId -> selectTable(hit.first, hit.second.id)
-            hit == null && sel != null -> clearTableSelection()
+            hit != null -> selectTable(hit.first, hit.second.id)
+            selectedTable() != null -> clearTableSelection()
+            else -> return false
         }
+        return true
     }
 
     // Live changes from sliders (border width, text size): shown at once, one undo step at the end.
@@ -1694,10 +1932,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (mode != Mode.TABLE || tableAction != TableAction.TAP) return@Runnable
         val (r, c) = tableTapCell ?: return@Runnable
         tableAction = TableAction.CELLS
-        tableCells = CellRange(r, c, r, c)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        onTableSelectionChanged()
-        redraw()
+        pickCells(CellRange(r, c, r, c))
     }
 
     private fun moveTable(event: MotionEvent) {
@@ -1706,14 +1942,35 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val x = event.getX(i)
         val y = event.getY(i)
         tableDragX = x; tableDragY = y
-        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        val dragged = tablePreview != null || hypot(x - tableDownX, y - tableDownY) > ViewConfiguration.get(context).scaledTouchSlop
         when (tableAction) {
-            TableAction.CREATE -> redraw()
-            TableAction.TAP -> if (hypot(x - tableDownX, y - tableDownY) > slop) {
-                // Dragging inside the table moves it.
+            TableAction.CREATE -> { if (dragged) clearTableSelection(); redraw() }
+            TableAction.TAP -> if (dragged) {
+                // Dragging over cells picks them; the round button moves the table.
                 removeCallbacks(tableLongPress)
-                tableAction = TableAction.MOVE
-                tableStartElement = selectedTable()?.second
+                val (r, c) = tableTapCell ?: return
+                tableAction = TableAction.CELLS
+                pickCells(CellRange(r, c, r, c))
+                moveTable(event)
+            }
+            TableAction.PICK_COLUMNS, TableAction.PICK_ROWS -> {
+                val (r, c) = clampedCell(x, y) ?: return
+                val cur = tableCells ?: return
+                val next = if (tableAction == TableAction.PICK_COLUMNS) cur.copy(c1 = c) else cur.copy(r1 = r)
+                if (next != cur) pickCells(next, tablePart)
+            }
+            TableAction.PLUS -> {
+                val t = tableStartElement ?: return
+                if (!dragged) return
+                val a = Math.toRadians(t.rotation.toDouble())
+                val dx = (x - tableDownX) / scale
+                val dy = (y - tableDownY) / scale
+                val cols = Tables.countAt(Tables.colEdges(t), t.width / 2 + (cos(a) * dx + sin(a) * dy).toFloat())
+                val rows = Tables.countAt(Tables.rowEdges(t), t.height / 2 + (cos(a) * dy - sin(a) * dx).toFloat())
+                val now = tablePreview
+                // Always from the table as it was: dragging back brings back what was in it.
+                if (now == null || now.rows != rows || now.cols != cols) tablePreview = Tables.grown(t, rows, cols)
+                redraw() // the + follows the pen, also between two steps
             }
             TableAction.CELLS -> {
                 val (r, c) = tableCellAtScreen(x, y) ?: clampedCell(x, y) ?: return
@@ -1722,12 +1979,42 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             TableAction.MOVE -> {
                 val t = tableStartElement ?: return
-                tablePreview = t.copy(cx = t.cx + (x - tableDownX) / scale, cy = t.cy + (y - tableDownY) / scale)
+                if (!dragged) return
+                val dx = (x - tableDownX) / scale
+                val dy = (y - tableDownY) / scale
+                val b = ElementGeometry.bounds(t, 0f, 0f, RectF())
+                val to = aim?.move(SnapEngine.ofBox(b.left, b.top, b.right, b.bottom), dx, dy, SnapEngine.TOLERANCE_DP * density / scale)
+                aimed = to
+                tablePreview = t.copy(cx = t.cx + (to?.x ?: dx), cy = t.cy + (to?.y ?: dy))
                 redraw()
             }
             TableAction.RESIZE -> {
                 val t = tableStartElement ?: return
-                tablePreview = resizedTable(t, x, y)
+                if (!dragged) return
+                val key = tableKey ?: return
+                // The corner goes as far as the pen did.
+                val (cx, cy) = tableCorners(t)[tableCorner]
+                val p = floatArrayOf(cx, cy).also { tableMatrix(key, t)?.mapPoints(it) ?: return }
+                var toX = p[0] + x - tableDownX
+                var toY = p[1] + y - tableDownY
+                val origin = regionOrigin(key)
+                if (origin != null && t.rotation % 90f == 0f) {
+                    val (ox, oy) = origin
+                    aimed = aim?.point(toDocX(toX) - ox, toDocY(toY) - oy, SnapEngine.TOLERANCE_DP * density / scale)
+                    aimed?.let { toX = screenX(it.x + ox); toY = screenY(it.y + oy) }
+                }
+                tablePreview = resizedTable(t, toX, toY)
+                redraw()
+            }
+            TableAction.COLUMN, TableAction.ROW -> {
+                val t = tableStartElement ?: return
+                if (!dragged) return
+                val a = Math.toRadians(t.rotation.toDouble())
+                val dx = (x - tableDownX) / scale
+                val dy = (y - tableDownY) / scale
+                tablePreview = if (tableAction == TableAction.COLUMN) {
+                    Tables.resizeColumn(t, tableEdge, t.colWidths[tableEdge] * t.width + (cos(a) * dx + sin(a) * dy).toFloat())
+                } else Tables.resizeRow(t, tableEdge, t.rowHeights[tableEdge] * t.height + (cos(a) * dy - sin(a) * dx).toFloat())
                 redraw()
             }
             TableAction.NONE -> Unit
@@ -1770,6 +2057,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         tableAction = TableAction.NONE
         val preview = tablePreview
         tablePreview = null
+        aim = null
+        aimed = null
         if (!commit) { redraw(); return }
         when (action) {
             TableAction.CREATE -> {
@@ -1778,19 +2067,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     val left = toDocX(minOf(tableDownX, tableDragX))
                     val top = toDocY(minOf(tableDownY, tableDragY))
                     onTableCreate(left, top, kotlin.math.abs(tableDragX - tableDownX) / scale, kotlin.math.abs(tableDragY - tableDownY) / scale)
-                } else {
+                } else if (!tapBesideTable(tableDownX, tableDownY)) {
                     onTableCreate(toDocX(tableDownX), toDocY(tableDownY), null, null)
                 }
             }
-            TableAction.TAP -> {
+            TableAction.TAP -> tableTapCell?.let { (r, c) -> tapCell(r, c) }
+            TableAction.MOVE, TableAction.RESIZE, TableAction.COLUMN, TableAction.ROW, TableAction.PLUS -> {
                 val (key, t) = selectedTable() ?: return
-                val (r, c) = tableTapCell ?: return
-                tableCells = null
-                onTableSelectionChanged()
-                onTableCellTap(key, t, r, c)
-            }
-            TableAction.MOVE, TableAction.RESIZE -> {
-                val (key, t) = selectedTable() ?: return
+                // Only a tap: the edge picks its column or row, the move button the whole table; a corner counts as the cell under it.
+                if (preview == null) when (action) {
+                    TableAction.COLUMN -> pickCells(tableStripCells, TablePart.COLUMNS)
+                    TableAction.ROW -> pickCells(tableStripCells, TablePart.ROWS)
+                    TableAction.MOVE -> pickCells(null)
+                    TableAction.PLUS -> onTablePlus()
+                    else -> tableCellAtScreen(tableDownX, tableDownY)?.let { (r, c) -> tapCell(r, c) }
+                }
                 if (preview != null && preview != t) {
                     replaceObject(key, t, preview)
                     onTableSelectionChanged()
@@ -1814,30 +2105,50 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val (key, saved) = selectedTable() ?: return
         val t = tablePreview ?: saved
         val m = tableMatrix(key, t) ?: return
+        if (tablePreview != null) {
+            canvas.save()
+            canvas.concat(m)
+            NightMode.drawElements(canvas, listOf(t.placed(0f, 0f, t.width, t.height, 0f)), showsNight(t.cx, t.cy), nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
+            canvas.restore()
+            drawLiftedInk(canvas, key, saved, t)
+        }
         canvas.save()
         canvas.concat(m)
-        if (tablePreview != null) {
-            NightMode.drawElements(canvas, listOf(t.placed(0f, 0f, t.width, t.height, 0f)), showsNight(t.cx, t.cy), nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
-        }
         val u = density / scale
         val w2 = t.width / 2
         val h2 = t.height / 2
         val strip = TABLE_STRIP_DP * u
-        tableFill.color = 0xFF2F9BFF.toInt()
+        // The bars are blue for what's picked, and grey beside it.
+        val picked = tableCellRange()
+        val cs = Tables.colEdges(t)
+        val rs = Tables.rowEdges(t)
+        tableFill.color = if (picked == null) TABLE_BLUE else TABLE_GREY
         canvas.drawRect(-w2, -h2 - strip, w2, -h2, tableFill)
         canvas.drawRect(-w2 - strip, -h2, -w2, h2, tableFill)
+        tableFill.color = TABLE_BLUE
+        if (picked != null && tablePart == TablePart.COLUMNS) canvas.drawRect(cs[picked.left], -h2 - strip, cs[picked.right + 1], -h2, tableFill)
+        if (picked != null && tablePart == TablePart.ROWS) canvas.drawRect(-w2 - strip, rs[picked.top], -w2, rs[picked.bottom + 1], tableFill)
+        // Grips: dragging one makes its column or row larger or smaller.
+        tableHandle.style = Paint.Style.STROKE; tableHandle.strokeWidth = 2.5f * u; tableHandle.color = 0xFFFFFFFF.toInt()
+        for (x in cs.drop(1)) canvas.drawLine(x - 2 * u, -h2 - strip + 2 * u, x - 2 * u, -h2 - 2 * u, tableHandle)
+        for (y in rs.drop(1)) canvas.drawLine(-w2 - strip + 2 * u, y - 2 * u, -w2 - 2 * u, y - 2 * u, tableHandle)
         tableFrame.strokeWidth = 2 * u
         canvas.drawRect(-w2, -h2, w2, h2, tableFrame)
-        tableCells?.let { range ->
+        picked?.let { range ->
             val r = Tables.rangeRect(t, range, RectF())
             tableFill.color = 0x332F9BFF
             canvas.drawRect(r, tableFill)
             tableFrame.strokeWidth = 2.5f * u
             canvas.drawRect(r, tableFrame)
         }
-        // Corner handles.
-        val hr = 7 * u
-        for ((cx, cy) in listOf(-w2 to -h2, w2 to -h2, w2 to h2, -w2 to h2)) {
+        // Dots at the corners, or at the ends of the picked columns or rows.
+        val hr = (if (picked == null) 7 else 6) * u
+        for ((cx, cy) in when {
+            picked == null -> tableCorners(t)
+            tablePart == TablePart.COLUMNS -> listOf(cs[picked.left] to -h2 - strip / 2, cs[picked.right + 1] to -h2 - strip / 2)
+            tablePart == TablePart.ROWS -> listOf(-w2 - strip / 2 to rs[picked.top], -w2 - strip / 2 to rs[picked.bottom + 1])
+            else -> emptyList()
+        }) {
             tableHandle.style = Paint.Style.FILL; tableHandle.color = 0xFFFFFFFF.toInt()
             canvas.drawCircle(cx, cy, hr, tableHandle)
             tableHandle.style = Paint.Style.STROKE; tableHandle.strokeWidth = 2.5f * u; tableHandle.color = 0xFFFF3D7F.toInt()
@@ -1848,13 +2159,30 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val br = 16 * u
         tableHandle.style = Paint.Style.FILL; tableHandle.color = 0xFF2F9BFF.toInt()
         canvas.drawCircle(-w2 - off, -h2 - off, br, tableHandle)
-        canvas.drawCircle(w2 + off, h2 + off, br, tableHandle)
+        // While it's dragged the + stays under the pen; rows and columns come and go beside it.
+        val plus = floatArrayOf(w2 + off, h2 + off)
+        if (tableAction == TableAction.PLUS && tablePreview != null) {
+            val start = tableStartElement ?: t
+            tableMatrix(key, start)?.let { from ->
+                plus[0] = start.width / 2 + off; plus[1] = start.height / 2 + off
+                from.mapPoints(plus)
+                plus[0] += tableDragX - tableDownX; plus[1] += tableDragY - tableDownY
+                Matrix().also { m.invert(it) }.mapPoints(plus)
+            }
+        }
+        val (px, py) = plus
+        if (picked == null) canvas.drawCircle(px, py, br, tableHandle)
         tableHandle.color = 0xFFFFFFFF.toInt()
         for (i in -1..1) for (j in 0..1) canvas.drawCircle(-w2 - off + i * 5 * u, -h2 - off + (j - 0.5f) * 6 * u, 1.8f * u, tableHandle)
         tableHandle.style = Paint.Style.STROKE; tableHandle.strokeWidth = 2.5f * u
-        canvas.drawLine(w2 + off - 7 * u, h2 + off, w2 + off + 7 * u, h2 + off, tableHandle)
-        canvas.drawLine(w2 + off, h2 + off - 7 * u, w2 + off, h2 + off + 7 * u, tableHandle)
+        if (picked == null) {
+            canvas.drawLine(px - 7 * u, py, px + 7 * u, py, tableHandle)
+            canvas.drawLine(px, py - 7 * u, px, py + 7 * u, tableHandle)
+        }
         canvas.restore()
+        val lines = aimed
+        val origin = regionOrigin(key)
+        if (lines != null && origin != null) drawAimed(canvas, lines, origin.first, origin.second)
     }
 
     // Laser pointer: shown on its own layer, nothing is saved or undone.
@@ -2192,8 +2520,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (commit && l != null) {
             if (stroke == null) tapPlayed(screenX(l.x0), screenY(l.y0), PLAYED_PEN_DP) // a still tap leaves no ink
             else region(l.key, create = true)?.let { region ->
+                val cell = tableCellFor(stroke, region)
+                // In a table it stays ink, which goes along with its cell.
+                if (l.shape != null && cell == null) {
+                    addObject(ShapeHandles.between(l.shape, l.x0, l.y0, l.x1, l.y1))
+                    return@let
+                }
                 InkMarks.set(stroke, l.mark)
                 if (InkOrder.isHighlighter(stroke)) InkMarks.setDate(stroke, System.currentTimeMillis())
+                InkMarks.setCell(stroke, cell)
                 region.strokes += stroke
                 record(listOf(RegionChange(l.key, removed = emptyList(), added = listOf(stroke))))
                 markModified(l.key)
@@ -2273,6 +2608,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val page = regionWidth(home.key)?.let { w -> RectF(home.originX, home.originY, home.originX + w, home.originY + (regionHeight(home.key) ?: 0f)) }
         val keys = if (page != null) listOf(home.key) else allRegionKeys()
         val moving = ArrayList<SpaceItem>()
+        // Ink in a table's cells stays or goes with the table.
+        val tables = HashMap<String, RectF>()
+        for (key in keys) region(key, create = false)?.let { r -> for (e in r.elements) if (e is TableElement) tables[e.id] = ElementGeometry.bounds(e, r.originX, r.originY, RectF()) }
         var above = page?.top ?: Float.NEGATIVE_INFINITY
         for (key in keys) {
             val region = region(key, create = false) ?: continue
@@ -2281,7 +2619,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             for (s in region.strokes) {
                 val box = RectF()
-                if (SelectionMath.bounds(s, region.originX, region.originY, box)) sort(s, null, box)
+                if (SelectionMath.bounds(s, region.originX, region.originY, box)) sort(s, null, InkMarks.cellOf(s)?.let { tables[it.tableId] } ?: box)
             }
             for (e in region.elements) sort(null, e, ElementGeometry.bounds(e, region.originX, region.originY, RectF()))
         }
@@ -2614,6 +2952,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     else -> {
                         region.elements.removeAt(index)
                         trackElementChange(region.key, e, null)
+                        // A table takes the handwriting in its cells along.
+                        if (e is TableElement) for (ink in cellInk(region.key, setOf(e.id))) {
+                            tapeErase.snapshot("ink:" + ink.region.key, ink.region.strokes)
+                            val i = ink.region.strokes.indexOf(ink.stroke)
+                            if (i < 0) continue
+                            trackErased(ink.region.key, ink.stroke)
+                            ink.region.strokes.removeAt(i)
+                            if (ink.region.key != region.key) markModified(ink.region.key)
+                        }
                     }
                 }
                 changed = true
@@ -2958,6 +3305,19 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val hidden: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
     /** Same for objects, by id. */
     private val hiddenElements = mutableSetOf<String>()
+    /** Cell ink that moves along with a selected table while it's dragged ([ridersOf]). */
+    private var riders: List<Selected> = emptyList()
+
+    /** Lifts the selection (and what goes along with it) off the page, to be drawn with the live transform. */
+    private fun liftSelection() {
+        hidden.clear()
+        hiddenElements.clear()
+        riders = ridersOf(selection)
+        for (item in selection + riders) {
+            item.stroke?.let { hidden += it }
+            item.element?.let { hiddenElements += it.id }
+        }
+    }
     /** Transform being dragged right now (document → document); applied for real on release. */
     private val live = Matrix()
     private var liveSizeScale = 1f
@@ -2980,7 +3340,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var lassoLetsGo = false
 
     /** Subclasses skip these while drawing; the selection overlay draws them instead. */
-    protected fun isHidden(stroke: Stroke) = hidden.isNotEmpty() && stroke in hidden
+    protected fun isHidden(stroke: Stroke) = hidden.isNotEmpty() && stroke in hidden || liftedInk.isNotEmpty() && stroke in liftedStrokes
     protected fun isHidden(element: Element) = hiddenElements.isNotEmpty() && element.id in hiddenElements || shapeNow != null && element.id == shapeEdit?.id
 
     fun hasSelection() = selection.isNotEmpty()
@@ -3164,12 +3524,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val shapes = selection.mapNotNull { (it.element as? ShapeElement)?.id }
         aim = if (handle == Handle.MOVE && shapes.size == selection.size) Aim(snapTargets(0f, 0f, shapes.toSet())) else null
         aimed = null
-        hidden.clear()
-        hiddenElements.clear()
-        selection.forEach { item ->
-            item.stroke?.let { hidden += it }
-            item.element?.let { hiddenElements += it.id }
-        }
+        liftSelection()
         redraw()
         onSelectionChanged()
     }
@@ -3232,12 +3587,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         liveAngle = 0f
         anchorX = selectionBounds.centerX()
         anchorY = selectionBounds.centerY()
-        hidden.clear()
-        hiddenElements.clear()
-        selection.forEach { item ->
-            item.stroke?.let { hidden += it }
-            item.element?.let { hiddenElements += it.id }
-        }
+        liftSelection()
         redraw()
     }
 
@@ -3365,27 +3715,37 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val shift = Matrix().apply { setTranslate(DUPLICATE_OFFSET_PT, DUPLICATE_OFFSET_PT) }
         val changes = ChangeSet()
         val copies = ArrayList<Selected>(selection.size)
-        val ids = newIds(selection.mapNotNull { it.element })
         val r = RectF()
         val center = FloatArray(2)
-        for (item in selection) {
+        val also = ridersOf(selection)
+        val fresh = newIds((selection + also).mapNotNull { it.element })
+        val ids = HashMap<String, String>()
+        val homes = HashMap<String, RegionAccess>() // where each copied object went
+        // Objects first: ink in table cells belongs to the copy of its table.
+        for (item in selection + also) {
             val from = region(item.key, create = false) ?: continue
+            val e = item.element ?: continue
             if (!itemBounds(item, r)) continue
             center[0] = r.centerX() + DUPLICATE_OFFSET_PT; center[1] = r.centerY() + DUPLICATE_OFFSET_PT
             val to = regionForNewStroke(center[0], center[1]) ?: from
-            item.stroke?.let { s ->
-                val copy = SelectionMath.transformed(s, from.originX, from.originY, shift, 1f, to.originX, to.originY) ?: return@let
-                adopt(copy, ids)
-                to.strokes.add(copy)
-                changes.add(to.key, copy)
-                copies += Selected(to.key, stroke = copy)
-            }
-            item.element?.let { e ->
-                val copy = ElementGeometry.transformed(e, from.originX, from.originY, shift, to.originX, to.originY).renewed(ids)
-                to.elements.add(copy)
-                changes.addElement(to.key, copy)
-                copies += Selected(to.key, element = copy)
-            }
+            val copy = ElementGeometry.transformed(e, from.originX, from.originY, shift, to.originX, to.originY).renewed(fresh)
+            ids[e.id] = copy.id
+            homes[e.id] = to
+            to.elements.add(copy)
+            changes.addElement(to.key, copy)
+            copies += Selected(to.key, element = copy)
+        }
+        for ((index, item) in (selection + also).withIndex()) {
+            val from = region(item.key, create = false) ?: continue
+            val s = item.stroke ?: continue
+            if (!itemBounds(item, r)) continue
+            val to = InkMarks.cellOf(s)?.let { homes[it.tableId] }
+                ?: regionForNewStroke(r.centerX() + DUPLICATE_OFFSET_PT, r.centerY() + DUPLICATE_OFFSET_PT) ?: from
+            val copy = SelectionMath.transformed(s, from.originX, from.originY, shift, 1f, to.originX, to.originY) ?: continue
+            adopt(copy, ids, to)
+            to.strokes.add(copy)
+            changes.add(to.key, copy)
+            if (index < selection.size) copies += Selected(to.key, stroke = copy)
         }
         changes.commit()
         setSelection(copies)
@@ -3419,39 +3779,80 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** [applyTransform] with its own transform for each selected item (by index; null = it stays). */
     private fun applyTransforms(sizeScale: Float = 1f, transformOf: (Int) -> Matrix?) {
         val changes = ChangeSet()
-        val result = ArrayList<Selected>(selection.size)
+        val result = arrayOfNulls<Selected>(selection.size)
         val r = RectF()
         val center = FloatArray(2)
-        for ((index, item) in selection.withIndex()) {
-            val from = region(item.key, create = false) ?: continue
-            if (!itemBounds(item, r)) continue
-            val transform = transformOf(index)
-            if (transform == null) { result += item; continue }
+        fun target(transform: Matrix, from: RegionAccess): RegionAccess {
             center[0] = r.centerX(); center[1] = r.centerY()
             transform.mapPoints(center)
-            val to = regionForNewStroke(center[0], center[1]) ?: from
-            val stroke = item.stroke
-            val element = item.element
-            if (stroke != null) {
-                val moved = SelectionMath.transformed(
-                    stroke, from.originX, from.originY, transform, sizeScale, to.originX, to.originY,
-                ) ?: continue
-                from.strokes.remove(stroke)
-                to.strokes.add(moved)
-                changes.remove(from.key, stroke)
-                changes.add(to.key, moved)
-                result += Selected(to.key, stroke = moved)
-            } else if (element != null) {
-                val moved = ElementGeometry.transformed(element, from.originX, from.originY, transform, to.originX, to.originY)
-                from.elements.remove(element)
-                to.elements.add(moved)
-                changes.removeElement(from.key, element)
-                changes.addElement(to.key, moved)
-                result += Selected(to.key, element = moved)
+            return regionForNewStroke(center[0], center[1]) ?: from
+        }
+        /** A moved table: where its cells' ink goes with it. */
+        class Carried(val move: InkMove, val to: RegionAccess, val mirror: ((CellAnchor) -> Matrix)?)
+        val tables = HashMap<String, Carried>()
+        val also = ridersOf(selection)
+        // Objects first: ink in table cells follows its table. In a flip it's mirrored in its cell, which may have changed places.
+        for ((index, item) in selection.withIndex()) {
+            val from = region(item.key, create = false) ?: continue
+            val element = item.element ?: continue
+            if (!itemBounds(item, r)) continue
+            val transform = transformOf(index)
+            if (transform == null) { result[index] = item; continue }
+            val to = target(transform, from)
+            val moved = ElementGeometry.transformed(element, from.originX, from.originY, transform, to.originX, to.originY)
+            from.elements.remove(element)
+            to.elements.add(moved)
+            changes.removeElement(from.key, element)
+            changes.addElement(to.key, moved)
+            result[index] = Selected(to.key, element = moved)
+            if (element is TableElement && moved is TableElement) {
+                fun inDoc(t: TableElement, region: RegionAccess) = t.copy(cx = t.cx + region.originX, cy = t.cy + region.originY)
+                val old = inDoc(element, from)
+                val new = inDoc(moved, to)
+                val mirror = if (!SelectionMath.mirrors(transform)) null else { anchor: CellAnchor ->
+                    val v = FloatArray(9).also(transform::getValues)
+                    val sideways = v[Matrix.MSCALE_X] < 0f
+                    CellInk.flipped(old, new, anchor)?.let { (a, b) ->
+                        Matrix().apply {
+                            setTranslate(-a.first, -a.second)
+                            postScale(if (sideways) -1f else 1f, if (sideways) 1f else -1f)
+                            postTranslate(b.first, b.second)
+                        }
+                    } ?: transform
+                }
+                tables[element.id] = Carried(CellInk.follow(old, new), to, mirror)
             }
         }
+        for ((index, item) in (selection + also).withIndex()) {
+            val from = region(item.key, create = false) ?: continue
+            val stroke = item.stroke ?: continue
+            if (!itemBounds(item, r)) continue
+            val carried = InkMarks.cellOf(stroke)?.let { tables[it.tableId] }
+            val moved: Stroke
+            val to: RegionAccess
+            if (carried != null) {
+                to = carried.to
+                val anchor = InkMarks.cellOf(stroke) ?: continue
+                val move = carried.move
+                moved = if (carried.mirror != null) SelectionMath.transformed(stroke, from.originX, from.originY, carried.mirror.invoke(anchor), 1f, to.originX, to.originY) ?: continue
+                else SelectionMath.transformed(stroke, from.originX, from.originY, matrixOf(move), move.scale, to.originX, to.originY) ?: continue
+                InkMarks.setCell(moved, anchor.scaled(move.scale))
+            } else {
+                if (index >= selection.size) continue
+                val transform = transformOf(index)
+                if (transform == null) { result[index] = item; continue }
+                to = target(transform, from)
+                moved = SelectionMath.transformed(stroke, from.originX, from.originY, transform, sizeScale, to.originX, to.originY) ?: continue
+                settle(moved, to)
+            }
+            from.strokes.remove(stroke)
+            to.strokes.add(moved)
+            changes.remove(from.key, stroke)
+            changes.add(to.key, moved)
+            if (index < selection.size) result[index] = Selected(to.key, stroke = moved)
+        }
         changes.commit()
-        setSelection(result)
+        setSelection(result.filterNotNull())
     }
 
     /**
@@ -3498,7 +3899,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 is TextElement -> e.copy(colorArgb = colorArgb)
                 is StickyElement -> e.copy(textArgb = colorArgb)
                 is TapeElement -> e.copy(color = colorArgb or 0xFF000000.toInt())
-                is TableElement -> e.copy(borderArgb = colorArgb)
+                is TableElement -> Tables.bordered(e, argb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
                 // A picture's colour is its border's; picking one adds a thin border if it had none.
                 is ImageElement -> e.copy(borderArgb = colorArgb, borderWidth = if (e.borderWidth > 0f) e.borderWidth else IMAGE_BORDER_WIDTHS[1])
@@ -3516,7 +3917,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 when (e) {
                     is ShapeElement -> e.copy(strokeWidth = pen * 1.2f)
                     is ImageElement -> e.copy(borderWidth = IMAGE_BORDER_WIDTHS[index])
-                    is TableElement -> e.copy(borderWidth = pen)
+                    is TableElement -> Tables.bordered(e, width = pen)
                     else -> e
                 }
             },
@@ -3790,9 +4191,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun deleteSelection() {
         if (selection.isEmpty()) return
         val changes = ChangeSet()
-        for (item in selection) {
+        for (item in selection + ridersOf(selection)) {
             val region = region(item.key, create = false) ?: continue
-            item.stroke?.let { if (region.strokes.remove(it)) changes.remove(item.key, it) }
+            item.stroke?.let {
+                if (region.strokes.remove(it)) changes.remove(item.key, it)
+            }
             item.element?.let {
                 if (region.elements.remove(it)) {
                     if (it is TapeElement) forgetTapeReveal(it.id)
@@ -3817,7 +4220,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val toOrigin = Matrix().apply { setTranslate(-selectionBounds.left, -selectionBounds.top) }
         val strokes = ArrayList<Stroke>()
         val elements = ArrayList<Element>()
-        for (item in selection) {
+        for (item in selection + ridersOf(selection)) {
             val region = region(item.key, create = false) ?: continue
             item.stroke?.let { s ->
                 SelectionMath.transformed(s, region.originX, region.originY, toOrigin, 1f, 0f, 0f)?.let(strokes::add)
@@ -3850,29 +4253,34 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         importClipboardAssets()
         val changes = ChangeSet()
         val pasted = ArrayList<Selected>()
-        val ids = newIds(InkClipboard.elements)
+        val fresh = newIds(InkClipboard.elements)
+        val ids = HashMap<String, String>()
+        val homes = HashMap<String, RegionAccess>() // where each object went
         val r = RectF()
         val center = FloatArray(2)
-        for (stroke in InkClipboard.strokes) {
-            if (!SelectionMath.bounds(stroke, 0f, 0f, r)) continue
-            center[0] = r.centerX(); center[1] = r.centerY()
-            place.mapPoints(center)
-            val to = regionForNewStroke(center[0], center[1]) ?: continue
-            val placed = SelectionMath.transformed(stroke, 0f, 0f, place, 1f, to.originX, to.originY) ?: continue
-            adopt(placed, ids)
-            to.strokes.add(placed)
-            changes.add(to.key, placed)
-            pasted += Selected(to.key, stroke = placed)
-        }
+        // Objects first: ink in table cells belongs to the table pasted with it.
         for (element in InkClipboard.elements) {
             center[0] = element.cx; center[1] = element.cy
             place.mapPoints(center)
             val to = regionForNewStroke(center[0], center[1]) ?: continue
             // A pasted object is a new object: give it a new id.
-            val placed = ElementGeometry.transformed(element, 0f, 0f, place, to.originX, to.originY).renewed(ids)
+            val placed = ElementGeometry.transformed(element, 0f, 0f, place, to.originX, to.originY).renewed(fresh)
+            ids[element.id] = placed.id
+            homes[element.id] = to
             to.elements.add(placed)
             changes.addElement(to.key, placed)
             pasted += Selected(to.key, element = placed)
+        }
+        for (stroke in InkClipboard.strokes) {
+            if (!SelectionMath.bounds(stroke, 0f, 0f, r)) continue
+            center[0] = r.centerX(); center[1] = r.centerY()
+            place.mapPoints(center)
+            val to = InkMarks.cellOf(stroke)?.let { homes[it.tableId] } ?: regionForNewStroke(center[0], center[1]) ?: continue
+            val placed = SelectionMath.transformed(stroke, 0f, 0f, place, 1f, to.originX, to.originY) ?: continue
+            adopt(placed, ids, to)
+            to.strokes.add(placed)
+            changes.add(to.key, placed)
+            pasted += Selected(to.key, stroke = placed)
         }
         changes.commit()
         setSelection(pasted)
@@ -3916,7 +4324,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun selectionImageJob(includeBackground: Boolean): ((CanvasStrokeRenderer) -> Bitmap)? {
         if (selection.isEmpty()) return null
         val area = RectF(selectionBounds).apply { inset(-SHOT_PADDING, -SHOT_PADDING) }
-        val strokes = selection.mapNotNull { item ->
+        val strokes = (selection + ridersOf(selection)).mapNotNull { item ->
             val s = item.stroke ?: return@mapNotNull null
             region(item.key, create = false)?.let { Triple(s, it.originX, it.originY) }
         }
@@ -4122,7 +4530,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val m = Matrix()
             val tidy = tidyMoves
             // Objects, then highlighter, then pen ink.
-            fun draw(pass: Int) { for ((index, item) in selection.withIndex()) {
+            val lifted = if (tidy == null) selection + riders else selection
+            fun draw(pass: Int) { for ((index, item) in lifted.withIndex()) {
                 if (pass == 0 && (item.element == null || item.element is TapeElement)) continue
                 if (pass == 3 && item.element !is TapeElement) continue
                 if (pass in 1..2 && item.stroke?.let { InkOrder.isHighlighter(it) == (pass == 1) } != true) continue
@@ -4143,7 +4552,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 canvas.restoreToCount(save)
             } }
             draw(0)
-            if (selection.any { it.stroke?.let(InkOrder::isHighlighter) == true }) {
+            if (lifted.any { it.stroke?.let(InkOrder::isHighlighter) == true }) {
                 InkOrder.highlights(canvas, looksDark(selectionBounds.centerX(), selectionBounds.centerY())) { draw(1) }
             }
             draw(2)
@@ -4217,7 +4626,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         private val removedAt = HashMap<String, MutableMap<String, Int>>()
         private val addedAt = HashMap<String, MutableMap<String, Int>>()
 
-        fun remove(key: String, stroke: Stroke) { removed.getOrPut(key) { mutableListOf() } += stroke }
+        fun remove(key: String, stroke: Stroke) {
+            if (added[key]?.remove(stroke) == true) return // made in this same step
+            removed.getOrPut(key) { mutableListOf() } += stroke
+        }
         fun add(key: String, stroke: Stroke) { added.getOrPut(key) { mutableListOf() } += stroke }
         fun removeElement(key: String, e: Element, index: Int? = null) {
             removedElements.getOrPut(key) { mutableListOf() } += e
@@ -5606,10 +6018,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             activePointerId = pointer
             mode = Mode.TABLE
             tableAction = TableAction.CELLS
-            tableCells = CellRange(r, c, r, c)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onTableSelectionChanged()
-            redraw()
+            pickCells(CellRange(r, c, r, c))
             return@Runnable
         }
         // A link: its card, to change or remove it. View-only: holding selects text, as anywhere.
@@ -5882,6 +6292,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val stroke = Stroke(Brushes.create(if (highlight) Tool.HIGHLIGHTER else Tool.PEN, colorArgb, size), batch)
             InkMarks.set(stroke, recordClock?.invoke())
             if (line != TextLine.STRIKE) InkMarks.setDate(stroke, now)
+            InkMarks.setCell(stroke, tableCellFor(stroke, to))
             to.strokes.add(stroke)
             changes.add(to.key, stroke)
         }
@@ -6719,6 +7130,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             for (s in region.strokes) {
                 if (looked >= MAX_SNAP_STROKES) break
+                // Nor with the ink in the cells of a table that is being moved.
+                if (isHidden(s) || without.isNotEmpty() && InkMarks.cellOf(s)?.tableId in without) continue
                 if (!SelectionMath.bounds(s, region.originX, region.originY, r) || !RectF.intersects(r, view)) continue
                 looked++
                 val n = s.inputs.size
@@ -7026,7 +7439,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (index < 0) return
         clearSelection()
         val changes = ChangeSet()
-        changes.removeElement(regionKey, region.elements[index])
+        val was = region.elements[index]
+        changes.removeElement(regionKey, was)
+        if (was is TableElement) followTable(regionKey, was, new as? TableElement, changes)
         if (new == null) region.elements.removeAt(index) else {
             region.elements[index] = new
             changes.addElement(regionKey, new)
@@ -7240,8 +7655,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             is SentNote.Ink -> {
                 val m = Matrix().apply { setScale(fit.scale, fit.scale); postTranslate(left, top) }
                 val ids = newIds(note.elements)
-                note.elements.mapTo(elements) { ElementGeometry.transformed(it, 0f, 0f, m, 0f, 0f).renewed(ids) }
-                note.strokes.mapNotNullTo(strokes) { s -> SelectionMath.transformed(s, 0f, 0f, m, fit.scale, 0f, 0f)?.also { adopt(it, ids) } }
+                note.elements.mapTo(elements) { e -> ElementGeometry.transformed(e, 0f, 0f, m, 0f, 0f).renewed(ids) }
+                note.strokes.mapNotNullTo(strokes) { s ->
+                    SelectionMath.transformed(s, 0f, 0f, m, fit.scale, 0f, 0f)?.also {
+                        InkMarks.setCell(it, InkMarks.cellOf(it)?.scaled(fit.scale))
+                        adopt(it, ids, null)
+                    }
+                }
             }
         }
         val size = SentNote.BADGE
@@ -7251,15 +7671,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
 
-    /** Copied ink belongs to the copy of its link, or to none if that wasn't copied. [ids] = old → new object ids. */
-    protected fun adopt(copy: Stroke, ids: Map<String, String>) {
-        InkMarks.linkOf(copy)?.let { InkMarks.setLink(copy, ids[it]) }
-    }
-
     /** New ids for copies of [elements], by their old ones. */
     protected fun newIds(elements: List<Element>): Map<String, String> = elements.associate { it.id to newId() }
 
-    /** Copy of an element with its id from [ids] (pasting creates new objects); a link belongs to the copies of what it belonged to. */
+    /**
+     * Copy of an element with its id from [ids] (pasting creates new objects); a link belongs to the
+     * copies of what it belonged to.
+     */
     protected fun Element.renewed(ids: Map<String, String>): Element {
         val newId = ids.getValue(id)
         return when (this) {
@@ -7326,6 +7744,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         /** Straight strokes are looked for among so many in view. */
         const val MAX_SNAP_STROKES = 3000
         /** Guides, angles and lines locked to an angle. */
+        const val TABLE_BLUE = -0xD06401 // 0xFF2F9BFF
+        const val TABLE_GREY = -0x655C52 // 0xFF9AA3AE
         const val GUIDE_ARGB = -0xAFA6 // 0xFFFF505A
         /** How near a tap has to be to the last point of a growing shape to end it. */
         const val END_POINT_DP = 14f

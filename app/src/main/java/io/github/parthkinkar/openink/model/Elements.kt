@@ -260,7 +260,15 @@ data class TableCell(
     val italic: Boolean = false,
     val underline: Boolean = false,
     val strike: Boolean = false,
+    /** Own border on all four sides; null = the table's. */
+    val borderArgb: Int? = null,
+    val borderWidth: Float? = null,
 )
+
+/** Cells joined into one: the block of [rows] × [cols] whose top-left cell is at [row], [col]. That one holds the text and look. */
+data class TableMerge(val row: Int, val col: Int, val rows: Int, val cols: Int) {
+    fun covers(r: Int, c: Int) = r in row until row + rows && c in col until col + cols
+}
 
 /**
  * A table: rows × columns of text cells. Column widths and row heights are fractions of the
@@ -278,6 +286,9 @@ data class TableElement(
     val cells: List<TableCell>,
     val headerRow: Boolean = true,
     val headerColumn: Boolean = false,
+    /** The header row is the last one, and the header column the one at the right (a flipped table). */
+    val headerBottom: Boolean = false,
+    val headerRight: Boolean = false,
     val borderWidth: Float = 1f,
     val borderArgb: Int = 0xFF5C6370.toInt(),
     val outerBorderWidth: Float = 1.5f,
@@ -287,9 +298,19 @@ data class TableElement(
     val textArgb: Int = 0xFF1B1B1F.toInt(),
     /** TextFont name of the table's text. */
     val font: String = "SANS",
+    /** Names of the rows and columns that stay with them when others are added or removed; empty = never changed ([rowKeys]). */
+    val rowIds: List<String> = emptyList(),
+    val colIds: List<String> = emptyList(),
+    /** Joined cells; they never overlap. Older app versions show the cells apart. */
+    val merges: List<TableMerge> = emptyList(),
 ) : Element() {
     val rows get() = rowHeights.size
     val cols get() = colWidths.size
+
+    /** [rowIds], or for a table without them (all older ones) a name made from the position. */
+    val rowKeys: List<String> get() = if (rowIds.size == rows) rowIds else List(rows) { "r$it" }
+    val colKeys: List<String> get() = if (colIds.size == cols) colIds else List(cols) { "c$it" }
+
     fun cell(r: Int, c: Int): TableCell = cells.getOrElse(r * cols + c) { TableCell() }
 
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): TableElement {
@@ -297,7 +318,7 @@ data class TableElement(
         return copy(
             cx = cx, cy = cy, width = width, height = height, rotation = rotation,
             fontSize = fontSize * s, borderWidth = borderWidth * s, outerBorderWidth = outerBorderWidth * s,
-            cells = if (s == 1f) cells else cells.map { c -> c.fontSize?.let { c.copy(fontSize = it * s) } ?: c },
+            cells = if (s == 1f) cells else cells.map { c -> if (c.fontSize == null && c.borderWidth == null) c else c.copy(fontSize = c.fontSize?.times(s), borderWidth = c.borderWidth?.times(s)) },
         )
     }
 

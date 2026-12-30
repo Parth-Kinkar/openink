@@ -318,6 +318,11 @@ fun SelectionActionBar(
                     add(GroupAction("Summarize or explain", Sym.AutoAwesome) { closeSlider(); onSummarize() })
                 }
             })
+            // Ink in table cells: whether it goes along with the table.
+            ContextGroup("Table", Sym.TableChart, buildList {
+                if (revision >= 0 && surface.selectionOnTable()) add(GroupAction("Attach to cell", Sym.TableChart) { closeSlider(); surface.attachSelectionToCells() })
+                if (revision >= 0 && surface.selectionInCells()) add(GroupAction("Detach from table", Sym.LinkOff) { closeSlider(); surface.detachSelectionFromTables() })
+            })
             ContextGroup("Links", Sym.Link, buildList {
                 if (onLinkedNote != null) add(GroupAction("Add linked note", Sym.StickyNote2) { closeSlider(); onLinkedNote() })
                 if (onLinkPassage != null) add(GroupAction("Link to a passage", Sym.StickyNote2) { closeSlider(); onLinkPassage() })

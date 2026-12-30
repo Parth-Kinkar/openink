@@ -598,7 +598,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val copy = PageState(source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0), mutableListOf(), mutableListOf())
         val ids = newIds(source.elements)
         source.elements.mapTo(copy.elements) { e -> PassageLinks.moved(e.renewed(ids), source.page.id, copy.page.id) }
-        source.strokes.mapTo(copy.strokes) { s -> InkMarks.copyOf(s).also { adopt(it, ids) } }
+        source.strokes.mapTo(copy.strokes) { s -> InkMarks.copyOf(s).also { adopt(it, ids, null) } }
         addPage(index + 1, copy)
     }
 

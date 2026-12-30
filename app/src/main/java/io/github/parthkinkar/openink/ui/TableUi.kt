@@ -304,21 +304,27 @@ internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () 
     ContextBar {
         ContextButton("Lasso the table", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
         ContextDivider()
-        ColourButton("Border colour", TableBorderColors, current = table.borderArgb, edit = PaletteId.TABLE_BORDER, onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } }) {
+        ColourButton(
+            "Border colour", TableBorderColors, current = table.borderArgb, edit = PaletteId.TABLE_BORDER,
+            onPick = { c -> surface.updateSelectedTable { Tables.bordered(it, argb = c ?: it.borderArgb) } },
+        ) {
             Box(Modifier.size(20.dp).border(4.dp, Color(table.borderArgb), CircleShape))
         }
-        ColourButton("Fill colour", TableFills, current = table.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } }) { tint ->
+        ColourButton(
+            "Fill colour", TableFills, current = table.fillArgb, none = true, edit = PaletteId.TABLE_FILL,
+            onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } },
+        ) { tint ->
             SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
         }
         SliderButton(
             Sym.LineWeight, "Border width", table.borderWidth, 0f..6f, steps = 11, format = ::points,
-            onSlide = { w -> surface.previewSelectedTable { it.copy(borderWidth = w, outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) } },
+            onSlide = { w -> surface.previewSelectedTable { Tables.bordered(it, width = w).copy(outerBorderWidth = if (w == 0f) 0f else maxOf(it.outerBorderWidth, w)) } },
             onDone = { surface.endTablePreview(commit = true) },
         )
         TextCardButton(false, "Table text", TableLooks.of(table, null), fillLabel = "Table fill", onChange = { f, live -> changeText(surface, null, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) }, context = true)
         ContextDivider()
-        ContextButton("Header row", selected = table.headerRow, onClick = { surface.updateSelectedTable { it.copy(headerRow = !it.headerRow) } }) { HeaderIcon(row = true, color = it) }
-        ContextButton("Header column", selected = table.headerColumn, onClick = { surface.updateSelectedTable { it.copy(headerColumn = !it.headerColumn) } }) { HeaderIcon(row = false, color = it) }
+        ContextButton("Header row", selected = table.headerRow, onClick = { surface.updateSelectedTable { it.copy(headerRow = !it.headerRow, headerBottom = false) } }) { HeaderIcon(row = true, color = it) }
+        ContextButton("Header column", selected = table.headerColumn, onClick = { surface.updateSelectedTable { it.copy(headerColumn = !it.headerColumn, headerRight = false) } }) { HeaderIcon(row = false, color = it) }
         ContextSymButton(Sym.GridOn, "Same size for every row and column") { surface.updateSelectedTable { Tables.distributeRows(Tables.distributeColumns(it)) } }
         ContextSymButton(Sym.SwapHoriz, "Same width for every column") { surface.updateSelectedTable { Tables.distributeColumns(it) } }
         ContextSymButton(Sym.SwapVert, "Same height for every row") { surface.updateSelectedTable { Tables.distributeRows(it) } }
@@ -327,7 +333,7 @@ internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () 
     }
 }
 
-/** Bar for picked cells (FigCraft "CellBar"): colours, text, bold, alignment, insert/delete rows and columns, clear. */
+/** Bar for picked cells, rows or columns (FigCraft "CellBar"): border, colours, text, join, insert, delete, clear. */
 @Composable
 internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRange) {
     val first = table.cell(range.top, range.left)
@@ -336,9 +342,25 @@ internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRa
     ContextBar {
         ContextSymButton(Sym.TableChart, "Whole table") { surface.selectWholeTable() }
         ContextDivider()
-        ColourButton("Cell colour", TableFills, current = first.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> cells { it.copy(fillArgb = c) } }) { tint ->
+        val border = first.borderArgb ?: table.borderArgb
+        ColourButton(
+            "Border colour", TableBorderColors, current = border, edit = PaletteId.TABLE_BORDER,
+            onPick = { c -> if (c != null) cells { it.copy(borderArgb = c) } },
+        ) {
+            Box(Modifier.size(20.dp).border(4.dp, Color(border), CircleShape))
+        }
+        ColourButton(
+            "Cell colour", TableFills, current = first.fillArgb, none = true, edit = PaletteId.TABLE_FILL,
+            onPick = { c -> cells { it.copy(fillArgb = c) } },
+        ) { tint ->
             SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
         }
+        SliderButton(
+            Sym.LineWeight, "Border width", first.borderWidth ?: table.borderWidth, 0f..6f, steps = 11, format = ::points,
+            onSlide = { w -> surface.previewSelectedTable { t -> Tables.updateCells(t, range) { it.copy(borderWidth = w) } } },
+            onDone = { surface.endTablePreview(commit = true) },
+        )
+        if (!Tables.canMerge(table, range)) ContextSymButton(Sym.Edit, "Type in the cell") { surface.typeInPickedCell() }
         TextCardButton(false, "Cell text", TableLooks.of(table, range), fillLabel = "Cell colour", onChange = { f, live -> changeText(surface, range, f, live) }, onSlideDone = { surface.endTablePreview(commit = true) }, context = true)
         ContextSymButton(Sym.FormatBold, "Bold", selected = first.bold) { cells { c -> c.copy(bold = !first.bold) } }
         ContextSymButton(
@@ -349,25 +371,46 @@ internal fun CellBar(surface: InkSurfaceView, table: TableElement, range: CellRa
             cells { it.copy(align = next) }
         }
         ContextDivider()
+        if (Tables.canMerge(table, range)) ContextButton("Merge cells", onClick = { surface.updateSelectedTable { Tables.merge(it, range) } }) { MergeIcon(it, apart = false) }
+        if (Tables.canSplit(table, range)) ContextButton("Split cells", onClick = { surface.updateSelectedTable { Tables.split(it, range) } }) { MergeIcon(it, apart = true) }
+        val rows = surface.tablePart != InkSurfaceView.TablePart.COLUMNS
+        val columns = surface.tablePart != InkSurfaceView.TablePart.ROWS
         ContextMenuButton("Insert", "Insert", width = 220.dp, icon = { tint -> SymIcon(Sym.Add, size = 20.dp, tint = tint) }) { close ->
-            OiMenuItem("Row above", Sym.ArrowUpward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.top) }; close() })
-            OiMenuItem("Row below", Sym.ArrowDownward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.bottom + 1) }; close() })
-            OiMenuItem("Column left", Sym.ArrowBack, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.left) }; close() })
-            OiMenuItem("Column right", Sym.ArrowForward, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.right + 1) }; close() })
+            if (rows) OiMenuItem("Row above", Sym.ArrowUpward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.top) }; close() })
+            if (rows) OiMenuItem("Row below", Sym.ArrowDownward, onClick = { surface.updateSelectedTable { Tables.insertRow(it, range.bottom + 1) }; close() })
+            if (columns) OiMenuItem("Column left", Sym.ArrowBack, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.left) }; close() })
+            if (columns) OiMenuItem("Column right", Sym.ArrowForward, onClick = { surface.updateSelectedTable { Tables.insertColumn(it, range.right + 1) }; close() })
         }
         ContextMenuButton("Delete", "Delete", width = 220.dp, icon = { tint -> SymIcon(Sym.DeleteSweep, size = 20.dp, tint = tint) }) { close ->
-            OiMenuItem(
+            if (rows) OiMenuItem(
                 if (range.bottom > range.top) "Delete rows" else "Delete row", Sym.DeleteSweep, danger = true,
                 enabled = range.bottom - range.top + 1 < table.rows,
                 onClick = { surface.updateSelectedTable { Tables.deleteRows(it, range.top, range.bottom) }; surface.selectWholeTable(); close() },
             )
-            OiMenuItem(
+            if (columns) OiMenuItem(
                 if (range.right > range.left) "Delete columns" else "Delete column", Sym.Delete, danger = true,
                 enabled = range.right - range.left + 1 < table.cols,
                 onClick = { surface.updateSelectedTable { Tables.deleteColumns(it, range.left, range.right) }; surface.selectWholeTable(); close() },
             )
         }
         ContextSymButton(Sym.FormatClear, "Clear text") { cells { it.copy(text = "") } }
+    }
+}
+
+/** Two cells becoming one, or one becoming two ([apart]): a box with arrows inwards or outwards. */
+@Composable
+private fun MergeIcon(color: Color, apart: Boolean) {
+    Canvas(Modifier.size(20.dp)) {
+        val s = size.width
+        val w = 1.6.dp.toPx()
+        drawRoundRect(color, Offset(s * 0.06f, s * 0.2f), Size(s * 0.88f, s * 0.6f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = Stroke(w))
+        if (apart) drawLine(color, Offset(s / 2, s * 0.2f), Offset(s / 2, s * 0.8f), w)
+        for (side in listOf(-1f, 1f)) {
+            val tip = s / 2 + side * s * (if (apart) 0.32f else 0.08f)
+            val back = tip + side * s * (if (apart) -0.12f else 0.12f)
+            drawLine(color, Offset(tip, s / 2), Offset(back, s * 0.38f), w)
+            drawLine(color, Offset(tip, s / 2), Offset(back, s * 0.62f), w)
+        }
     }
 }
 
