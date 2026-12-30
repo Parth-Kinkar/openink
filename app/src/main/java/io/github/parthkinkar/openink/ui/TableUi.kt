@@ -213,31 +213,20 @@ private fun NoneDot(selected: Boolean, onClick: () -> Unit) {
 /** The table tool's card: preview, headers, columns and rows, border width and colour, fill. */
 @Composable
 internal fun TableSettingsContent(style: TableStyle, onStyle: (TableStyle) -> Unit) {
-    var pickingBorder by remember { mutableStateOf(false) }
-    var pickingFill by remember { mutableStateOf(false) }
     TablePreview(style)
     SwitchRow("Header column", on = style.headerColumn) { onStyle(style.copy(headerColumn = it)) }
     SwitchRow("Header row", on = style.headerRow) { onStyle(style.copy(headerRow = it)) }
     SettingRow("Columns", strong = false) { CountStepper(style.cols) { onStyle(style.copy(cols = it)) } }
     SettingRow("Rows", strong = false) { CountStepper(style.rows) { onStyle(style.copy(rows = it)) } }
     LabelValueRow("Border width", points(style.borderWidth))
-    OiSlider(style.borderWidth / 6f, { onStyle(style.copy(borderWidth = (it * 12).roundToInt() / 2f)) }, Modifier.fillMaxWidth(), steps = 11)
-    // Border and fill: inline rows of the user's palettes, each with its pencil (edit) button.
-    CardLabel("Border colour")
-    val border = Color(style.borderArgb)
-    CardColours(
-        LocalPalettes.current.colors(PaletteId.TABLE_BORDER), border,
-        onPick = { onStyle(style.copy(borderArgb = it.toArgb())) }, onWheel = { pickingBorder = true }, edit = PaletteId.TABLE_BORDER,
+    fun width(steps: Int) = onStyle(style.copy(borderWidth = steps.coerceIn(0, 12) / 2f))
+    val steps = (style.borderWidth * 2).roundToInt()
+    StepSlider(
+        style.borderWidth / 6f, { width((it * 12).roundToInt()) }, onMinus = { width(steps - 1) }, onPlus = { width(steps + 1) },
+        minusEnabled = steps > 0, plusEnabled = steps < 12, steps = 11, minusLabel = "Thinner", plusLabel = "Thicker",
     )
-    CardLabel("Fill colour")
-    val fill = style.fillArgb?.let { Color(it) }
-    CardColours(
-        LocalPalettes.current.colors(PaletteId.TABLE_FILL), fill,
-        onPick = { onStyle(style.copy(fillArgb = it.toArgb())) }, onWheel = { pickingFill = true }, edit = PaletteId.TABLE_FILL,
-        leading = { NoColourDot(selected = fill == null, size = 28.dp) { onStyle(style.copy(fillArgb = null)) } },
-    )
-    if (pickingBorder) ColorPickerDialog(Color(style.borderArgb), onPick = { onStyle(style.copy(borderArgb = it.toArgb())) }, onDismiss = { pickingBorder = false }, title = "Border colour")
-    if (pickingFill) ColorPickerDialog(style.fillArgb?.let { Color(it) } ?: TableFills.first(), onPick = { onStyle(style.copy(fillArgb = it.toArgb())) }, onDismiss = { pickingFill = false }, title = "Fill colour")
+    CardColourBlock("Border colour", Color(style.borderArgb), PaletteId.TABLE_BORDER) { if (it != null) onStyle(style.copy(borderArgb = it.toArgb())) }
+    CardColourBlock("Fill colour", style.fillArgb?.let { Color(it) }, PaletteId.TABLE_FILL, none = true) { onStyle(style.copy(fillArgb = it?.toArgb())) }
 }
 
 /** "− 3 +" in a `field` pill. */
@@ -303,10 +292,18 @@ internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () 
     ContextBar {
         ContextButton("Lasso the table", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
         ContextDivider()
-        ColourButton("Border colour", TableBorderColors, current = table.borderArgb, edit = PaletteId.TABLE_BORDER, onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } }) {
+        ColourButton(
+            "Border colour", TableBorderColors, current = table.borderArgb, edit = PaletteId.TABLE_BORDER,
+            onOpacity = { argb, done -> surface.previewSelectedTable { it.copy(borderArgb = argb) }; if (done) surface.endTablePreview(commit = true) },
+            onPick = { c -> surface.updateSelectedTable { it.copy(borderArgb = c ?: it.borderArgb) } },
+        ) {
             Box(Modifier.size(20.dp).border(4.dp, Color(table.borderArgb), CircleShape))
         }
-        ColourButton("Fill colour", TableFills, current = table.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } }) { tint ->
+        ColourButton(
+            "Fill colour", TableFills, current = table.fillArgb, none = true, edit = PaletteId.TABLE_FILL,
+            onOpacity = { argb, done -> surface.previewSelectedTable { it.copy(fillArgb = argb) }; if (done) surface.endTablePreview(commit = true) },
+            onPick = { c -> surface.updateSelectedTable { it.copy(fillArgb = c) } },
+        ) { tint ->
             SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
         }
         SliderButton(

@@ -74,6 +74,16 @@ internal class Palettes(private val repo: SettingsRepository?) {
     }
 
     fun reset(id: PaletteId) = set(id, id.defaults)
+
+    /** The last colours chosen in the colour picker, newest first, solid. */
+    var recents: List<Int> by mutableStateOf(repo?.state?.value?.recentColors.orEmpty())
+        private set
+
+    /** [argb] was chosen in the colour picker. */
+    fun used(argb: Int) {
+        recents = ColorValues.used(recents, argb)
+        repo?.setRecentColors(recents)
+    }
 }
 
 internal val LocalPalettes = compositionLocalOf { Palettes(null) }
