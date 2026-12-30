@@ -1,8 +1,10 @@
 package io.github.parthkinkar.openink.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +23,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.parthkinkar.openink.OpeninkApp
@@ -395,6 +398,7 @@ private fun WiredCard(ui: FocusTimerUi, onClose: () -> Unit) {
         onAddOwnSound = { a.pickFile() },
         onDismissImportError = { a.focus.library.dismissImportError() },
         onDismissMaxMixHint = { a.focus.dismissMixFull() },
+        onStats = { onClose(); FocusStatsPage.open = true },
     )
     ExactAlarmDialog(a)
 }
@@ -430,6 +434,7 @@ fun FocusCardPopup(open: Boolean, onDismiss: () -> Unit, ui: FocusTimerUi, align
         onAddOwnSound = { a.pickFile() },
         onDismissImportError = { a.focus.library.dismissImportError() },
         onDismissMaxMixHint = { a.focus.dismissMixFull() },
+        onStats = { onDismiss(); FocusStatsPage.open = true },
         alignEnd = alignEnd,
     )
     ExactAlarmDialog(a)
@@ -460,12 +465,22 @@ fun FocusTopButtonWired(compact: Boolean) {
     }
 }
 
+/** Home top bar, beside "Focus": the focus stats. */
+@Composable
+fun StatsTopButton(compact: Boolean) {
+    val c = Oi.colors
+    OiPill({ FocusStatsPage.open = true }, height = if (compact) 44.dp else 46.dp, padding = PaddingValues(start = if (compact) 10.dp else 12.dp, end = if (compact) 12.dp else 14.dp)) {
+        SymIcon(Sym.BarChart, size = 18.dp, tint = c.textMuted)
+        Text("Stats", style = OiType.Button.copy(fontSize = 13.5.sp), color = c.text, maxLines = 1)
+    }
+}
+
 /** Settings → Focus. */
 @Composable
-fun FocusSettingsWired() {
+fun FocusSettingsWired(highlightStats: Boolean = false) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val s by app.focus.settings.collectAsState()
-    val log by app.focus.log.collectAsState()
+    val log by app.focus.history.collectAsState()
     val today = log.days[FocusManager.dayOf(FocusManager.now())] ?: (0 to 0)
     fun set(f: (FocusSettings) -> FocusSettings) = app.focus.updateSettings(f)
     // Without "Alarms & reminders" the end alarm may come late while Openink is closed.
@@ -477,6 +492,12 @@ fun FocusSettingsWired() {
         onPauseOrDispose { }
     }
     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
+    SettingsGroup {
+        SettingsValueChevronRow(
+            "Focus stats", "Time per day, notebook and task, a daily goal and your streak",
+            highlighted = highlightStats, onClick = { FocusStatsPage.open = true },
+        )
+    }
     FocusSettingsSection(
         state = FocusSettingsUi(
             focusMinutes = s.focusMinutes, shortBreakMinutes = s.shortBreakMinutes, longBreakMinutes = s.longBreakMinutes,
@@ -520,7 +541,7 @@ class TaskFocusHook(private val app: OpeninkApp, private val counts: Map<String,
 fun rememberTaskFocus(): TaskFocusHook? {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val s by app.focus.settings.collectAsState()
-    val log by app.focus.log.collectAsState()
+    val log by app.focus.history.collectAsState()
     val ask = rememberFocusNotificationAsk()
     if (!s.linkTasks) return null
     return remember(log, ask) { TaskFocusHook(app, log.tasks, ask) }
@@ -531,7 +552,7 @@ fun rememberTaskFocus(): TaskFocusHook? {
 fun focusCounts(): Map<String, Int> {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val s by app.focus.settings.collectAsState()
-    val log by app.focus.log.collectAsState()
+    val log by app.focus.history.collectAsState()
     return remember(s.linkTasks, log) { if (s.linkTasks) log.tasks.mapValues { it.value.first } else emptyMap() }
 }
 

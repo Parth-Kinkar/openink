@@ -262,6 +262,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             if (b.right < left || b.left > right || b.bottom < top || b.top > bottom) null else access(key, tile)
         }
 
+    override fun textGuideAt(docX: Float, docY: Float) = PagePainter.textGuide(style, page = false, nearY = docY)
+
     override fun printedLinesAt(docX: Float, docY: Float) = PagePainter.printedLines(style, page = false, nearY = docY)
 
     override fun allRegionKeys(): List<String> = tiles.keys.toList()
@@ -293,11 +295,11 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     override fun drawContent(canvas: Canvas) {
         val night = nightOn(style.paperArgb)
         visibleDocRect(visible)
-        NightMode.draw(canvas, night) {
-            canvas.drawColor(style.paperArgb)
+        NightMode.drawPaper(canvas, night, style) { paper ->
+            canvas.drawColor(paper.paperArgb)
             val save = canvas.save()
             canvas.concat(docToScreen)
-            PagePainter.drawPattern(canvas, style, visible, scale)
+            PagePainter.drawPattern(canvas, paper, visible, scale)
             canvas.restoreToCount(save)
         }
         val save = canvas.save()

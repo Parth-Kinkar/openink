@@ -136,7 +136,7 @@ data class AppSettings(
     val hoverDelayMs: Int = 500,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
     val nightInvertPictures: Boolean = false,
-    /** Night mode shows light paper pure black instead of dark grey. */
+    /** Night mode shows light paper, and the area around the pages, pure black instead of dark grey. */
     val nightBlackPaper: Boolean = false,
     /** The dark app theme on true black instead of charcoal. */
     val pureBlack: Boolean = false,

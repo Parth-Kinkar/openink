@@ -357,6 +357,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    io.github.parthkinkar.openink.ui.FocusStatsHost()
                 }
                 }
             }

@@ -1,3 +1,14 @@
+# 2.27.0
+- Shapes: 34 of them now, and you can change any shape after drawing it. Tap it and pull its dots, or change its colours, fill and lines. Dashed red lines show when it lines up with something. Made by SixEyedVixen on GitHub, thank you!
+- Link anything: pick ink, a shape or a picture with the lasso and link it to a page, a place, another notebook or a web address. Also by SixEyedVixen
+- Choose what the eraser removes and what the lasso picks up, such as only the highlighter. Also by SixEyedVixen
+- Two quick taps on a tool open its settings, right at the tool. Also by SixEyedVixen
+- Pages bar: tap Pages for page pictures beside the paper. Tap one to go there, hold it or hover the pen above it to see it larger, and add, copy or delete pages from there. Made by ankitchanki on GitHub, thank you!
+- Very full notes scroll and zoom smoothly and need far less memory. Most Android 14 devices don't get this yet
+- Uninstalling: Android now offers to keep your notes on the tablet. Tick Keep app data in its dialog. An idea from ankitchanki
+- Fixed: a shape you cut with the eraser keeps its curves
+- If you sync, update all your devices: Openink 2.26.0 and older show the new shapes as rectangles, and keep them that way if you edit the page there
+
 # 2.26.0
 - Fixed: on Android 10, notes with writing in them closed the app when you opened them, and so did ticking a task. Your notes were never damaged and open normally again. Thanks to StevenFlorezMedina on GitHub for the report and for testing the fix!
 - Write on sticky notes with the pen: the ink belongs to the note and moves, folds and resizes with it. Write and Type at the note's top switch between pen and keyboard. Made by ankitchanki on GitHub, thank you!

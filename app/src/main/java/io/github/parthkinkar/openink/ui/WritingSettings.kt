@@ -64,6 +64,7 @@ internal fun WritingSettings(category: SettingsCategory, settings: AppSettings, 
             SettingsCategory.PEN_ERASER -> PenEraserSettings(settings, repo, highlightedId)
             SettingsCategory.HOVER_TAPS -> HoverTapsSettings(settings, repo, highlightedId)
             SettingsCategory.TABS_SCROLLING -> TabsScrollingSettings(settings, repo, highlightedId)
+            SettingsCategory.FONTS -> FontsSettings(highlightedId)
             SettingsCategory.HANDWRITING -> {
                 Box(Modifier.flashScrollTarget(highlightedId?.startsWith("hw_") == true)) { HandwritingSettingsCard(settings) }
                 // Switched off, the card itself says what switching it on does.
@@ -94,9 +95,9 @@ private fun AppearanceSettings(settings: AppSettings, repo: SettingsRepository, 
         SwitchRow("appearance_awake", lit, "Keep the screen awake", "While a notebook is open. Uses more battery.", settings.keepScreenOn, repo::setKeepScreenOn)
     }
     Section("Night mode") {
-        SwitchRow("appearance_darken_pics", lit, "Darken pictures in night mode", "Imported PDFs always darken with the page.", settings.nightInvertPictures, repo::setNightInvertPictures)
+        SwitchRow("appearance_night_black", lit, "Pure black night mode", "Black pages and background instead of dark grey.", settings.nightBlackPaper, repo::setNightBlackPaper)
         SettingsInsetRule()
-        SwitchRow("appearance_night_black", lit, "Black background in night mode", "Black pages instead of dark grey.", settings.nightBlackPaper, repo::setNightBlackPaper)
+        SwitchRow("appearance_darken_pics", lit, "Darken pictures in night mode", "Imported PDFs always darken with the page.", settings.nightInvertPictures, repo::setNightInvertPictures)
     }
 }
 
@@ -140,7 +141,7 @@ private fun PenEraserSettings(settings: AppSettings, repo: SettingsRepository, l
     SettingsGroup {
         SwitchRow("notebooks_pressure", lit, "Pressure", "The ballpoint pen draws thicker when pressed. Set how much on its card.", settings.penPressure, repo::setPenPressure)
         SettingsInsetRule()
-        SwitchRow("notebooks_hold_straight", lit, "Hold to straighten", "Keep the pen still at the end of a line and it turns straight, with its angle beside it.", settings.holdToStraighten, repo::setHoldToStraighten)
+        SwitchRow("notebooks_hold_straight", lit, "Hold to draw shapes", "Keep the pen still at the end: a line turns straight, and a rough circle, box, triangle, hexagon or arrow turns neat.", settings.holdToStraighten, repo::setHoldToStraighten)
         SettingsInsetRule()
         SwitchRow("notebooks_scribble_erase", lit, "Scribble to erase", "Scribble over writing with the pen to erase it.", settings.scribbleToErase, repo::setScribbleToErase)
         SettingsInsetRule()

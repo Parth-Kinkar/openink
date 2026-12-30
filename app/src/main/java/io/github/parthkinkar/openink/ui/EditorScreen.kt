@@ -50,6 +50,8 @@ import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.TriangleAngles
 import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
+import io.github.parthkinkar.openink.canvas.OwnFonts
+import io.github.parthkinkar.openink.canvas.TextFit
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.TextElement
@@ -231,12 +233,14 @@ private object ToolMemory {
         favouritePens = FavouritePen.fromJson(o.optJSONArray("favouritePens"))
         o.optJSONObject("text")?.let { t ->
             textStyle = TextStyleChoice(
-                font = TextFont.of(t.optString("font")),
+                font = t.optString("font", TextFont.SANS.name),
                 size = t.optInt("size", DEFAULT_TEXT_SIZE),
                 bold = t.optBoolean("bold"), italic = t.optBoolean("italic"),
                 underline = t.optBoolean("underline"), strike = t.optBoolean("strike"),
                 align = t.optString("align", "LEFT"),
                 backgroundArgb = if (t.has("background")) t.getInt("background") else null,
+                lineSpacing = t.optDouble("lineSpacing", 1.0).toFloat().coerceIn(0.8f, 3f), wordSpacing = t.optDouble("wordSpacing", 0.0).toFloat().coerceIn(0f, 1f),
+                letterSpacing = t.optDouble("letterSpacing", 0.0).toFloat().coerceIn(-0.05f, 0.5f), snap = t.optBoolean("snap"),
             )
             if (t.has("color")) textColor = Color(t.getInt("color"))
         }
@@ -329,7 +333,9 @@ private object ToolMemory {
             .put("fx", ruler.fx.toDouble()).put("fy", ruler.fy.toDouble()).put("angle", ruler.angle.toDouble())
             .put("protractor", ruler.protractorDp.toDouble()).put("triangleSize", ruler.triangleDp.toDouble()))
         .put("text", JSONObject()
-            .put("font", textStyle.font.name).put("size", textStyle.size)
+            .put("font", textStyle.font).put("size", textStyle.size)
+            .put("lineSpacing", textStyle.lineSpacing.toDouble()).put("wordSpacing", textStyle.wordSpacing.toDouble())
+            .put("letterSpacing", textStyle.letterSpacing.toDouble()).put("snap", textStyle.snap)
             .put("bold", textStyle.bold).put("italic", textStyle.italic)
             .put("underline", textStyle.underline).put("strike", textStyle.strike)
             .put("align", textStyle.align)
@@ -681,6 +687,28 @@ fun EditorScreen(
     // ---- Text boxes typed right on the page ----------------------------------------------------
     val keyboard = LocalSoftwareKeyboardController.current
 
+    /** A box in document coordinates, on the paper's lines if it snaps. */
+    fun onLines(e: TextElement, tapped: Boolean = false) = TextFit.snapped(e, surface.textGuideAt(e.cx, e.cy - e.height / 2 + 1f), tapped = tapped)
+
+    /** The box that was typed in when the app went to the background (to pick a font file, for example). */
+    var typedBefore by remember { mutableStateOf<String?>(null) }
+
+    // A finger tap on a text box borrows the text tool; the tool before it comes back after typing.
+    var textReturn by remember { mutableStateOf<Tool?>(null) }
+    LaunchedEffect(textEditing == null, typedBefore == null, tool) {
+        if (tool != Tool.TEXT) textReturn = null
+        else if (textEditing == null && typedBefore == null) textReturn?.let { tool = it }
+    }
+
+    /** The box as it is typed now, in document coordinates: its top edge stays, the height follows the text. */
+    fun typedBox(ed: TextEditing, text: String): TextElement {
+        val typed = ed.element.copy(text = text)
+        val h = TextMeasure.height(typed)
+        val shift = (h - typed.height) / 2
+        val a = Math.toRadians(typed.rotation.toDouble())
+        return typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+    }
+
     /** Ends typing: saves the box (an emptied box is removed), as one undo step. */
     fun commitText() {
         val ed = textEditing ?: return
@@ -688,12 +716,7 @@ fun EditorScreen(
         surface.editingElementId = null
         keyboard?.hide()
         val text = textValue.text.trimEnd()
-        val typed = ed.element.copy(text = text)
-        // Keep the top edge where it is; the height follows the text.
-        val h = TextMeasure.height(typed)
-        val shift = (h - typed.height) / 2
-        val a = Math.toRadians(typed.rotation.toDouble())
-        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        val doc = typedBox(ed, text)
         val key = ed.regionKey
         if (ed.original != null && key != null) {
             val (ox, oy) = surface.regionOrigin(key) ?: return
@@ -713,7 +736,8 @@ fun EditorScreen(
         val blank = textStyle.applyTo(TextElement(newId(), 0f, 0f, w, 0f, 0f, "", DEFAULT_TEXT_SIZE.toFloat(), textColor.toArgb()))
         val h = TextMeasure.height(blank)
         textValue = TextFieldValue("")
-        textEditing = TextEditing(blank.copy(cx = left + w / 2, cy = top + h / 2, height = h), null, null)
+        typedBefore = null
+        textEditing = TextEditing(onLines(blank.copy(cx = left + w / 2, cy = top + h / 2, height = h), tapped = true), null, null)
     }
 
     fun editExistingText(key: String, e: TextElement) {
@@ -723,7 +747,28 @@ fun EditorScreen(
         textColor = Color(e.colorArgb)
         textEditing = TextEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
         surface.editingElementId = e.id
+        typedBefore = null
     }
+
+    /** A change in the text bar or card: for new boxes, and the one being typed in. */
+    fun changeTextStyle(s: TextStyleChoice) {
+        // Picking a font file closed the box: the new font is still meant for it.
+        val before = typedBefore
+        if (textEditing == null && before != null && s.font != textStyle.font && OwnFonts.idOf(s.font) != null) {
+            surface.visibleText(before)?.let { (key, e) ->
+                editExistingText(key, e)
+                textStyle = textStyle.copy(font = s.font)
+                textEditing = textEditing?.let { it.copy(element = onLines(textStyle.applyTo(it.element))) }
+                typedBefore = null
+                return
+            }
+        }
+        typedBefore = null
+        textStyle = s
+        textEditing = textEditing?.let { it.copy(element = onLines(s.applyTo(it.element))) }
+    }
+
+    LaunchedEffect(surface) { app.fonts.looks.collect { surface.fontsChanged() } }
 
     // ---- Sticky notes, typed right on the page ---------------------------------------------------
 
@@ -889,8 +934,15 @@ fun EditorScreen(
         surface.onNoteTypingDone = { commitSticky() }
         surface.onFingerOnNote = { key, note ->
             commitTyping()
-            if (tool != Tool.STICKY) { stickyReturn = tool; tool = Tool.STICKY }
+            if (tool != Tool.STICKY) { stickyReturn = textReturn ?: tool; tool = Tool.STICKY }
             editExistingSticky(key, note)
+        }
+        surface.textInTyping = { textEditing?.let { typedBox(it, textValue.text) } }
+        surface.onTextTypingDone = { commitText() }
+        surface.onFingerOnText = { key, box ->
+            commitTyping()
+            if (tool != Tool.TEXT) { textReturn = stickyReturn ?: tool; tool = Tool.TEXT }
+            editExistingText(key, box)
         }
     }
 
@@ -967,7 +1019,7 @@ fun EditorScreen(
     }
     val commitTextNow by rememberUpdatedState(::commitTyping)
     // Finish typing when switching tools, going view-only, or leaving.
-    LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) commitText() }
+    LaunchedEffect(tool, viewOnly) { if (tool != Tool.TEXT || viewOnly) { commitText(); typedBefore = null } }
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.STICKY || viewOnly) commitSticky() }
     LaunchedEffect(tool, viewOnly) { surface.clearTextSelection() }
     // The other notebook is in use now: what was going on here is finished.
@@ -1199,7 +1251,7 @@ fun EditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); surface.landInk(); session.flush(); saveViewNow(); app.recordings.pause() }
+            if (event == Lifecycle.Event.ON_STOP) { typedBefore = textEditing?.element?.id ?: typedBefore; commitTextNow(); surface.landInk(); session.flush(); saveViewNow(); app.recordings.pause() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -1328,8 +1380,9 @@ fun EditorScreen(
     }
     SideEffect {
         surface.onPenAfterNote = {
-            val back = stickyReturn
-            if (stickyEditing == null || back == null) false else {
+            val back = if (tool == Tool.TEXT) textReturn else stickyReturn.takeIf { stickyEditing != null }
+            if (back == null) false else {
+                commitText()
                 commitSticky()
                 tool = back
                 // The canvas needs them for this touch already; the effect above comes after it.
@@ -1375,7 +1428,8 @@ fun EditorScreen(
     val nightShown = viewportTick.let { nightMode && !surface.currentPaperDark() }
     LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
         session.nightMode = nightMode
-        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper)
+        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper, InksOnDark)
+        NightLook.changes++
         viewportTick++ // what's being typed changes its colours too
     }
 
@@ -1456,11 +1510,15 @@ fun EditorScreen(
     }
     // Around the pages: the same colour as the library's background.
     val deskColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
-    LaunchedEffect(surface, darkUi, deskColor, nightMode) {
+    LaunchedEffect(surface, darkUi, deskColor, nightMode, settings.nightBlackPaper) {
         (surface as? PagedCanvasView)?.apply {
             // A light desk around dark pages would glare, so night mode darkens it in light app mode too.
             darkDesk = darkUi || nightMode
-            deskArgb = if (nightMode && !darkUi) NightMode.DESK else deskColor
+            deskArgb = when {
+                nightMode && settings.nightBlackPaper -> NightMode.BLACK_DESK
+                nightMode && !darkUi -> NightMode.DESK
+                else -> deskColor
+            }
         }
     }
     LaunchedEffect(surface, notesHidden) { surface.notesHidden = notesHidden }
@@ -1638,7 +1696,7 @@ fun EditorScreen(
         .let { now -> favouritePens.firstOrNull { now == it.copy(colorArgb = Color(it.colorArgb).inPalette(light, dark, palette).toArgb()) } ?: now }
     /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
     fun toolbarStateFor(shown: Tool, rulerBar: Boolean) = ToolbarState(
-        tool = shown, onTool = { tool = it }, penErasing = penErasing,
+        tool = shown, onTool = { if (it == Tool.TEXT) textReturn = null; tool = it }, penErasing = penErasing,
         color = colors.getValue(colorKindOf(shown)), onColor = { colors = colors + (colorKindOf(shown) to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
@@ -1689,7 +1747,7 @@ fun EditorScreen(
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
         textStyle = textStyle,
-        onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
+        onTextStyle = ::changeTextStyle,
         onTextChecklist = if (textEditing == null) null else ({
             val t = io.github.parthkinkar.openink.tasks.Checklist.toggle(textValue.text)
             textValue = TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length))
@@ -1875,11 +1933,17 @@ fun EditorScreen(
     // The notebook in use is on top, so its bars can reach over the other one.
     Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)) {
       // Everything placed by the page: in this pane's part of the screen (the canvas is under it).
-      Box(
-          Modifier.absoluteOffset { area.rect.topLeft }
+      StylusPreviewHost(
+          modifier = Modifier.absoluteOffset { area.rect.topLeft }
               .size(with(density) { area.rect.width.toDp() }, with(density) { area.rect.height.toDp() })
               .clipToBounds()
               .then(if (active && !pane.single) Modifier.border(1.5.dp, Oi.colors.primary.copy(alpha = 0.55f)) else Modifier),
+          railPreviewBounds = if (railDrawn) PreviewBounds(
+              left = railEnd.value, top = railTop.value,
+              right = (paneWidth - railBarChrome.right).value,
+              bottom = (paneHeight - railBottom).value,
+          ) else null,
+          railHost = true,
       ) {
         if (!loaded) {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -2250,7 +2314,10 @@ fun EditorScreen(
                 // Enter in a checklist starts the next checkbox line.
                 textValue = io.github.parthkinkar.openink.tasks.Checklist.continueOnEnter(textValue.text, v.text, v.selection.start)
                     ?.let { (t, cur) -> TextFieldValue(t, androidx.compose.ui.text.TextRange(cur)) } ?: v
-            }, viewportTick)
+            }, viewportTick) { side, width ->
+                val e = ed.element.copy(text = textValue.text)
+                textEditing = ed.copy(element = TextFit.widened(e, side, TextFit.onColumn(e, side, width, surface.textGuideAt(e.cx, e.cy - e.height / 2 + 1f))))
+            }
             // Keep it above the on-screen keyboard.
             val imeBottom = WindowInsets.ime.getBottom(density)
             LaunchedEffect(imeBottom, ed.element.id) {

@@ -10,9 +10,11 @@ import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.storage.NotebookZip
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.afterSaves
+import io.github.parthkinkar.openink.focus.FocusHistory
 import io.github.parthkinkar.openink.graph.GraphStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
+import io.github.parthkinkar.openink.storage.FontStore
 import io.github.parthkinkar.openink.storage.TemplateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -137,7 +139,9 @@ class SyncEngine(
         pushLibrary(drive)
         syncTasks(drive, dataFiles.firstOrNull { it.props[KIND] == "tasks" })
         syncGraph(drive, dataFiles.firstOrNull { it.props[KIND] == "graph" })
+        syncFocus(drive, dataFiles.firstOrNull { it.props[KIND] == "focus" })
         syncTemplates(drive, dataFiles)
+        syncFonts(drive, dataFiles)
 
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
@@ -324,6 +328,29 @@ class SyncEngine(
         }
     }
 
+    /** The focus sessions of all tablets: one `focus_history.json` in the data folder, merged like the to-do list. */
+    private suspend fun syncFocus(drive: DriveApi, remote: DriveApi.DFile?) {
+        val focus = app.focus
+        if (remote != null && remote.md5 != st.focusMd5) {
+            val parsed = FocusHistory.from(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { focus.mergeHistory(parsed) }
+            st.focusMd5 = remote.md5
+            val now = focus.history.value
+            if (now.sameAs(parsed)) st.pushedFocusRev = now.rev
+            save()
+        }
+        val current = focus.history.value
+        if (remote == null && current.isEmpty) return
+        if (remote == null || current.rev != st.pushedFocusRev) {
+            val tmp = temp("focus_history.json").apply { writeText(current.json().toString()) }
+            val uploaded = drive.upload(tmp, "focus_history.json", "application/json", st.dataId!!, mapOf(KIND to "focus"), remote?.id)
+            tmp.delete()
+            st.focusMd5 = uploaded.md5
+            st.pushedFocusRev = current.rev
+            save()
+        }
+    }
+
     /**
      * The user's own page templates: the list in `templates.json`, merged like the graph's choices,
      * and a PDF per background, which never changes. Backgrounds go up before the list that names them.
@@ -364,6 +391,47 @@ class SyncEngine(
             tmp.delete()
             st.templatesMd5 = uploaded.md5
             st.pushedTemplatesRev = current.rev
+            save()
+        }
+    }
+
+    /** The user's own fonts: like the templates, a list in `fonts.json` and the fonts' files, which never change. */
+    private suspend fun syncFonts(drive: DriveApi, dataFiles: List<DriveApi.DFile>) {
+        val store = app.fonts
+        val remote = dataFiles.firstOrNull { it.props[KIND] == "fonts" }
+        val files = dataFiles.filter { it.props[KIND] == "font" }.mapNotNull { f -> f.props["fontId"]?.let { it to f } }.toMap()
+        if (remote != null && remote.md5 != st.fontsMd5) {
+            val parsed = FontStore.parse(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { store.merge(parsed) }
+            st.fontsMd5 = remote.md5
+            if (FontStore.toJson(store.state.value).toString() == FontStore.toJson(parsed).toString()) st.pushedFontsRev = store.state.value.rev
+            save()
+        }
+        val current = store.state.value
+        if (remote == null && current.fonts.isEmpty() && current.deleted.isEmpty()) return
+        for (name in current.fonts.flatMap { it.files }) {
+            val file = store.file(name)
+            val there = files[name]
+            if (file.exists()) {
+                if (there == null) drive.upload(file, file.name, "application/octet-stream", st.dataId!!, mapOf(KIND to "font", "fontId" to name), null)
+            } else if (there != null) {
+                val part = File(file.path + ".part").apply { parentFile?.mkdirs() }
+                try {
+                    drive.download(there.id, part)
+                    part.renameTo(file)
+                } finally {
+                    part.delete()
+                }
+                store.arrived()
+            }
+        }
+        for ((name, f) in files) if (name.substringBefore('-') in current.deleted) ignoreMissing { drive.trash(f.id) }
+        if (remote == null || current.rev != st.pushedFontsRev) {
+            val tmp = temp("fonts.json").apply { writeText(FontStore.toJson(current).toString()) }
+            val uploaded = drive.upload(tmp, "fonts.json", "application/json", st.dataId!!, mapOf(KIND to "fonts"), remote?.id)
+            tmp.delete()
+            st.fontsMd5 = uploaded.md5
+            st.pushedFontsRev = current.rev
             save()
         }
     }

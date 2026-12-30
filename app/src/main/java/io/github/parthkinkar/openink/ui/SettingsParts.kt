@@ -61,6 +61,7 @@ enum class SettingsCategory(
     PEN_ERASER("Pen and eraser", "What the pen and the eraser do on the page", SettingsCategoryGroup.APP_WRITING, Sym.InkPen),
     HOVER_TAPS("Hover and taps", "A pen held above the screen, and taps with several fingers", SettingsCategoryGroup.APP_WRITING, Sym.TouchApp),
     TABS_SCROLLING("Tabs and scrolling", "Moving between notebooks and through long ones", SettingsCategoryGroup.APP_WRITING, Sym.SwapVert),
+    FONTS("Fonts", "Fonts for text boxes and tables", SettingsCategoryGroup.APP_WRITING, Sym.TextFields),
     HANDWRITING("Handwriting & search", "On-device handwriting index and PDF text search", SettingsCategoryGroup.APP_WRITING, Sym.Draw),
     AI("AI", "On-device summaries and bring-your-own-key cloud AI", SettingsCategoryGroup.APP_WRITING, Sym.AutoAwesome),
     DRIVE("Google Drive", "Optional backup and PDF copies in your Drive", SettingsCategoryGroup.SYNC_TOOLS, Sym.CloudDone),
@@ -73,7 +74,7 @@ enum class SettingsCategory(
 /** The sections that are also in the Settings panel inside a notebook, drawn by [WritingSettings] in both places. */
 internal val InNotebookCategories = listOf(
     SettingsCategory.APPEARANCE, SettingsCategory.TOOLBAR, SettingsCategory.PEN_ERASER, SettingsCategory.HOVER_TAPS,
-    SettingsCategory.TABS_SCROLLING, SettingsCategory.HANDWRITING,
+    SettingsCategory.TABS_SCROLLING, SettingsCategory.FONTS, SettingsCategory.HANDWRITING,
 )
 
 /** Sidebar / list item display metadata. */
@@ -155,6 +156,7 @@ internal fun defaultLibraryCredits(): List<String> = listOf(
     "Google ML Kit and Google Play services (Google APIs Terms of Service)",
     "Anthropic Java SDK (MIT)",
     "Inter font (SIL OFL 1.1)",
+    "Google Fonts: each font you download has its own open-source licence (mostly SIL OFL 1.1)",
     "Material Symbols Rounded icons (Apache-2.0)",
 )
 

@@ -6,6 +6,7 @@ import io.github.parthkinkar.openink.canvas.ShapeOutlines
 import io.github.parthkinkar.openink.canvas.ShapePoint
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.audio.InkMark
 import io.github.parthkinkar.openink.storage.ElementCodec
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -80,7 +81,12 @@ class ShapesTest {
             val e = shape(kind, points = if (kind in ShapeOutlines.POINT_KINDS) listOf(-0.5f, 0.5f, 0f, -0.5f, 0.5f, 0.25f) else emptyList()).copy(mirrored = kind == ShapeKind.BRACE)
             assertEquals(listOf(e), ElementCodec.decode(ElementCodec.encode(listOf(e))))
         }
-        assertFalse("files of the old shapes stay as they were", ElementCodec.encode(listOf(shape(ShapeKind.RECTANGLE))).let { "points" in it || "mirrored" in it })
+        val held = shape(ShapeKind.LINE).copy(byPen = true)
+        assertEquals("drawn with the pen", listOf(held), ElementCodec.decode(ElementCodec.encode(listOf(held))))
+        assertFalse("no recording, nothing about one", "record" in ElementCodec.encode(listOf(held)))
+        val spoken = held.copy(moment = InkMark("rec-1", 12_345L))
+        assertEquals("drawn during a recording", listOf(spoken), ElementCodec.decode(ElementCodec.encode(listOf(spoken))))
+        assertFalse("files of the old shapes stay as they were", ElementCodec.encode(listOf(shape(ShapeKind.RECTANGLE))).let { "points" in it || "mirrored" in it || "byPen" in it })
     }
 
     @Test fun flippedShapesAreMirrorImages() {

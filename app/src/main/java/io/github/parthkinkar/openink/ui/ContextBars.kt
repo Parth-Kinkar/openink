@@ -216,7 +216,10 @@ private fun PillRoundButton(sym: String, label: String, selected: Boolean, onCli
 @Composable
 internal fun ColourRowPopover(
     expanded: Boolean, onDismiss: () -> Unit, colors: List<Color>, current: Int?, none: Boolean = false,
-    night: Boolean = false, edit: PaletteId? = null, onPick: (Int?) -> Unit,
+    night: Boolean = false, edit: PaletteId? = null,
+    /** Shows a slider for how opaque the colour is: called while sliding and, with true, at the end. The popover then stays open for it. */
+    onOpacity: ((Int, Boolean) -> Unit)? = null,
+    onPick: (Int?) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val c = Oi.colors
@@ -224,6 +227,11 @@ internal fun ColourRowPopover(
     val list = edit?.let { LocalPalettes.current.colors(it) } ?: colors
     // Closing the popover ends edit mode.
     val close = { state?.editing = false; onDismiss() }
+    // A new colour is as see-through as the one before.
+    val alpha = if (onOpacity == null) 255 else current?.ushr(24) ?: 255
+    fun faded(argb: Int) = if (onOpacity == null) argb else (argb and 0xFFFFFF) or (alpha shl 24)
+    val solid = if (onOpacity == null) current else current?.let { it or 0xFF000000.toInt() }
+    val picked = { argb: Int -> onPick(faded(argb)); if (onOpacity == null) close() }
     DropdownMenu(
         expanded = expanded, onDismissRequest = close, offset = DpOffset(0.dp, 6.dp),
         shape = RoundedCornerShape(20.dp), containerColor = c.card, tonalElevation = 0.dp, shadowElevation = 16.dp,
@@ -232,37 +240,53 @@ internal fun ColourRowPopover(
         Row(Modifier.padding(horizontal = 13.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (none) NoColourDot(selected = current == null && state?.editing != true, size = 28.dp) { if (state?.editing != true) { onPick(null); close() } }
             val wheelButton = @Composable {
-                ColorWheelButton(current?.let { Color(it).inkAt(night) } ?: Color.Unspecified, custom = current != null && list.none { it.toArgb() == current }, size = 28.dp) {
+                ColorWheelButton(solid?.let { Color(it).inkAt(night) } ?: Color.Unspecified, custom = solid != null && list.none { it.toArgb() == solid }, size = 28.dp) {
                     wheel = true; close()
                 }
             }
             if (state != null) {
                 PaletteItems(
-                    state, current?.let { Color(it) }, onPick = { col -> onPick(col.toArgb()); close() },
+                    state, solid?.let { Color(it) }, onPick = { col -> picked(col.toArgb()) },
                     size = 28.dp, dot = 18.dp, night = night, dialog = false,
                     swatch = { col, on, click -> ColorDot(col.inkAt(night), selected = on, size = 28.dp, onClick = click) },
                     wheel = wheelButton,
                 )
             } else {
-                list.forEach { col -> ColorDot(col.inkAt(night), selected = col.toArgb() == current, size = 28.dp) { onPick(col.toArgb()); close() } }
+                list.forEach { col -> ColorDot(col.inkAt(night), selected = col.toArgb() == solid, size = 28.dp) { picked(col.toArgb()) } }
                 wheelButton()
             }
         }
+        if (onOpacity != null && current != null && state?.editing != true) Row(
+            Modifier.padding(start = 16.dp, end = 13.dp, top = 6.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            var at by remember(current) { mutableStateOf(alpha) }
+            Text("Opacity", style = PillLabel, color = c.text, maxLines = 1)
+            OiSlider(
+                (at / 255f - LEAST_OPACITY) / (1f - LEAST_OPACITY),
+                { at = kotlin.math.round((LEAST_OPACITY + it * (1f - LEAST_OPACITY)) * 255).toInt(); onOpacity((current and 0xFFFFFF) or (at shl 24), false) },
+                Modifier.width(150.dp), onDone = { onOpacity((current and 0xFFFFFF) or (at shl 24), true) },
+            )
+            ValuePill("${kotlin.math.round(at / 2.55f).toInt()}%")
+        }
     }
-    if (state != null) PaletteEditDialog(state, current?.let { Color(it) }, night) { onPick(it.toArgb()) }
-    if (wheel) ColorPickerDialog((current?.let { Color(it) } ?: list.first()).inkAt(night), onPick = { onPick(it.pickedAt(night).toArgb()) }, onDismiss = { wheel = false })
+    if (state != null) PaletteEditDialog(state, solid?.let { Color(it) }, night) { onPick(faded(it.toArgb())) }
+    if (wheel) ColorPickerDialog((solid?.let { Color(it) } ?: list.first()).inkAt(night), onPick = { onPick(faded(it.pickedAt(night).toArgb())) }, onDismiss = { wheel = false })
 }
+
+/** Less than this and a colour can't be told from none. */
+private const val LEAST_OPACITY = 0.05f
 
 /** A context button that opens [ColourRowPopover]. */
 @Composable
 internal fun ColourButton(
     label: String, colors: List<Color>, current: Int?, none: Boolean = false, night: Boolean = false,
-    edit: PaletteId? = null, onPick: (Int?) -> Unit, icon: @Composable (Color) -> Unit,
+    edit: PaletteId? = null, onOpacity: ((Int, Boolean) -> Unit)? = null, onPick: (Int?) -> Unit, icon: @Composable (Color) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         ContextButton(label, selected = open, onClick = { open = true }, icon = icon)
-        ColourRowPopover(open, { open = false }, colors, current, none, night, edit, onPick)
+        ColourRowPopover(open, { open = false }, colors, current, none, night, edit, onOpacity, onPick)
     }
 }
 

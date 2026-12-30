@@ -31,6 +31,8 @@ data class FocusSettings(
     val soundVolume: Float = 0.6f,
     /** Whether the timer card's Sound section is open. */
     val soundOpen: Boolean = false,
+    /** Minutes of focus wanted per day, for the stats page; 0 = no goal. */
+    val goalMinutes: Int = 0,
 ) {
 
     fun minutes(phase: FocusPhaseKind) = when (phase) {
@@ -46,7 +48,7 @@ data class FocusSettings(
         .put("autoBreaks", autoStartBreaks).put("autoFocus", autoStartFocus).put("screenOn", keepScreenOn)
         .put("sound", alertSound).put("vibrate", alertVibrate).put("linkTasks", linkTasks)
         .put("mix", JSONArray().apply { mix.forEach { put(JSONObject().put("id", it.id).put("vol", it.volume.toDouble())) } })
-        .put("beat", beatHz).put("soundVolume", soundVolume.toDouble()).put("soundOpen", soundOpen)
+        .put("beat", beatHz).put("soundVolume", soundVolume.toDouble()).put("soundOpen", soundOpen).put("goal", goalMinutes)
 
     companion object {
         fun from(o: JSONObject?): FocusSettings {
@@ -74,7 +76,41 @@ data class FocusSettings(
                 beatHz = o.optInt("beat", d.beatHz).coerceIn(1, 40),
                 soundVolume = o.optDouble("soundVolume", d.soundVolume.toDouble()).toFloat().coerceIn(0f, 1f),
                 soundOpen = o.optBoolean("soundOpen", d.soundOpen),
+                goalMinutes = o.optInt("goal", d.goalMinutes).coerceIn(0, 24 * 60),
             )
+        }
+    }
+}
+
+/**
+ * What the current focus session was used for: when it started and how long (ms) each notebook was
+ * open while the timer ran. [book] = the notebook open now, counted since [since] (0 = not
+ * counting: paused, or no focus). [last] = up to when it's counted. [book] isn't saved: after a
+ * restart no notebook is open until the app says so.
+ */
+data class FocusTrack(
+    val startedAt: Long = 0,
+    val books: Map<String, Long> = emptyMap(),
+    val book: String? = null,
+    val since: Long = 0,
+    val last: Long = 0,
+) {
+    fun began(now: Long) = FocusTrack(now, emptyMap(), book, now, now)
+    fun none() = FocusTrack(book = book)
+
+    /** Counted up to [now], and counting on. */
+    fun settled(now: Long): FocusTrack {
+        val spent = if (since == 0L) 0 else (now - since).coerceAtLeast(0)
+        return copy(books = if (book != null && spent > 0) books + (book to (books[book] ?: 0) + spent) else books, since = now, last = now)
+    }
+
+    fun json() = JSONObject().put("startedAt", startedAt).put("last", last).put("books", JSONObject().apply { books.forEach { (k, v) -> put(k, v) } })
+
+    companion object {
+        fun from(o: JSONObject?): FocusTrack {
+            if (o == null) return FocusTrack()
+            val b = o.optJSONObject("books")
+            return FocusTrack(o.optLong("startedAt"), b?.keys()?.asSequence()?.associateWith { b.optLong(it) }.orEmpty(), last = o.optLong("last"))
         }
     }
 }
@@ -95,6 +131,7 @@ data class FocusState(
     val taskId: String? = null,
     /** When the last phase ended (for the end alert; 0 = none). */
     val endedAt: Long = 0,
+    val track: FocusTrack = FocusTrack(),
 ) {
     val active get() = run != FocusRun.IDLE
 
@@ -108,6 +145,7 @@ data class FocusState(
         .put("phase", phase.name).put("run", run.name).put("endAt", endAt).put("leftMs", leftMs)
         .put("totalMs", totalMs).put("done", done).put("nextBreak", nextBreak.name)
         .put("taskId", taskId ?: JSONObject.NULL).put("endedAt", endedAt)
+        .put("track", track.json())
 
     companion object {
         fun from(o: JSONObject?): FocusState {
@@ -122,6 +160,7 @@ data class FocusState(
                 nextBreak = enumOr(o.optString("nextBreak"), FocusPhaseKind.SHORT_BREAK),
                 taskId = if (o.isNull("taskId")) null else o.optString("taskId").ifEmpty { null },
                 endedAt = o.optLong("endedAt"),
+                track = FocusTrack.from(o.optJSONObject("track")),
             )
         }
 
@@ -129,22 +168,17 @@ data class FocusState(
     }
 }
 
-/** A focus session that ran to its end. */
-data class FinishedFocus(val at: Long, val minutes: Int, val taskId: String?)
+/** A focus session that ended [at]: ran to its end, or was stopped [early]. [books] = seconds per open notebook. */
+data class FinishedFocus(
+    val at: Long, val minutes: Int, val taskId: String?,
+    val start: Long = at - minutes * 60_000L, val books: Map<String, Int> = emptyMap(), val early: Boolean = false,
+)
 
-/** Sessions and minutes, per day ("2026-12-13") and per task; kept for 60 days / all tasks. */
+/** The totals kept before [FocusHistory]: sessions and minutes, per day ("2026-12-13", the last 60) and per task. */
 data class FocusLog(
     val days: Map<String, Pair<Int, Int>> = emptyMap(),
     val tasks: Map<String, Pair<Int, Int>> = emptyMap(),
 ) {
-    fun add(day: String, f: FinishedFocus): FocusLog {
-        val d = days[day] ?: (0 to 0)
-        val nextDays = (days + (day to (d.first + 1 to d.second + f.minutes))).entries
-            .sortedByDescending { it.key }.take(60).associate { it.key to it.value }
-        val nextTasks = f.taskId?.let { id -> val t = tasks[id] ?: (0 to 0); tasks + (id to (t.first + 1 to t.second + f.minutes)) } ?: tasks
-        return FocusLog(nextDays, nextTasks)
-    }
-
     fun json() = JSONObject()
         .put("days", JSONObject().apply { days.forEach { (k, v) -> put(k, JSONArray().put(v.first).put(v.second)) } })
         .put("tasks", JSONObject().apply { tasks.forEach { (k, v) -> put(k, JSONArray().put(v.first).put(v.second)) } })
@@ -171,7 +205,10 @@ object FocusTimer {
 
     private fun runPhase(st: FocusState, phase: FocusPhaseKind, s: FocusSettings, from: Long): FocusState {
         val len = s.lengthMs(phase)
-        return st.copy(phase = phase, run = FocusRun.RUNNING, endAt = from + len, totalMs = len, leftMs = 0)
+        return st.copy(
+            phase = phase, run = FocusRun.RUNNING, endAt = from + len, totalMs = len, leftMs = 0,
+            track = if (phase == FocusPhaseKind.FOCUS) st.track.began(from) else st.track.none(),
+        )
     }
 
     /** Start (idle: the chosen phase), "Start break" (focus done), "Start focus" (break over). */
@@ -184,10 +221,40 @@ object FocusTimer {
     }
 
     fun pause(st: FocusState, now: Long) =
-        if (st.run == FocusRun.RUNNING) st.copy(run = FocusRun.PAUSED, leftMs = st.remainingMs(now), endAt = 0) else st
+        if (st.run == FocusRun.RUNNING) st.copy(
+            run = FocusRun.PAUSED, leftMs = st.remainingMs(now), endAt = 0,
+            track = if (st.phase == FocusPhaseKind.FOCUS) st.track.settled(now).copy(since = 0) else st.track,
+        ) else st
 
     fun resume(st: FocusState, now: Long) =
-        if (st.run == FocusRun.PAUSED) st.copy(run = FocusRun.RUNNING, endAt = now + st.leftMs, leftMs = 0) else st
+        if (st.run == FocusRun.PAUSED) st.copy(
+            run = FocusRun.RUNNING, endAt = now + st.leftMs, leftMs = 0,
+            track = if (st.phase == FocusPhaseKind.FOCUS) st.track.copy(since = now) else st.track,
+        ) else st
+
+    /** [book] is the notebook on screen now (null: the library, or another app). */
+    fun opened(st: FocusState, book: String?, now: Long): FocusState {
+        if (book == st.track.book) return st
+        val counting = st.run == FocusRun.RUNNING && st.phase == FocusPhaseKind.FOCUS
+        return st.copy(track = (if (counting) st.track.settled(minOf(now, st.endAt)) else st.track).copy(book = book))
+    }
+
+    private fun session(st: FocusState, at: Long, minutes: Int, early: Boolean): FinishedFocus {
+        val t = if (st.run == FocusRun.RUNNING) st.track.settled(at) else st.track
+        val start = t.startedAt.takeIf { it in 1..at } ?: (at - minutes * 60_000L)
+        return FinishedFocus(at, minutes, st.taskId, start, t.books.mapValues { (it.value / 1000).toInt() }.filterValues { it > 0 }, early)
+    }
+
+    /**
+     * The time of a focus that's about to be stopped or skipped: whole minutes, from one minute on.
+     * Stopped while paused, it ended when it was paused.
+     */
+    fun stoppedEarly(st: FocusState, now: Long): FinishedFocus? {
+        if (st.phase != FocusPhaseKind.FOCUS || st.run != FocusRun.RUNNING && st.run != FocusRun.PAUSED) return null
+        val minutes = ((st.totalMs - st.remainingMs(now)) / 60_000).toInt()
+        if (minutes < 1) return null
+        return session(st, if (st.run == FocusRun.PAUSED && st.track.last > 0) st.track.last else now, minutes, early = true)
+    }
 
     fun addFive(st: FocusState) = when (st.run) {
         FocusRun.RUNNING -> st.copy(endAt = st.endAt + FIVE_MIN, totalMs = st.totalMs + FIVE_MIN)
@@ -250,7 +317,7 @@ object FocusTimer {
             val at = st.endAt
             ended = st.phase
             st = if (st.phase == FocusPhaseKind.FOCUS) {
-                finished += FinishedFocus(at, ((st.totalMs + 30_000) / 60_000).toInt(), st.taskId)
+                finished += session(st, at, ((st.totalMs + 30_000) / 60_000).toInt(), early = false)
                 val done = st.done + 1
                 val next = breakAfter(done, s)
                 if (s.autoStartBreaks) runPhase(st.copy(done = done), next, s, at)

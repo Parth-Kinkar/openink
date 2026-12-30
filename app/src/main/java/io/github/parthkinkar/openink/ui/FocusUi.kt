@@ -312,6 +312,7 @@ fun FocusTimerPopup(
     onAddOwnSound: () -> Unit = {},
     onDismissImportError: () -> Unit = {},
     onDismissMaxMixHint: () -> Unit = {},
+    onStats: () -> Unit = {},
     alignEnd: Boolean = true,
 ) {
     if (!expanded) return
@@ -354,6 +355,7 @@ fun FocusTimerPopup(
                 onAddOwnSound = onAddOwnSound,
                 onDismissImportError = onDismissImportError,
                 onDismissMaxMixHint = onDismissMaxMixHint,
+                onStats = onStats,
             )
         }
     }
@@ -406,6 +408,7 @@ fun FocusTimerCard(
     onAddOwnSound: () -> Unit = {},
     onDismissImportError: () -> Unit = {},
     onDismissMaxMixHint: () -> Unit = {},
+    onStats: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = Oi.colors
@@ -490,6 +493,10 @@ fun FocusTimerCard(
                 contentAlignment = Alignment.Center,
             ) { SymIcon(Sym.Timer, size = 20.dp, tint = c.onPrimarySoft) }
             Text("Focus timer", style = OiType.Section.copy(fontSize = 16.sp), color = c.text, modifier = Modifier.weight(1f))
+            OiPill(onStats, height = 34.dp, padding = PaddingValues(start = 10.dp, end = 12.dp)) {
+                SymIcon(Sym.BarChart, size = 17.dp, tint = c.textMuted)
+                Text("Stats", style = OiType.Button.copy(fontSize = 13.sp), color = c.text)
+            }
             OiIconButton(Sym.Close, "Close focus timer", onClose, size = 34.dp, iconSize = 18.dp, background = c.field)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))

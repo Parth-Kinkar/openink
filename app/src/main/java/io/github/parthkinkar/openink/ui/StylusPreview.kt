@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,6 +64,8 @@ private class PreviewRequest(
     val title: String,
     val point: Offset,
     val load: suspend () -> ImageBitmap?,
+    val fingerHold: Boolean = false,
+    val rail: Boolean = false,
 )
 
 private class PreviewState {
@@ -68,15 +73,25 @@ private class PreviewState {
         private set
 
     fun enter(request: PreviewRequest) {
-        if (current?.owner !== request.owner) current = request
+        if (current?.owner !== request.owner || current?.fingerHold != request.fingerHold) current = request
     }
 
     fun leave(owner: Any) {
         if (current?.owner === owner) current = null
     }
+
+    fun leaveHover(owner: Any) {
+        if (current?.owner === owner && current?.fingerHold == false) current = null
+    }
+
+    fun leaveRail() {
+        if (current?.rail == true) current = null
+    }
 }
 
 private val LocalPreview = staticCompositionLocalOf<PreviewState?> { null }
+private val LocalRailPreview = staticCompositionLocalOf<PreviewState?> { null }
+private val LocalHoverEnabled = staticCompositionLocalOf { false }
 
 /**
  * Non-interactive overlay in the existing Compose tree (not a focusable Popup).
@@ -87,18 +102,31 @@ private val LocalPreview = staticCompositionLocalOf<PreviewState?> { null }
 @Composable
 internal fun StylusPreviewHost(
     modifier: Modifier = Modifier,
+    railPreviewBounds: PreviewBounds? = null,
+    railHost: Boolean = false,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val settings by app.settings.state.collectAsState()
     val state = remember { PreviewState() }
     var origin by remember { mutableStateOf(Offset.Zero) }
+    DisposableEffect(railPreviewBounds) { onDispose { state.leaveRail() } }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
-        CompositionLocalProvider(LocalPreview provides state.takeIf { settings.hoverPreviews }) { content(this@BoxWithConstraints) }
+        if (railHost) {
+            CompositionLocalProvider(LocalRailPreview provides state, LocalHoverEnabled provides settings.hoverPreviews) {
+                content(this@BoxWithConstraints)
+            }
+        } else {
+            CompositionLocalProvider(LocalPreview provides state, LocalHoverEnabled provides settings.hoverPreviews) {
+                content(this@BoxWithConstraints)
+            }
+        }
         val request = state.current
-        if (request != null) key(request) {
+        val railPlacement = if (request?.rail == true) railPreviewPlacement(maxWidth.value, maxHeight.value, railPreviewBounds) else null
+        if (request != null && (request.fingerHold || settings.hoverPreviews) &&
+            (!request.rail || railPlacement != null)) key(request) {
             val bitmap by produceState<ImageBitmap?>(null, request) {
-                delay(settings.hoverDelayMs.toLong()) // the same as for button names
+                if (!request.fingerHold) delay(settings.hoverDelayMs.toLong()) // the same as for button names
                 value = try {
                     request.load()
                 } catch (e: CancellationException) {
@@ -110,7 +138,7 @@ internal fun StylusPreviewHost(
             bitmap?.let { image ->
                 val localPoint = request.point - origin
                 val density = LocalDensity.current.density
-                val p = previewPlacement(maxWidth.value, maxHeight.value, localPoint.x / density, localPoint.y / density)
+                val p = railPlacement ?: previewPlacement(maxWidth.value, maxHeight.value, localPoint.x / density, localPoint.y / density)
                 val c = Oi.colors
                 val shape = RoundedCornerShape(14.dp)
                 Column(
@@ -133,7 +161,8 @@ internal fun StylusPreviewHost(
 }
 
 /**
- * Listen to non-contact stylus hover only, without consuming any pointer changes.
+ * Non-contact stylus hover consumes no pointer changes. Rail cards may opt in to a
+ * finger hold, leaving normal taps and pre-timeout scrolling to their existing handlers.
  * Press, exit, disposal, or disabling the target clear the preview; ordinary taps
  * and drag-to-reorder continue to use the existing handlers.
  */
@@ -141,18 +170,28 @@ internal fun StylusPreviewHost(
 internal fun Modifier.stylusPreview(
     title: String,
     enabled: Boolean = true,
+    railFingerHold: Boolean = false,
+    contentKey: Any? = Unit,
     load: suspend () -> ImageBitmap?,
 ): Modifier {
-    val host = LocalPreview.current ?: return this
+    val host = (if (railFingerHold) LocalRailPreview.current else LocalPreview.current) ?: return this
+    val hoverEnabled = LocalHoverEnabled.current
     val owner = remember { Any() }
     val currentTitle by rememberUpdatedState(title)
     val currentLoad by rememberUpdatedState(load)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentHover by rememberUpdatedState(hoverEnabled)
+    val currentKey by rememberUpdatedState(contentKey)
     var anchor by remember { mutableStateOf(Offset.Zero) }
-    DisposableEffect(host, owner, enabled) {
+    DisposableEffect(host, owner, enabled, contentKey) {
         onDispose { host.leave(owner) }
     }
-    if (!enabled) return this
-    return this.onGloballyPositioned { anchor = it.positionInRoot() }
+    DisposableEffect(host, owner, hoverEnabled) {
+        onDispose { host.leaveHover(owner) }
+    }
+    // The existing callers still listen to non-contact stylus hover only.
+    if (!railFingerHold && (!enabled || !hoverEnabled)) return this
+    val positioned = this.onGloballyPositioned { anchor = it.positionInRoot() }
         .pointerInput(host, owner) {
             try {
                 awaitPointerEventScope {
@@ -160,18 +199,56 @@ internal fun Modifier.stylusPreview(
                         val event = awaitPointerEvent()
                         val stylus = event.changes.firstOrNull { it.type == PointerType.Stylus && !it.pressed }
                         when {
-                            event.type == PointerEventType.Exit || event.changes.any { it.pressed } ->
-                                host.leave(owner)
-                            stylus != null && host.current?.owner !== owner &&
+                            !currentEnabled || !currentHover || event.type == PointerEventType.Exit || event.changes.any { it.pressed } ->
+                                host.leaveHover(owner)
+                            stylus != null && host.current?.fingerHold != true && host.current?.owner !== owner &&
                                 (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) ->
-                                host.enter(PreviewRequest(owner, currentTitle, anchor + stylus.position, currentLoad))
+                                host.enter(PreviewRequest(owner, currentTitle, anchor + stylus.position, currentLoad, rail = railFingerHold))
                         }
                     }
                 }
             } finally {
+                host.leaveHover(owner)
+            }
+        }
+    if (!railFingerHold) return positioned
+    // Own only a completed finger hold. Until its timeout, do not consume the
+    // down/move/up: the card's clickable and LazyColumn still own tap and scroll.
+    return positioned.pointerInput(host, owner) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            if (down.type != PointerType.Touch || !currentEnabled || currentEvent.changes.count { it.pressed } != 1) return@awaitEachGesture
+            val keyAtDown = currentKey
+            val cancelledBeforeHold = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val finger = event.changes.firstOrNull { it.id == down.id }
+                    if (!currentEnabled || currentKey != keyAtDown || finger == null || !finger.pressed ||
+                        event.changes.count { it.pressed } != 1 ||
+                        finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                    val final = awaitPointerEvent(PointerEventPass.Final)
+                    if (final.changes.any { it.isConsumed }) break
+                }
+                true
+            }
+            if (cancelledBeforeHold == true || !currentEnabled || currentKey != keyAtDown) return@awaitEachGesture
+            host.enter(PreviewRequest(owner, currentTitle, anchor + down.position, currentLoad, fingerHold = true, rail = true))
+            // From this point the gesture is a preview, never a page jump, even
+            // when an edit, resize or failed render clears the image before lift.
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val finger = event.changes.firstOrNull { it.id == down.id }
+                    event.changes.forEach { it.consume() }
+                    if (!currentEnabled || currentKey != keyAtDown || finger == null || !finger.pressed ||
+                        event.changes.count { it.pressed } != 1 ||
+                        (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) host.leave(owner)
+                } while (event.changes.any { it.pressed })
+            } finally {
                 host.leave(owner)
             }
         }
+    }
 }
 
 // One bounded rendering queue for notebook hover previews. Never hold the shared disk

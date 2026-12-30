@@ -31,6 +31,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -218,9 +219,14 @@ object ElementPainter {
 
     private fun drawText(canvas: Canvas, box: RectF, e: TextElement, hiddenWords: Collection<IntRange>) {
         e.backgroundArgb?.let { canvas.drawRect(box, Paint().apply { color = it }) }
-        val layout = TextMeasure.layout(e, box.width(), hiddenWords)
+        val layout = TextMeasure.boxLayout(e, box.width(), hiddenWords)
         canvas.save()
-        canvas.clipRect(box)
+        // Tight lines let the last one's tails reach out of the box a little.
+        val out = if (TextMeasure.plain(e)) 0f else e.fontSize / 2
+        // In Sans, because its own font isn't here, the text can need more lines than the box has: show them all.
+        val fontMissing = OwnFonts.idOf(e.font) != null && OwnFonts.typeface(e.font) == null
+        val bottom = if (fontMissing) maxOf(box.bottom, box.top + layout.height + 2 * TextMeasure.PAD) else box.bottom
+        canvas.clipRect(box.left - out, box.top - out, box.right + out, bottom + out)
         canvas.translate(box.left + TextMeasure.PAD, box.top + TextMeasure.PAD)
         layout.draw(canvas)
         canvas.restore()
@@ -459,15 +465,12 @@ object TextMeasure {
     const val DEFAULT_WIDTH = 240f
     const val MIN_WIDTH = 24f
 
-    fun typeface(e: TextElement): Typeface {
-        val style = when {
-            e.bold && e.italic -> Typeface.BOLD_ITALIC
-            e.bold -> Typeface.BOLD
-            e.italic -> Typeface.ITALIC
-            else -> Typeface.NORMAL
-        }
-        return Typeface.create(Typeface.create(TextFont.of(e.font).family, Typeface.NORMAL), style)
-    }
+    fun typeface(e: TextElement): Typeface = typeface(e.font, e.bold, e.italic)
+
+    fun typeface(font: String, bold: Boolean, italic: Boolean): Typeface = Typeface.create(
+        OwnFonts.typeface(font) ?: Typeface.create(TextFont.of(font).family, Typeface.NORMAL),
+        (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0),
+    )
 
     fun paint(e: TextElement) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = e.colorArgb
@@ -475,19 +478,49 @@ object TextMeasure {
         typeface = typeface(e)
         isUnderlineText = e.underline
         isStrikeThruText = e.strike
+        letterSpacing = e.letterSpacing
     }
+
+    /** No spacing and no font of its own: laid out the way it always was, so older notes keep their lines. */
+    fun plain(e: TextElement) = OwnFonts.idOf(e.font) == null && e.lineSpacing == 1f && e.wordSpacing == 0f && e.letterSpacing == 0f && e.lineHeight == 0f
+
+    /** Points from one line to the next, or null for the font's own (with room for taller letters of other scripts). */
+    fun lineHeight(e: TextElement): Float? = when {
+        e.lineHeight > 0f -> e.lineHeight
+        e.lineSpacing != 1f -> naturalLine(e) * e.lineSpacing
+        else -> null
+    }
+
+    /** The font's own line height at the text's size. */
+    fun naturalLine(e: TextElement): Float = paint(e).fontMetrics.let { it.descent - it.ascent }
+
+    /** How far the letters stand above the lower edge of a line [height] high. */
+    fun descentIn(e: TextElement, height: Float): Float = paint(e).fontMetrics.let { height * it.descent / (it.descent - it.ascent) }
+
+    /** Units per point for boxes with their own spacing (see [TextBoxLayout]). */
+    private const val FINE = 16f
 
     /** The right end of the words, measured from the box's left edge (a box is often wider than its text). */
     fun textRight(e: TextElement): Float =
-        layout(e, e.width).let { l -> (0 until l.lineCount).maxOf { l.getLineRight(it) } + 2 * PAD }.coerceAtMost(e.width)
+        boxLayout(e, e.width).let { l -> (0 until l.lineCount).maxOf { l.getLineRight(it) } + 2 * PAD }.coerceAtMost(e.width)
 
     /**
-     * The text laid out for a box [boxWidth] wide (inside its margins). Empty text measures as one
+     * The text of a box [boxWidth] wide, laid out inside its margins. Empty text measures as one
      * line. [hidden] character ranges are laid out but drawn invisible (words being erased).
      */
-    fun layout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList()): StaticLayout {
+    fun boxLayout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList()): TextBoxLayout {
+        val unit = if (plain(e)) 1f else FINE
+        return TextBoxLayout(layout(e, boxWidth, hidden, unit), unit)
+    }
+
+    /** [boxLayout] for text without its own spacing (tables, sticky notes), in points; larger by [unit] for the rest. */
+    fun layout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList(), unit: Float = 1f): StaticLayout {
         val done = io.github.parthkinkar.openink.tasks.Checklist.doneRanges(e.text)
-        val text: CharSequence = if (hidden.isEmpty() && done.isEmpty()) e.text.ifEmpty { " " } else android.text.SpannableString(e.text).apply {
+        val text: CharSequence = if (hidden.isEmpty() && done.isEmpty() && unit == 1f) e.text.ifEmpty { " " } else android.text.SpannableString(e.text.ifEmpty { " " }).apply {
+            lineHeight(e)?.let { h ->
+                setSpan(ExactLineSpan((h * unit).roundToInt(), (descentIn(e, h) * unit).roundToInt()), 0, length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            }
+            if (e.wordSpacing != 0f) for (i in indices) if (this[i] == ' ') setSpan(WordSpaceSpan(e.wordSpacing), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             // Ticked checklist lines: faded and struck through.
             val faded = (e.colorArgb and 0xFFFFFF) or (((e.colorArgb ushr 24) * 0.45f).toInt() shl 24)
             for (r in done) {
@@ -496,8 +529,8 @@ object TextMeasure {
             }
             for (r in hidden) if (r.last < length) setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.TRANSPARENT), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val inner = (boxWidth - 2 * PAD).toInt().coerceAtLeast(1)
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint(e), inner)
+        val inner = ((boxWidth - 2 * PAD) * unit).toInt().coerceAtLeast(1)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(e).apply { textSize *= unit }, inner)
             .setAlignment(
                 when (e.align) {
                     "CENTER" -> Layout.Alignment.ALIGN_CENTER
@@ -511,7 +544,7 @@ object TextMeasure {
     }
 
     /** Height a box [width] wide needs for its text. */
-    fun height(e: TextElement, width: Float = e.width): Float = layout(e, width).height + 2 * PAD
+    fun height(e: TextElement, width: Float = e.width): Float = boxLayout(e, width).height + 2 * PAD
 }
 
 /**

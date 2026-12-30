@@ -523,7 +523,7 @@ private fun SettingsPortraitDetailPage(
 private fun DetailHeader(category: SettingsCategory, showBack: Boolean, onBack: () -> Unit) {
     val c = Oi.colors
     val app = LocalContext.current.applicationContext as OpeninkApp
-    val focusLog by app.focus.log.collectAsState()
+    val focusLog by app.focus.history.collectAsState()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (showBack) {
             Box(
@@ -612,7 +612,7 @@ private fun CategoryBody(
         }
         SettingsCategory.FOCUS -> {
             Box(Modifier.flashScrollTarget(highlightedId?.startsWith("focus_") == true)) {
-                FocusSettingsWired()
+                FocusSettingsWired(highlightStats = highlightedId == "focus_stats")
             }
         }
         SettingsCategory.STORAGE_PRIVACY -> {
@@ -750,7 +750,7 @@ private fun rememberCategoryMetas(settings: AppSettings): List<SettingsCategoryM
     val drive by app.sync.status.collectAsState()
     val todoist by app.todoist.status.collectAsState()
     val focus by app.focus.settings.collectAsState()
-    val focusLog by app.focus.log.collectAsState()
+    val focusLog by app.focus.history.collectAsState()
     val models by app.models.state.collectAsState()
     val cloud by app.cloud.state.collectAsState()
     val hwState by app.ai.state.collectAsState()
@@ -781,6 +781,7 @@ private fun rememberCategoryMetas(settings: AppSettings): List<SettingsCategoryM
         SettingsCategoryMeta(SettingsCategory.PEN_ERASER, status = "Pressure, scribble to erase, straight lines"),
         SettingsCategoryMeta(SettingsCategory.HOVER_TAPS, status = "Hovering pen and finger taps"),
         SettingsCategoryMeta(SettingsCategory.TABS_SCROLLING, status = "Notebook tabs and the fast-scroll handle"),
+        SettingsCategoryMeta(SettingsCategory.FONTS, status = ownFonts().size.let { if (it == 0) "Add your own" else if (it == 1) "1 font of yours" else "$it fonts of yours" }),
         SettingsCategoryMeta(SettingsCategory.HANDWRITING, status = hwStatus),
         SettingsCategoryMeta(SettingsCategory.AI, status = aiStatus),
         SettingsCategoryMeta(SettingsCategory.DRIVE, status = driveStatus, statusGreen = drive.enabled && !drive.needsReconnect && drive.error == null),
@@ -851,6 +852,14 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
             targetCategory = SettingsCategory.ABOUT,
         ),
         PrivacyServiceUi(
+            id = "googlefonts",
+            name = "Google Fonts",
+            summary = "Font previews and downloads when you browse them",
+            statusLabel = "Only when you tap",
+            statusKind = PrivacyStatusKind.ON_DEMAND,
+            targetCategory = SettingsCategory.FONTS,
+        ),
+        PrivacyServiceUi(
             id = "mlkit",
             name = "Google ML Kit",
             summary = "Handwriting & PDF models plus diagnostic metrics",
@@ -889,7 +898,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_hover_previews", "Previews of notebooks and pages", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen preview peek thumbnail"),
     SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen delay time seconds"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
-    SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
+    SettingsSearchEntry("appearance_night_black", "Pure black night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled black background pages grey gray"),
     SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "tab strip open switch several multiple"),
     SettingsSearchEntry("notebooks_fast_scroll", "Fast-scroll handle", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "scrollbar scroll bar thumb long pdf left right side"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Toolbar", SettingsCategory.TOOLBAR, "top bottom left right"),
@@ -898,10 +907,12 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Pen and eraser", SettingsCategory.PEN_ERASER, "eraser pen switch"),
     SettingsSearchEntry("notebooks_eraser_grows", "Eraser grows when moving fast", "Pen and eraser", SettingsCategory.PEN_ERASER, "eraser size speed bigger dynamic"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Pen and eraser", SettingsCategory.PEN_ERASER, "gesture scratch"),
-    SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Pen and eraser", SettingsCategory.PEN_ERASER, "straight line ruler shape angle degrees"),
+    SettingsSearchEntry("notebooks_hold_straight", "Hold to draw shapes", "Pen and eraser", SettingsCategory.PEN_ERASER, "hold to straighten straight line ruler shape circle rectangle square triangle arrow angle degrees"),
     SettingsSearchEntry("notebooks_tap_links", "Open your links with one tap", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink url tap hold badge jump web page"),
     SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink table of contents url tap web"),
     SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture undo redo two-finger three-finger last tool eraser night"),
+    SettingsSearchEntry("fonts_google", "Browse Google Fonts", "Fonts", SettingsCategory.FONTS, "font typeface download handwriting serif lettering preview"),
+    SettingsSearchEntry("fonts_file", "Add a font file", "Fonts", SettingsCategory.FONTS, "font typeface ttf otf import install custom own"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
     SettingsSearchEntry("hw_lang", "Handwriting language", "Handwriting & search", SettingsCategory.HANDWRITING, "english hindi language"),
     SettingsSearchEntry("hw_pdf", "Search text in imported PDFs", "Handwriting & search", SettingsCategory.HANDWRITING, "latin ocr pdf"),
@@ -910,6 +921,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("ai_cloud", "Claude and Gemini API keys", "AI › Cloud AI", SettingsCategory.AI, "anthropic google key picture"),
     SettingsSearchEntry("drive_sync", "Google Drive backup", "Google Drive", SettingsCategory.DRIVE, "connect sync pdf copies quality template dpi audio recordings"),
     SettingsSearchEntry("todo_sync", "Sync tasks with Todoist", "To-do", SettingsCategory.TODO, "token project none disconnect"),
+    SettingsSearchEntry("focus_stats", "Focus stats", "Focus", SettingsCategory.FOCUS, "study time calendar streak daily goal history chart"),
     SettingsSearchEntry("focus_length", "Focus length", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),
     SettingsSearchEntry("focus_short_break", "Short break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),
     SettingsSearchEntry("focus_long_break", "Long break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes interval"),
@@ -917,7 +929,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("storage_cache", "Storage used and clear cache", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "space disk mb gb thumbnails"),
     SettingsSearchEntry("notes_folder", "Notes folder", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "backup back up restore save location directory syncthing nas sd card files deleted trash bin"),
     SettingsSearchEntry("original_pdfs", "Edit PDFs in their original file", "Storage & privacy › PDF files", SettingsCategory.STORAGE_PRIVACY, "write into pdf save back without importing exporting source file same file annotate in place"),
-    SettingsSearchEntry("privacy_services", "What leaves this tablet", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "drive todoist claude gemini huggingface github"),
+    SettingsSearchEntry("privacy_services", "What leaves this tablet", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "drive todoist claude gemini huggingface github google fonts"),
     SettingsSearchEntry("privacy_policy", "Privacy policy", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "data legal browser"),
     SettingsSearchEntry("about_update", "Check for updates", "About › Version & updates", SettingsCategory.ABOUT, "version gpl github install"),
     SettingsSearchEntry("about_news", "What's new", "About › What's new & feedback", SettingsCategory.ABOUT, "changelog changes version history release notes"),

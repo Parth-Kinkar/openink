@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -1250,12 +1251,18 @@ internal fun ColorDot(color: Color, selected: Boolean, size: Dp = 30.dp, dot: Dp
     }
 }
 
+/** Makes what shows night colours follow the settings of [NightMode], which the page itself is told about. */
+internal object NightLook {
+    var changes by mutableIntStateOf(0)
+    inline fun <T> of(colour: () -> T): T { changes; return colour() }
+}
+
 /** How ink, shapes and text of this colour show on the page; the colour to store for one picked there. */
-internal fun Color.inkAt(night: Boolean): Color = if (night && this != Color.Unspecified) Color(NightMode.ink(toArgb())) else this
+internal fun Color.inkAt(night: Boolean): Color = if (night && this != Color.Unspecified) NightLook.of { Color(NightMode.ink(toArgb())) } else this
 internal fun Color.pickedAt(night: Boolean): Color = if (night) Color(NightMode.pickedInk(toArgb())) else this
 
 /** How a surface of this colour (a text box's background, a note) shows on the page. */
-internal fun Color.fillAt(night: Boolean): Color = if (night) Color(NightMode.fill(toArgb())) else this
+internal fun Color.fillAt(night: Boolean): Color = if (night) NightLook.of { Color(NightMode.fill(toArgb())) } else this
 
 /** Text on a fill of colour [fillArgb], as the document shows it. */
 internal fun Color.onFillAt(night: Boolean, fillArgb: Int): Color = if (night) Color(NightMode.onFill(toArgb(), fillArgb)) else this

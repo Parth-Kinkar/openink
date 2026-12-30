@@ -31,8 +31,8 @@ object ShapeOutlines {
 
     /**
      * The nodes of kinds made of them, in the unit box (-1…1), as they are until the user pulls one:
-     * corners; for axes the origin and then the tips (up, right, [third,] left, down; at the origin =
-     * no such ray); for x² and x³ the left end, the middle and the right end; for bubbles the body's
+     * corners; for axes the origin and then the tips (up, right, [third,] left, down[, third backwards];
+     * at the origin = no such ray); for x² and x³ the left end, the middle and the right end; for bubbles the body's
      * top left and bottom right, and the tail's tip. The box always reaches exactly round the nodes.
      */
     private val NODES: Map<ShapeKind, FloatArray> = mapOf(
@@ -45,7 +45,7 @@ object ShapeOutlines {
         ShapeKind.POLYLINE to floatArrayOf(-1f, 1f, -0.35f, -1f, 0.3f, 1f, 1f, -1f),
         ShapeKind.POLYGON to floatArrayOf(-1f, 0f, -0.2f, -1f, 1f, -0.7f, 0.4f, 1f),
         ShapeKind.PYRAMID to floatArrayOf(0f, -1f, 1f, 0.55f, 0f, 1f, -1f, 0.55f),
-        ShapeKind.AXES to floatArrayOf(-0.3f, 0.4f, -0.3f, -1f, 1f, 0.4f, -1f, 1f, -0.3f, 0.4f, -0.3f, 0.4f),
+        ShapeKind.AXES to floatArrayOf(-0.3f, 0.4f, -0.3f, -1f, 1f, 0.4f, -1f, 1f, -0.3f, 0.4f, -0.3f, 0.4f, -0.3f, 0.4f),
         ShapeKind.AXES_2D to floatArrayOf(0f, 0f, 0f, -1f, 1f, 0f, -1f, 0f, 0f, 1f),
         ShapeKind.PARABOLA to floatArrayOf(-1f, -1f, 0f, 1f, 1f, -1f),
         ShapeKind.CUBIC to floatArrayOf(-1f, 1f, 0f, 0f, 1f, -1f),
@@ -325,6 +325,8 @@ object ShapeOutlines {
     fun nodes(kind: ShapeKind, hw: Float, hh: Float, points: List<Float> = emptyList()): List<ShapePoint> {
         val usual = NODES[kind] ?: return emptyList()
         val own = if (points.all(Float::isFinite)) placed(points, hw, hh) else emptyList()
+        // 3D axes from before their third axis went both ways.
+        if (kind == ShapeKind.AXES && own.size == 6) return own + own[0]
         // Other kinds than these have a set number of nodes.
         if (if (kind in POINT_KINDS) own.size >= 2 else own.size * 2 == usual.size) return own
         return usual.asList().chunked(2).map { (x, y) -> ShapePoint(x * hw, y * hh) }

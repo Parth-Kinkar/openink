@@ -5,7 +5,7 @@ package io.github.parthkinkar.openink.model
  * a new one goes at the end. Both tools use the same kinds, each with its own [TargetFilter].
  */
 enum class TargetType(val label: String) {
-    /** Pen strokes, whatever the pen, also on sticky notes. */
+    /** Pen strokes, whatever the pen, also on sticky notes; and lines and shapes the pen drew ([ShapeElement.byPen]). */
     HANDWRITING("Handwriting"),
     HIGHLIGHTER("Highlighter"),
     SHAPES("Shapes"),
@@ -24,7 +24,7 @@ enum class TargetType(val label: String) {
         fun of(e: Element): TargetType = when (e) {
             is ImageElement, is PdfPageElement -> PICTURES
             is TextElement -> TEXT
-            is ShapeElement -> SHAPES
+            is ShapeElement -> if (e.byPen) HANDWRITING else SHAPES
             is TapeElement -> TAPE
             is LinkMarkElement, is TaskMarkElement -> LINKS
             is TableElement -> TABLES

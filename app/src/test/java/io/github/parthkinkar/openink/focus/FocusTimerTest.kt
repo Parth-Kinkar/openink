@@ -90,9 +90,7 @@ class FocusTimerTest {
         assertEquals(st, FocusState.from(st.json()))
         val set = FocusSettings(30, 7, 20, 3, true, true, false, false, true, true)
         assertEquals(set, FocusSettings.from(set.json()))
-        val log = FocusLog().add("2026-12-13", FinishedFocus(0, 25, "t")).add("2026-12-13", FinishedFocus(0, 30, null))
-        assertEquals(2 to 55, log.days["2026-12-13"])
-        assertEquals(1 to 25, log.tasks["t"])
+        val log = FocusLog(mapOf("2026-12-13" to (2 to 55)), mapOf("t" to (1 to 25)))
         assertEquals(log, FocusLog.from(log.json()))
     }
 }

@@ -238,20 +238,29 @@ object ShapeHandles {
 
     private const val MAX_PERIODS = 100f
 
-    /** The third axis of a 3D cross can be turned; the others only get longer or shorter. */
-    fun isFree(e: ShapeElement, id: Int) = e.shape == ShapeKind.AXES && id == 3
+    /** The third axis of a 3D cross can be turned, by either end; the others only get longer or shorter. */
+    fun isFree(e: ShapeElement, id: Int) = e.shape == ShapeKind.AXES && (id == THIRD || id == THIRD_BACK)
+
+    private const val THIRD = 3
+    private const val THIRD_BACK = 6
 
     /** Which way ray [id] goes, in the shape's own box. */
     private fun ray(e: ShapeElement, nodes: List<ShapePoint>, id: Int): ShapePoint {
-        val d = ShapePoint(nodes[id].x - nodes[0].x, nodes[id].y - nodes[0].y)
-        val length = hypot(d.x, d.y)
-        if (length >= NO_RAY) return ShapePoint(d.x / length, d.y / length)
+        fun way(i: Int): ShapePoint? {
+            val d = ShapePoint(nodes[i].x - nodes[0].x, nodes[i].y - nodes[0].y)
+            val length = hypot(d.x, d.y)
+            return if (length >= NO_RAY) ShapePoint(d.x / length, d.y / length) else null
+        }
+        way(id)?.let { return it }
+        if (isFree(e, id)) {
+            // In line with its other half, if that's there.
+            way(if (id == THIRD) THIRD_BACK else THIRD)?.let { return ShapePoint(-it.x, -it.y) }
+            return if (id == THIRD) ShapePoint(-0.76f, 0.65f) else ShapePoint(0.76f, -0.65f)
+        }
         return when (id) {
             1 -> ShapePoint(0f, -1f)
             2 -> ShapePoint(1f, 0f)
-            nodes.size - 2 -> ShapePoint(-1f, 0f)
-            nodes.size - 1 -> ShapePoint(0f, 1f)
-            else -> ShapePoint(-0.76f, 0.65f)
+            else -> if (id == (if (e.shape == ShapeKind.AXES) 4 else 3)) ShapePoint(-1f, 0f) else ShapePoint(0f, 1f)
         }
     }
 
@@ -264,7 +273,16 @@ object ShapeHandles {
             isFree(e, id) && hypot(p.x - o.x, p.y - o.y) >= MIN_SIZE -> p
             else -> ShapePoint(o.x + ray.x * along, o.y + ray.y * along)
         }
-        val now = nodes.mapIndexed { i, q -> if (i == id) tip else q }
+        // Turning one end of the third axis turns the other with it.
+        val back = if (!isFree(e, id)) -1 else if (id == THIRD) THIRD_BACK else THIRD
+        val length = hypot(tip.x - o.x, tip.y - o.y)
+        val now = nodes.mapIndexed { i, q ->
+            when {
+                i == id -> tip
+                i == back && length >= NO_RAY -> hypot(q.x - o.x, q.y - o.y).let { ShapePoint(o.x - (tip.x - o.x) / length * it, o.y - (tip.y - o.y) / length * it) }
+                else -> q
+            }
+        }
         // At least one ray stays, or there'd be nothing left to see.
         if (now.drop(1).all { hypot(it.x - o.x, it.y - o.y) < NO_RAY }) return e
         return e.through(now)

@@ -47,7 +47,10 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
                 Box(Modifier.size(20.dp).border(4.dp, Color(shape.strokeArgb).inkAt(night), CircleShape))
             }
             if (ShapeOutlines.fillable(shape.shape)) {
-                ColourButton("Fill colour", TableFills, current = shape.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onPick = { c -> surface.updateEditedShape { it.copy(fillArgb = c) } }) { tint ->
+                ColourButton("Fill colour", TableFills, current = shape.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onOpacity = { c, done ->
+                    surface.previewEditedShape { it.copy(fillArgb = c) }
+                    if (done) surface.endShapePreview(commit = true)
+                }, onPick = { c -> surface.updateEditedShape { it.copy(fillArgb = c) } }) { tint ->
                     val fill = shape.fillArgb
                     if (fill == null) SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
                     else Box(Modifier.size(20.dp).clip(CircleShape).background(Color(fill).fillAt(night)).border(1.dp, Oi.colors.outline, CircleShape))

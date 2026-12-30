@@ -345,6 +345,16 @@ internal fun SlimPagesRail(
                     pictureWidth = pictureWidth,
                     wide = wide,
                     menu = if (PagesBarSize.hasMenu(width.value)) ({ size -> pageMenu(page, entry.number, size) }) else null,
+                    previewEnabled = visible && !listState.isScrollInProgress,
+                    previewContentKey = Triple(canvas, stamp, entry.number),
+                    loadPreview = preview@{
+                        if (liveStamps[page.id] != stamp || page.id !in visibleRailPages(listState)) return@preview null
+                        val width = hoverPreviewWidth(page.style.width, page.style.height)
+                        if (width == 0) return@preview null
+                        val job = canvas.pageThumbnailJob(page.id) ?: return@preview null
+                        val image = withContext(thumbnailThread) { job(thumbnailRenderer, width).asImageBitmap() }
+                        image.takeIf { liveStamps[page.id] == stamp && page.id in visibleRailPages(listState) && !listState.isScrollInProgress }
+                    },
                     onClick = {
                         if (liveIndex.contains(page.id)) liveGoToPage(page.id)
                     },
@@ -382,6 +392,9 @@ private fun SlimRailCard(
     pictureWidth: Dp,
     wide: Boolean,
     menu: (@Composable (Dp) -> Unit)?,
+    previewEnabled: Boolean,
+    previewContentKey: Any,
+    loadPreview: suspend () -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
     val c = Oi.colors
@@ -409,7 +422,9 @@ private fun SlimRailCard(
     ) {
         Box(
             // Large pictures of slides would leave a lot of empty room in an upright frame.
-            Modifier.width(pictureWidth).height(if (wide) paperHeight else nominalHeight),
+            Modifier.width(pictureWidth).height(if (wide) paperHeight else nominalHeight)
+                .stylusPreview("Page ${entry.number}", enabled = previewEnabled,
+                    railFingerHold = true, contentKey = previewContentKey, load = loadPreview),
             contentAlignment = Alignment.Center,
         ) {
             Box(
