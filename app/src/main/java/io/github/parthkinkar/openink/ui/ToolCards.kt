@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -353,6 +354,31 @@ internal fun CardColours(
             ColorWheelButton((current ?: Color.Unspecified).inkAt(night), custom = current != null && current !in colours, size = 28.dp, ring = 24.dp) { onWheel() }
         }
     }
+}
+
+/**
+ * A colour in a card with how opaque it is: the palette's swatches, the full picker behind the wheel,
+ * and a bar for the opacity. [none] also offers no colour at all. [onPick] is called while sliding too.
+ */
+@Composable
+internal fun CardColourBlock(label: String, current: Color?, palette: PaletteId, night: Boolean = false, none: Boolean = false, onPick: (Color?) -> Unit) {
+    var wheel by remember { mutableStateOf(false) }
+    CardLabel(label)
+    CardColours(
+        LocalPalettes.current.colors(palette), current?.copy(alpha = 1f), night,
+        onPick = { onPick(Color(ColorValues.fadedLike(it.toArgb(), current?.toArgb()))) }, onWheel = { wheel = true }, edit = palette,
+        leading = if (none) { { NoColourDot(selected = current == null, size = 28.dp) { onPick(null) } } } else null,
+    )
+    if (current != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val percent = ColorValues.percent(current.toArgb())
+        Text("Opacity", style = SmallStyle, color = Oi.colors.textMuted)
+        OpacityBar(percent, current.inkAt(night), Modifier.weight(1f).height(26.dp)) { onPick(Color(ColorValues.faded(current.toArgb(), it))) }
+        ValuePill("$percent%")
+    }
+    if (wheel) ColorPickerDialog(
+        (current ?: LocalPalettes.current.colors(palette).first()).inkAt(night), onPick = { onPick(it.pickedAt(night)) }, onDismiss = { wheel = false },
+        title = label, opacity = true,
+    )
 }
 
 /** The dark rounded box at the top of a card that shows what the tool will make. */

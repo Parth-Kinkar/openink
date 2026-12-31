@@ -43,7 +43,10 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
         ContextBar {
             ContextButton("Lasso the shape", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
             ContextDivider()
-            ColourButton("Line colour", colors, current = shape.strokeArgb, night = night, onPick = { c -> if (c != null) surface.updateEditedShape { it.copy(strokeArgb = c) } }) {
+            ColourButton("Line colour", colors, current = shape.strokeArgb, night = night, onOpacity = { c, done ->
+                surface.previewEditedShape { it.copy(strokeArgb = c) }
+                if (done) surface.endShapePreview(commit = true)
+            }, onPick = { c -> if (c != null) surface.updateEditedShape { it.copy(strokeArgb = c) } }) {
                 Box(Modifier.size(20.dp).border(4.dp, Color(shape.strokeArgb).inkAt(night), CircleShape))
             }
             if (ShapeOutlines.fillable(shape.shape)) {

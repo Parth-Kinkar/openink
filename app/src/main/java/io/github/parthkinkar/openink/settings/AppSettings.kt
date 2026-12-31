@@ -188,6 +188,8 @@ data class AppSettings(
      * colours in order. A palette that isn't here shows its default colours. This tablet only.
      */
     val palettes: Map<String, List<Int>> = emptyMap(),
+    /** The last colours chosen in the colour picker, newest first, as solid ARGB. This tablet only. */
+    val recentColors: List<Int> = emptyList(),
 ) {
     val fastScrollOnLeft: Boolean get() = fastScrollLeft ?: (toolbarPosition == ToolbarPosition.RIGHT)
     val visibleTools: List<ToolId> get() = toolOrder.filter { it !in hiddenTools }
@@ -268,6 +270,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyFavouriteTemplates = stringPreferencesKey("favourite_templates")
     private val keyRecentLooks = stringPreferencesKey("recent_looks")
     private val keyPalettes = stringPreferencesKey("palettes")
+    private val keyRecentColors = stringPreferencesKey("recent_colors")
 
     private fun readTemplates(names: String?) = names.orEmpty().split(',').mapNotNull { n -> PageTemplate.entries.firstOrNull { it.name == n } }
 
@@ -345,6 +348,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             drivePdfTemplate = this[keyDrivePdfTemplate] ?: true,
             drivePdfQuality = DrivePdfQuality.entries.firstOrNull { it.name == this[keyDrivePdfQuality] } ?: DrivePdfQuality.FULL,
             palettes = readPalettes(this[keyPalettes]),
+            recentColors = this[keyRecentColors].orEmpty().split(',').mapNotNull { it.toLongOrNull()?.toInt() },
         )
     }
 
@@ -504,6 +508,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         all.forEach { (k, v) -> o.put(k, org.json.JSONArray(v.map { c -> c.toLong() and 0xFFFFFFFFL })) }
         it[keyPalettes] = o.toString()
     }
+
+    fun setRecentColors(colors: List<Int>) = save { it[keyRecentColors] = colors.joinToString(",") { c -> (c.toLong() and 0xFFFFFFFFL).toString() } }
 
     fun addCloudConsent(provider: String) = save {
         it[keyCloudConsent] = (it[keyCloudConsent].orEmpty().split(',').filter(String::isNotEmpty) + provider).distinct().joinToString(",")

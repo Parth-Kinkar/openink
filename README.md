@@ -125,6 +125,8 @@ is about 47 MB; AI models are separate, optional downloads.
   restart); tap one to paste it. **Press and hold** empty paper with a finger to paste there,
   whether it's ink or objects from Openink or a picture or text copied in another app; press and
   hold a picture or sticky note to select it
+- **Colour picker** for ink, shapes and tables: a grid, a spectrum or palettes, hex and RGB values, the last colours you
+  picked and a dropper that takes one from the page. Lines and fills of shapes and tables also have an opacity
 - **Tables**: tap or drag with the table tool; header row and column, border width and colour, fill.
   Tap a cell to type in it (rows grow with the text); press and hold, then drag, to pick cells and
   colour them, make them bold, align them, insert or delete rows and columns. Add rows and columns
