@@ -23,6 +23,10 @@ val DiskDispatcher: CoroutineDispatcher =
  */
 suspend fun <T> afterSaves(block: suspend CoroutineScope.() -> T): T {
     withContext(DiskDispatcher) {}
+    // Save jobs hand their successful/failed layer fences and metadata back to Main
+    // after writing files. On a background caller the disk barrier can complete
+    // before that earlier Main callback. Settle it before export/derived read guards.
+    withContext(Dispatchers.Main) {}
     return withContext(Dispatchers.IO, block)
 }
 

@@ -1,7 +1,6 @@
 package io.github.parthkinkar.openink.ui
 
 import io.github.parthkinkar.openink.settings.LibrarySort
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
@@ -55,6 +55,7 @@ import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.Tag
 import io.github.parthkinkar.openink.storage.LibraryRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -105,14 +106,21 @@ internal fun folderIconColor(c: Color) = lerp(c, Color.White, 0.22f)
 internal fun notebookThumbnail(notebook: NotebookMeta): ImageBitmap? {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val locked = lockedInLibrary(notebook)
-    val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt, locked) {
-        if (locked) { value = null; return@produceState }
-        value = withContext(Dispatchers.IO) {
-            val file = app.notebookStore.thumbnailFile(notebook.id)
-            if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
+    val versions by PendingLayerReads.versions.collectAsState()
+    // Key the whole remembered result: the previous image must not remain visible while
+    // an asynchronous rebuild for a new hidden-layer state is in progress.
+    return key(notebook.id, notebook.modifiedAt, locked, versions[notebook.id]) {
+        val thumbnail by produceState<ImageBitmap?>(null) {
+            if (!locked) value = try {
+                savedNotebookPreview(app.notebookStore, notebook.id, notebook.kind, hover = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         }
+        thumbnail
     }
-    return thumbnail
 }
 
 /** Page counts read from notebook.json, kept until the notebook changes (its modifiedAt). */

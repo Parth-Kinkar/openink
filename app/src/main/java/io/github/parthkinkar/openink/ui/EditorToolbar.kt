@@ -93,6 +93,7 @@ import io.github.parthkinkar.openink.canvas.RulerKind
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.model.TargetFilter
+import io.github.parthkinkar.openink.model.LayerPolicy
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.canvas.WidthKind
 import io.github.parthkinkar.openink.canvas.WidthPresets
@@ -317,7 +318,9 @@ internal fun RightCluster(
     onNotesHidden: ((Boolean) -> Unit)? = null,
     /** "Find a feature": the list of what Openink can do. */
     onFeatures: () -> Unit = {},
-    onLayersQa: (() -> Unit)? = null,
+    onLayers: (() -> Unit)? = null,
+    /** The active layer or a prompt to create another. */
+    layerSummary: String = "Organize your writing",
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
@@ -380,7 +383,7 @@ internal fun RightCluster(
                 if (onRelated != null) PanelRow(Sym.Hub, "Related notes", "Links & shared terms", chevron = true, dot = relatedOpen) { panel = false; onRelated() }
                 // The page actions change the notebook, so view-only has none.
                 if (!viewOnly) {
-                    if (onLayersQa != null) PanelRow(Sym.Layers, "Layers (QA)", "Part 2 runtime tests only", chevron = true) { panel = false; onLayersQa() }
+                    if (onLayers != null) PanelRow(Sym.Layers, "Layers", layerSummary, chevron = true) { panel = false; onLayers() }
                     PanelRow(Sym.IosShare, "Export", "PDF or pictures", chevron = true) { panel = false; onExport() }
                     if (original != null) PanelRow(Sym.PictureAsPdf, "Original PDF", original, chevron = true) { panel = false; onOriginal() }
                     CardDivider()
@@ -610,9 +613,9 @@ internal class ToolbarState(
     val lassoFilter: TargetFilter, val onLassoFilter: (TargetFilter) -> Unit,
     /** The lasso picks everything it touches. */
     val lassoTouch: Boolean, val onLassoTouch: (Boolean) -> Unit,
-    /** Shared Part 2 QA-only controls, not part of the production toolbar. */
-    val layerScopeQa: io.github.parthkinkar.openink.model.LayerScope? = null,
-    val onLayerScopeQa: (io.github.parthkinkar.openink.model.LayerScope) -> Unit = {},
+    /** Shared layer scope, null for the ordinary Notes-only editing path. */
+    val layerScope: io.github.parthkinkar.openink.model.LayerScope? = null,
+    val onLayerScope: (io.github.parthkinkar.openink.model.LayerScope) -> Unit = {},
     /** The lasso's next loop takes a picture. */
     val shotMode: Boolean, val onShotMode: (Boolean) -> Unit,
     /** The lasso picks up locked things too. */
@@ -1037,7 +1040,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     TargetIcons("Eraser", eraserFilter, onEraserFilter, TargetFilter.ERASER_DEFAULT, places)
                     BarDivider(vertical)
                     tune("Eraser", Sym.InkEraser) {
-                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, eraserFilter, onEraserFilter, clearLabel, onClear, layerScopeQa, onLayerScopeQa)
+                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, eraserFilter, onEraserFilter, clearLabel, onClear, layerScope, onLayerScope)
                     }
                 }
                 Tool.LASSO -> {
@@ -1068,7 +1071,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                                 }
                             } else {
                                 ToolSettingsPopup("Lasso select", Sym.LassoSelect, vertical, onDismiss = { card = false }, near = near) {
-                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoLocked, onLassoLocked, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true }, layerScopeQa = layerScopeQa, onLayerScopeQa = onLayerScopeQa)
+                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoLocked, onLassoLocked, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true }, layerScope = layerScope, onLayerScope = onLayerScope)
                                 }
                             }
                         }
@@ -1372,10 +1375,12 @@ private fun RowScope.SmallAction(sym: String, label: String, color: Color, enabl
 
 @Composable
 internal fun PageConfirmDialog(surface: InkSurfaceView, what: PageConfirm, onDismiss: () -> Unit) {
+    val hasLayerControls = !LayerPolicy(surface.layerRegistry).notesOnly
     when (surface) {
         is InfiniteCanvasView -> ConfirmDialog(
             title = "Clear the whole canvas?",
-            message = "All ink and objects on this canvas will be removed. You can undo this.",
+            message = if (hasLayerControls) "Ink and objects on every visible, unlocked layer of this canvas will be removed, regardless of eraser scope. Hidden and locked layers are kept. You can undo this."
+                else "All ink and objects on this canvas will be removed. You can undo this.",
             confirmLabel = "Clear",
             onConfirm = { surface.clearAll(); onDismiss() },
             onDismiss = onDismiss,
@@ -1384,7 +1389,8 @@ internal fun PageConfirmDialog(surface: InkSurfaceView, what: PageConfirm, onDis
             val number = surface.currentPageIndex() + 1
             if (what == PageConfirm.CLEAR) ConfirmDialog(
                 title = "Clear this page?",
-                message = "All ink and objects on page $number will be removed. You can undo this.",
+                message = if (hasLayerControls) "Ink and objects on every visible, unlocked layer on page $number will be removed, regardless of eraser scope. Hidden and locked layers are kept. You can undo this."
+                    else "All ink and objects on page $number will be removed. You can undo this.",
                 confirmLabel = "Clear",
                 onConfirm = { surface.clearCurrentPage(); onDismiss() },
                 onDismiss = onDismiss,

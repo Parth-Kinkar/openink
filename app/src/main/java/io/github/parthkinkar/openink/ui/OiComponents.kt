@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -368,6 +369,7 @@ fun OiMenuItem(
     iconBox: Color? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
+    minHeight: Dp = Dp.Unspecified,
 ) {
     val c = Oi.colors
     val fg = when {
@@ -379,6 +381,7 @@ fun OiMenuItem(
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = minHeight)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.primarySoft else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)

@@ -23,7 +23,9 @@ import androidx.work.workDataOf
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.R
 import io.github.parthkinkar.openink.export.PdfExporter
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.graph.GraphStore
+import io.github.parthkinkar.openink.model.LayerRegistry
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.settings.DrivePdfQuality
@@ -286,17 +288,18 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         override fun library() = app.library.state.value
         override fun notebookDir(id: String) = store.notebookDir(id)
         override suspend fun zip(id: String, to: File, about: String) = withContext(DiskDispatcher) { NotebookZip.zip(store.notebookDir(id), to, about) }
-        override suspend fun pdf(id: String, to: File): Boolean = afterSaves {
+        override suspend fun pdf(id: String, to: File, layers: LayerRegistry): Boolean = afterSaves {
             runCatching {
                 val info = store.readInfo(id)
-                val original = PdfExporter.untouchedOriginal(store, id, info)
+                val original = PdfExporter.untouchedOriginal(store, id, info, expectedLayers = layers)
                 if (original != null) original.copyTo(to, overwrite = true)
                 else {
                     // Imported pages become pictures, which take a lot of space: long PDFs less sharp.
                     // (The original PDF is in the data folder anyway.)
                     val quality = if (info.pages.count { it.pdf != null } > LONG_PDF) DrivePdfQuality.SMALLEST else DrivePdfQuality.SMALLER
-                    to.outputStream().use { PdfExporter.export(store, id, PdfExporter.Options(pdfPagePxPerPt = quality.pxPerPt), it) }
+                    to.outputStream().use { PdfExporter.export(store, id, PdfExporter.Options(pdfPagePxPerPt = quality.pxPerPt, expectedLayers = layers), it) }
                 }
+                check(store.readLayers(id) == layers) { "Layers changed while drawing the PDF copy" }
             }
                 .onFailure { Log.w("OpeninkFolder", "PDF copy failed", it) }.isSuccess
         }
@@ -314,7 +317,13 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         override fun elementFiles() = if (app.elements.ready) app.elements.backupFiles() else null
         override fun elementTarget(path: String) = app.elements.restoreTarget(path)
 
-        override suspend fun unzip(zip: File, id: String) = withContext(DiskDispatcher) { NotebookZip.unzip(zip, store.notebookDir(id)) }
+        override suspend fun unzip(zip: File, id: String) = withContext(DiskDispatcher) {
+            val token = PendingLayerReads.begin(id)
+            app.ai.invalidateForReplacement(id)
+            NotebookZip.unzip(zip, store.notebookDir(id))
+            // If installation throws, keep derived readers guarded until a successful save.
+            PendingLayerReads.saved(id, token)
+        }
         override suspend fun addFoldersAndTags(from: LibraryRepository.State) =
             withContext(Dispatchers.Main) { app.library.mergeFromSync(from, adoptRemote = false, deleted = emptySet()) }
         override suspend fun addNotebook(meta: NotebookMeta) = withContext(Dispatchers.Main) { app.library.upsertFromSync(meta) }

@@ -4,6 +4,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.PassageLink
+import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.StickyElement
@@ -160,6 +161,26 @@ class ElementLibraryTest {
         assertEquals(LibraryKind.IMAGE, a.group(p, "plain", emptyList(), pic, from = book)!!.kind)
         assertEquals("its look would be lost", LibraryKind.GROUP, a.group(p, "faded", emptyList(), pic.copy(opacity = 0.5f), from = book)!!.kind)
         assertNull("its picture is gone", a.group(p, "gone", emptyList(), pic.copy(asset = "y.png"), from = book))
+    }
+
+    @Test fun reusableSelectionsForgetNotebookLayersWithoutChangingTheirSourceObjects() {
+        val a = library()
+        val p = a.addPack("P").id
+        val book = File(base, "book").apply { mkdirs() }
+        File(book, "x.png").writeBytes(byteArrayOf(9))
+        val pic = ImageElement("i", 20f, 10f, 40f, 20f, 0f, "x.png", layerId = "draft")
+        val correction = shape().withLayer("corrections")
+        val sticker = a.group(p, "plain", emptyList(), pic, from = book)!!
+        assertEquals(LibraryKind.IMAGE, sticker.kind)
+        val group = a.group(p, "mixed", emptyList(), correction, pic.copy(opacity = 0.5f), from = book)!!
+        assertEquals(LibraryKind.GROUP, group.kind)
+        val b = library()
+        assertEquals(NOTES_LAYER_ID, b.read(sticker.id)!!.elements.single().layerId)
+        val saved = b.read(group.id)!!.elements
+        assertEquals(listOf(NOTES_LAYER_ID, NOTES_LAYER_ID), saved.map { it.layerId })
+        assertEquals(0.5f, (saved[1] as ImageElement).opacity, 0f)
+        assertEquals("draft", pic.layerId)
+        assertEquals("corrections", correction.layerId)
     }
 
     @Test fun removesFilesNothingUses() {

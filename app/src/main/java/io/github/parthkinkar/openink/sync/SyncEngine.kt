@@ -2,10 +2,12 @@ package io.github.parthkinkar.openink.sync
 
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.audio.Recording
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.export.PdfExporter
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.newId
+import io.github.parthkinkar.openink.storage.LayerStore
 import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.storage.NotebookZip
 import io.github.parthkinkar.openink.storage.DiskDispatcher
@@ -62,6 +64,7 @@ class SyncEngine(
     /** The PDF copy has to be drawn again (setting changed, or the last run stopped before it was up). */
     private fun pdfStale(id: String, known: SyncState.Synced): Boolean {
         if (known.pdfPlain != plainPdf || known.pdfOf != known.localModifiedAt) return true
+        if (known.pdfHiddenLayers != LayerStore.hiddenLayerIds(store.notebookDir(id))) return true
         if (known.pdfQuality == quality.name) return false
         // Only imported PDF pages change with the quality: other notebooks just take the new setting.
         if (store.assetsDir(id).listFiles()?.any { it.name.endsWith(".pdf", ignoreCase = true) } == true) return true
@@ -584,11 +587,38 @@ class SyncEngine(
     private suspend fun uploadPdf(drive: DriveApi, meta: NotebookMeta, known: SyncState.Synced) {
         val id = meta.id
         // Drawn from the files on this device, which are the version uploaded last (localModifiedAt).
-        val version = "${known.localModifiedAt}-${if (plainPdf) "plain" else "template"}-${quality.name.lowercase()}"
+        val layerVersion = PendingLayerReads.version(id)
+        if (PendingLayerReads.pending(id)) return
+        val layers = store.readLayers(id)
+        fun layersStillCurrent() = !PendingLayerReads.pending(id) &&
+            PendingLayerReads.version(id) == layerVersion && store.readLayers(id) == layers
+        val hidden = layers.layers.filterNot { it.visible }.mapTo(HashSet()) { it.id }
+        fun privacyFenceChanged() = PendingLayerReads.pending(id) ||
+            PendingLayerReads.version(id) != layerVersion ||
+            LayerStore.hiddenLayerIds(store.notebookDir(id)) != hidden
+        // Don't resume a pre-Layers or different layer-state PDF upload with the same stamp.
+        // Hash the whole ordered registry (length-prefixed fields; names never occur in paths).
+        val registryKey = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(buildString {
+                for (layer in layers.layers) {
+                    append(layer.id.length).append(':').append(layer.id)
+                    append(layer.name.length).append(':').append(layer.name)
+                    append(if (layer.visible) '1' else '0').append(if (layer.locked) '1' else '0')
+                }
+            }.toByteArray()).joinToString("") { "%02x".format(it) }
+        val version = "${known.localModifiedAt}-${if (plainPdf) "plain" else "template"}-${quality.name.lowercase()}-layers1-$registryKey"
         val pdf = temp("$id-$version.pdf")
-        val options = PdfExporter.Options(includeBackground = !plainPdf, pdfPagePxPerPt = quality.pxPerPt)
-        val exported = resuming("pdf:$id", version, pdf) || afterSaves {
+        val options = PdfExporter.Options(includeBackground = !plainPdf, pdfPagePxPerPt = quality.pxPerPt, expectedLayers = layers)
+        val resumed = resuming("pdf:$id", version, pdf)
+        val exported = resumed || afterSaves {
             runCatching { pdf.outputStream().use { PdfExporter.export(store, id, options, it) } }.isSuccess
+        }
+        // A stale queued or newly rendered copy is not current once another layer decision
+        // starts. Let the next run render again from the confirmed native save.
+        if (!layersStillCurrent()) {
+            known.pdfOf = -1
+            if (!resumed) pdf.delete()
+            return
         }
         if (exported) {
             bytesTotal += pdf.length()
@@ -600,8 +630,45 @@ class SyncEngine(
                 }
             }
             known.pdfId = pdfFile.id
+            // Upload and move are network operations too; a new visibility decision can land
+            // during either. Keep only a verified copy that still has the same decision.
             if (parent !in pdfFile.parents) drive.update(pdfFile.id, addParent = parent, removeParent = pdfFile.parents.firstOrNull())
+            if (!layersStillCurrent()) {
+                known.pdfOf = -1
+                known.pdfHiddenLayers = hidden
+                save()
+                // Another device may have written newer bytes to the same file ID. Trash
+                // only the just-uploaded tagged revision, never its replacement or native ZIP.
+                val current = if (privacyFenceChanged()) drive.get(pdfFile.id) else null
+                if (current != null && current.props[KIND] == "pdf" &&
+                    current.props["notebookId"] == id && pdfFile.md5 != null && current.md5 == pdfFile.md5
+                ) {
+                    ignoreMissing { drive.trash(current.id) }
+                    pdfCopies?.remove(id)
+                    known.pdfId = null
+                    known.pdfHiddenLayers = emptySet()
+                }
+                save()
+                pdf.delete()
+                return
+            }
             known.pdfPlain = plainPdf
+            known.pdfHiddenLayers = hidden
+        } else if (hidden.isNotEmpty() || LayerStore.hiddenLayerIds(store.notebookDir(id)).isNotEmpty()) {
+            // Rendering failed, but the native ZIP already reached Drive. A stale generated
+            // visual PDF could still expose hidden ink. Trash only the app's tagged PDF copy,
+            // never the editable ZIP, an imported asset, or any other file, and retry later.
+            val existing = pdfCopies(drive)[id] ?: known.pdfId?.let { drive.get(it) }
+            if (existing != null && existing.props[KIND] == "pdf" && existing.props["notebookId"] == id) {
+                ignoreMissing { drive.trash(existing.id) }
+                pdfCopies?.remove(id)
+            }
+            known.pdfId = null
+            known.pdfOf = -1
+            known.pdfHiddenLayers = emptySet()
+            save()
+            pdf.delete()
+            return
         }
         known.pdfQuality = quality.name
         // Can't be exported: it still syncs, just without a PDF copy (and isn't tried every run).
@@ -615,6 +682,7 @@ class SyncEngine(
         val current = pdfCopies(drive)[meta.id] ?: known.pdfId?.let { drive.get(it) } ?: run {
             known.pdfId = null
             known.pdfOf = -1 // no PDF copy in Drive (e.g. deleted by hand): the next run makes it again
+            known.pdfHiddenLayers = emptySet()
             return
         }
         known.pdfId = current.id
@@ -719,7 +787,13 @@ class SyncEngine(
         }
         val tmp = temp("$targetId.openink")
         drive.download(zip.id, tmp)
-        withContext(DiskDispatcher) { NotebookZip.unzip(tmp, store.notebookDir(targetId)) }
+        withContext(DiskDispatcher) {
+            val token = PendingLayerReads.begin(targetId)
+            app.ai.invalidateForReplacement(targetId)
+            NotebookZip.unzip(tmp, store.notebookDir(targetId))
+            // If installation throws, keep derived readers guarded until a successful save.
+            PendingLayerReads.saved(targetId, token)
+        }
         tmp.delete()
 
         val info = withContext(DiskDispatcher) { store.readInfo(targetId) }
@@ -756,6 +830,8 @@ class SyncEngine(
             known.zipId = zip.id
             known.localModifiedAt = modifiedAt
             known.pdfOf = modifiedAt // Drive's PDF copy is the other device's, of this version
+            // The other device may run an older version without layer-aware PDF export.
+            known.pdfHiddenLayers = emptySet()
             known.pdfQuality = quality.name
             known.remoteStamp = stamp
             known.assets += remoteAssets.mapNotNull { it.props["name"] }

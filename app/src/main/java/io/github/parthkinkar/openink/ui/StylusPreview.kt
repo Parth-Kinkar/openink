@@ -1,6 +1,5 @@
 package io.github.parthkinkar.openink.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -48,16 +46,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
-import io.github.parthkinkar.openink.canvas.AssetCache
-import io.github.parthkinkar.openink.canvas.Brushes
-import io.github.parthkinkar.openink.canvas.PagePainter
-import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.model.NotebookMeta
-import io.github.parthkinkar.openink.storage.DiskDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 private class PreviewRequest(
     val owner: Any,
@@ -251,44 +243,14 @@ internal fun Modifier.stylusPreview(
     }
 }
 
-// One bounded rendering queue for notebook hover previews. Never hold the shared disk
-// dispatcher while opening a PDF page, decoding a bitmap, or rendering annotations.
-@OptIn(ExperimentalCoroutinesApi::class)
-private val notebookPreviewThread = Dispatchers.Default.limitedParallelism(1)
-
-/** Render the notebook's actual first page, including PDF and saved annotations, off the main thread. */
+/** Render the notebook's actual first page, including PDF and visible saved annotations. */
 @Composable
 internal fun Modifier.notebookStylusPreview(notebook: NotebookMeta, enabled: Boolean = true): Modifier {
     val app = LocalContext.current.applicationContext as OpeninkApp
-    return stylusPreview(notebook.title, enabled) {
+    val versions by PendingLayerReads.versions.collectAsState()
+    val version = versions[notebook.id]
+    return stylusPreview(notebook.title, enabled, contentKey = notebook.modifiedAt to version) {
         if (app.library.state.value.isLocked(notebook.id)) return@stylusPreview null
-        val store = app.notebookStore
-        renderPreviewOffDisk<ImageBitmap>(DiskDispatcher, notebookPreviewThread) read@{
-            if (notebook.kind == NotebookKind.CANVAS) {
-                // Infinite canvases already have a bounded overview, not a fixed first page.
-                val thumbnail = store.thumbnailFile(notebook.id)
-                val render = { BitmapFactory.decodeFile(thumbnail.path)?.asImageBitmap() }
-                render
-            } else {
-                val page = store.readInfo(notebook.id).pages.firstOrNull() ?: return@read null
-                val assets = store.assetsDir(notebook.id)
-                val width = hoverPreviewWidth(page.style.width, page.style.height)
-                if (width == 0) return@read null
-                val strokes = store.readStrokes(notebook.id, page.id)
-                val elements = store.readPageElements(notebook.id, page.id)
-                val render = {
-                    PagePainter.renderThumbnail(
-                        page.style,
-                        strokes,
-                        elements,
-                        AssetCache(assets).blocking,
-                        Brushes.createOffscreenRenderer(),
-                        width,
-                        page.pdf?.let { assets to it },
-                    ).asImageBitmap()
-                }
-                render
-            }
-        }
+        savedNotebookPreview(app.notebookStore, notebook.id, notebook.kind, hover = true)
     }
 }

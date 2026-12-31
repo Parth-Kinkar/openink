@@ -79,6 +79,8 @@ class SyncState(
         var pdfQuality: String = "FULL",
         /** Sound files of recordings that are both in Drive and on this device. */
         val recordings: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        /** Layers known to be omitted in the generated PDF (empty in older releases). */
+        var pdfHiddenLayers: Set<String> = emptySet(),
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -102,7 +104,8 @@ class SyncState(
                 .put("zipId", n.zipId).put("pdfId", n.pdfId)
                 .put("localModifiedAt", n.localModifiedAt).put("remoteStamp", n.remoteStamp)
                 .put("assets", JSONArray(n.assets.toList())).put("pdfPlain", n.pdfPlain).put("pdfOf", n.pdfOf).put("pdfQuality", n.pdfQuality)
-                .put("recordings", JSONArray(n.recordings.toList())))
+                .put("recordings", JSONArray(n.recordings.toList()))
+                .apply { if (n.pdfHiddenLayers.isNotEmpty()) put("pdfHiddenLayers", JSONArray(n.pdfHiddenLayers.sorted())) })
         })
 
     companion object {
@@ -126,7 +129,7 @@ class SyncState(
                         ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("assets")) }, n.optBoolean("pdfPlain"),
                         // Older records only finished a notebook once its PDF copy was up too.
                         n.optLong("pdfOf", modified), n.optString("pdfQuality", "FULL"),
-                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("recordings")) })
+                        ConcurrentHashMap.newKeySet<String>().apply { addAll(n.strings("recordings")) }, n.strings("pdfHiddenLayers").toSet())
                 }.let { ConcurrentHashMap(it) }
             } ?: ConcurrentHashMap(),
             pdfFolders = o.optJSONObject("pdfFolders")?.let { m -> ConcurrentHashMap(m.keys().asSequence().associateWith { m.getString(it) }) }

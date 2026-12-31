@@ -4,6 +4,7 @@ import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.canvas.InkMarks
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.assetFiles
 import io.github.parthkinkar.openink.model.newId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,7 +153,9 @@ class ElementLibrary(
         strokes: List<Stroke>, elements: List<Element>, sourceAssets: File?, width: Float, height: Float,
         name: String, pack: String, tags: List<String>, thumb: ((OutputStream) -> Unit)?,
     ): LibraryItem? {
-        val clean = LibraryClean.elements(elements)
+        // Reusable content belongs to a pack, not a notebook-specific layer. Insertion
+        // will assign everything to the destination notebook’s active editable layer.
+        val clean = LibraryClean.elements(elements).map { it.withLayer(NOTES_LAYER_ID) }
         val names = clean.flatMap { it.assetFiles }.distinct().mapNotNull { asset ->
             val source = sourceAssets?.let { File(it, asset) }?.takeIf { it.isFile } ?: return@mapNotNull null
             keep(source)?.let { asset to it }
@@ -161,7 +164,9 @@ class ElementLibrary(
         if (strokes.isEmpty() && kept.isEmpty()) return null
         val badges = kept.map { it.id }.toSet()
         for (s in strokes) {
-            // Not when it was written during a recording of that notebook, nor links that were left out.
+            // These strokes are private selection/clipboard copies, not notebook originals.
+            // Forget notebook-only membership and recording/link associations.
+            InkMarks.setLayer(s, NOTES_LAYER_ID)
             InkMarks.forgetRecording(s)
             if (InkMarks.linkOf(s) !in badges) InkMarks.setLink(s, null)
         }

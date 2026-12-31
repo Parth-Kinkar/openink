@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.SearchHit
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
+import io.github.parthkinkar.openink.canvas.VersionedNotebookResults
 import io.github.parthkinkar.openink.help.Feature
 import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
@@ -159,7 +161,7 @@ private val ScrollSpotsSaver = Saver<MutableMap<String, IntArray>, String>(
 /** The last search inside notebooks, so a search the user comes back to shows its results at once. */
 private object LastSearch {
     var query = ""
-    var hits: Map<String, List<SearchHit>> = emptyMap()
+    var hits = VersionedNotebookResults<List<SearchHit>>()
 }
 
 @Composable
@@ -263,13 +265,24 @@ fun LibraryScreen(
     LaunchedEffect(Unit) { app.ai.requestIndex() }
     // Starts from the last result for the same words: coming back from a notebook, the results are
     // there at once, so the list keeps its scroll spot.
-    val contentHits by produceState(LastSearch.hits.takeIf { LastSearch.query == q && q.isNotEmpty() } ?: emptyMap(), q, state.notebooks, ai.indexVersion) {
-        if (q.isEmpty()) value = emptyMap() else {
+    val versions by PendingLayerReads.versions.collectAsState()
+    val result by produceState(
+        LastSearch.hits.takeIf { LastSearch.query == q && q.isNotEmpty() } ?: VersionedNotebookResults<List<SearchHit>>(),
+        q, state.notebooks, ai.indexVersion, versions,
+    ) {
+        if (q.isEmpty()) value = VersionedNotebookResults() else {
             delay(200)
-            value = app.ai.search(q, state.notebooks.filterNot { state.isLocked(it.id) }.map { it.id })
+            // Stamp before reading: if a hide or same-id replacement begins
+            // during the search, its old result cannot be displayed.
+            val startedWith = PendingLayerReads.versions.value
+            val found = app.ai.search(q, state.notebooks.filterNot { state.isLocked(it.id) }.map { it.id })
+            value = VersionedNotebookResults(startedWith, found)
             LastSearch.query = q; LastSearch.hits = value
         }
     }
+    // Both the remembered result and the quick LastSearch seed are fenced on
+    // display, rather than waiting for debounce and background indexing.
+    val contentHits = result.current(versions).filterKeys { !state.isLocked(it) }
 
     // What the page shows. Search on Home looks through everything; elsewhere it filters the page.
     // With tags picked, the field filters the tagged items instead of searching.

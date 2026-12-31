@@ -62,8 +62,11 @@ object PngExporter {
     }
 
     fun export(store: NotebookStore, picture: Picture, options: Options, out: OutputStream) {
-        val bitmap = render(store, picture, options)
+        val generation = ExportLayerGeneration(picture.notebookId)
+        val bitmap = render(store, picture, options, generation)
         try {
+            // The explicit export publishes the snapshot only after a final visibility check.
+            generation.validate()
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "Couldn't write the picture" }
         } finally {
             bitmap.recycle()
@@ -75,20 +78,22 @@ object PngExporter {
      * longer side, on white: the picture sent to a cloud AI model with "Send a picture of the page".
      */
     fun jpegForAi(store: NotebookStore, notebookId: String, pageId: String?, maxSide: Int = 1568): ByteArray {
-        val bitmap = render(store, Picture(notebookId, pageId, ""), Options(quality = Quality.STANDARD, maxSide = maxSide))
+        val generation = ExportLayerGeneration(notebookId)
+        val bitmap = render(store, Picture(notebookId, pageId, ""), Options(quality = Quality.STANDARD, maxSide = maxSide), generation)
         try {
             val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
             Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(bitmap, 0f, 0f, null) }
             val out = java.io.ByteArrayOutputStream()
             flat.compress(Bitmap.CompressFormat.JPEG, 85, out)
             flat.recycle()
+            generation.validate()
             return out.toByteArray()
         } finally {
             bitmap.recycle()
         }
     }
 
-    private fun render(store: NotebookStore, picture: Picture, options: Options): Bitmap {
+    private fun render(store: NotebookStore, picture: Picture, options: Options, generation: ExportLayerGeneration): Bitmap {
         val id = picture.notebookId
         val info = store.readInfo(id)
         val renderer: CanvasStrokeRenderer = Brushes.createOffscreenRenderer()
@@ -117,19 +122,20 @@ object PngExporter {
                     page.source?.let { PagePainter.drawSource(canvas, it.number, options.includeBackground && NightMode.isDarkPaper(style.paperArgb)) }
                     canvas.restoreToCount(save)
                 }
-                val strokes = store.readStrokes(id, pageId)
+                val layers = PageExportLayers(store, id, info.pages.map { it.id }, generation = generation)
+                val (strokes, elements) = layers.content(pageId)
                 PdfExporter.drawContent(
                     canvas, Matrix().apply { setScale(scale, scale) },
-                    LinkMarks.measured(store.readPageElements(id, pageId), strokes, style.width), strokes, renderer, assets,
+                    LinkMarks.measured(elements, strokes, style.width), strokes, renderer, assets,
                     dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb)),
-                    linked = PdfExporter.Passages.of(store, id, info.pages), region = pageId,
+                    linked = PdfExporter.Passages.of(info.pages, layers), region = pageId,
                 )
+                layers.validate()
             }
         }
 
-        val tiles = store.readTiles(id).values
-        val strokes = tiles.flatMap { it.strokes }
-        val elements = tiles.flatMap { it.elements }
+        val layers = CanvasExportLayers(store, id, generation = generation)
+        val (strokes, elements) = layers.content
         val area = PdfExporter.contentBounds(strokes, elements)?.apply { inset(-PdfExporter.MARGIN, -PdfExporter.MARGIN) }
             ?: RectF(0f, 0f, Paper.WIDTH, Paper.HEIGHT)
         val scale = scaleFor(area.width(), area.height(), options)
@@ -139,6 +145,7 @@ object PngExporter {
                 canvas, m, area, scale, info.style, options.includeBackground, Color.TRANSPARENT,
                 elements, strokes, renderer, assets,
             )
+            layers.validate()
         }
     }
 
@@ -155,7 +162,12 @@ object PngExporter {
             (height * scale).roundToInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888,
         )
-        draw(Canvas(bitmap))
-        return bitmap
+        try {
+            draw(Canvas(bitmap))
+            return bitmap
+        } catch (e: Throwable) {
+            bitmap.recycle()
+            throw e
+        }
     }
 }

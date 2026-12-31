@@ -43,6 +43,11 @@ class NotesFolderState(
         val pdfWanted: String? = null,
         /** The version the PDF copy shows. */
         val pdfOf: Long = -1,
+        /** Layers known to be omitted in the generated PDF (empty in older releases). */
+        val pdfHiddenLayers: Set<String> = emptySet(),
+        /** Fingerprint of the last generated PDF. A tracked pathname alone cannot authorize
+         * deletion after the user replaces the file. Older records have no fingerprint. */
+        val pdfFingerprint: String? = null,
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -65,14 +70,16 @@ class NotesFolderState(
             for ((id, s) in all.toSortedMap()) put(
                 id,
                 JSONObject().put("title", s.title).put("modifiedAt", s.modifiedAt).put("files", JSONArray(s.files.sorted()))
-                    .put("pdf", s.pdf ?: JSONObject.NULL).put("pdfWanted", s.pdfWanted ?: JSONObject.NULL).put("pdfOf", s.pdfOf),
+                    .put("pdf", s.pdf ?: JSONObject.NULL).put("pdfWanted", s.pdfWanted ?: JSONObject.NULL).put("pdfOf", s.pdfOf)
+                    .apply { if (s.pdfHiddenLayers.isNotEmpty()) put("pdfHiddenLayers", JSONArray(s.pdfHiddenLayers.sorted())) }
+                    .apply { s.pdfFingerprint?.let { put("pdfFingerprint", it) } },
             )
         }
 
         fun savedFromJson(o: JSONObject?): MutableMap<String, Saved> = ConcurrentHashMap<String, Saved>().apply {
             o?.keys()?.forEach { id ->
                 val s = o.getJSONObject(id)
-                put(id, Saved(s.optString("title"), s.optLong("modifiedAt"), s.optJSONArray("files").texts().toSet(), s.text("pdf"), s.text("pdfWanted"), s.optLong("pdfOf", -1)))
+                put(id, Saved(s.optString("title"), s.optLong("modifiedAt"), s.optJSONArray("files").texts().toSet(), s.text("pdf"), s.text("pdfWanted"), s.optLong("pdfOf", -1), s.optJSONArray("pdfHiddenLayers").texts().toSet(), s.text("pdfFingerprint")))
             }
         }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,8 @@ import io.github.parthkinkar.openink.storage.afterSaves
 import kotlinx.coroutines.launch
 import java.io.File
 
+internal const val HiddenLayerExportNotice = "Hidden layers are left out of PDF and pictures. They remain in editable notebooks."
+
 enum class ExportFormat(val label: String) { PDF("PDF"), PNG("PNG pictures") }
 
 /**
@@ -53,6 +56,8 @@ fun ExportDialog(
     pageIds: Set<String>? = null,
     /** The page on screen, offered as "This page" (preselected for PNG). */
     currentPageId: String? = null,
+    /** The open canvas can know a layer is hidden before its registry reaches disk. */
+    hasHiddenLayersNow: Boolean = false,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -72,6 +77,13 @@ fun ExportDialog(
     val notes = if (kind == NotebookKind.PAGES) library.notesOf(notebookId) else null
     var notesLayout by remember { mutableStateOf<NotesLayout?>(null) } // null = the pages alone
     val withNotes = notesLayout != null
+    val includedNotes = notes?.id?.takeIf { !png && withNotes }
+    var hasHiddenLayers by remember(notebookId, includedNotes) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(notebookId, includedNotes) {
+        hasHiddenLayers = afterSaves {
+            listOfNotNull(notebookId, includedNotes).any { id -> app.notebookStore.readLayers(id).layers.any { !it.visible } }
+        }
+    }
     val allPictures by produceState<List<PngExporter.Picture>?>(null) {
         value = afterSaves {
             runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
@@ -134,6 +146,8 @@ fun ExportDialog(
         DlgTitle(if (pageIds == null) "Export" else "Export ${pagesLabel(pageIds.size)}")
         ExportBody {
             FormatChoice(format, enabled = !busy && pngProgress == null) { format = it }
+            // During the disk check also show the rule, so a quick export cannot bypass the notice.
+            if (hasHiddenLayersNow || hasHiddenLayers != false) DlgHint(HiddenLayerExportNotice)
             if (canPickPages) {
                 val bad = pageScope == PageScope.CHOOSE && pagesText.text.isNotBlank() && typedPages == null
                 ChoiceGroup(
@@ -237,6 +251,13 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
     val png = format == ExportFormat.PNG
     val options = PdfExporter.Options(includeBackground, layout, null)
     val hasCanvas = notebooks.any { it.kind == NotebookKind.CANVAS }
+    val exportNotebookIds = notebooks.map { it.id }
+    var hasHiddenLayers by remember(exportNotebookIds) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(exportNotebookIds) {
+        hasHiddenLayers = afterSaves {
+            exportNotebookIds.any { id -> app.notebookStore.readLayers(id).layers.any { !it.visible } }
+        }
+    }
     // Two notebooks with the same title get "Title (2).pdf".
     val fileNames = remember(notebooks) {
         val used = mutableSetOf<String>()
@@ -315,6 +336,7 @@ fun ExportManyDialog(notebooks: List<NotebookMeta>, onDismiss: () -> Unit) {
         }
         ExportBody {
             FormatChoice(format, enabled = !busy) { format = it }
+            if (hasHiddenLayers != false) DlgHint(HiddenLayerExportNotice)
             BackgroundSwitch(includeBackground, png, enabled = !busy) { includeBackground = it }
             if (png) QualityChoice(quality, enabled = !busy) { quality = it }
             if (!png && hasCanvas) CanvasLayoutChoice(layout, enabled = !busy, label = "Canvas layout (infinite canvases)") { layout = it }

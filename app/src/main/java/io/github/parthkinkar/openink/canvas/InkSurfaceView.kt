@@ -251,6 +251,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onLayerRegistryChanged: (LayerRegistry) -> Unit = {}
     var onLayerStateChanged: () -> Unit = {}
     var onLayerEditBlocked: () -> Unit = {}
+    /** Only blocked Undo/Redo goes here; a pending pen stroke or other edit still uses the generic message. */
+    var onLayerHistoryBlocked: () -> Unit = { onLayerEditBlocked() }
     protected open fun onLayersChanged() {}
     protected fun isLayerVisible(stroke: Stroke) = layerPolicy.notesOnly || layerPolicy.isVisible(InkMarks.layerOf(stroke))
     protected fun isLayerVisible(element: Element) =
@@ -315,6 +317,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         endShapeEdit()
         stopGrowing()
         endTablePreview(commit = true)
+        if (typingInTable) { typingInTable = false; onTableTypingDone() }
         clearTableSelection()
         endStickyPeek()
         endLinkHover()
@@ -1641,7 +1644,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) {
             if (value == null || field == null) layeredHiddenVersion++
             if (value == null) liftedInk = emptyList()
-            else if (field == null) liftedInk = tableKey?.let { cellInk(it, value) }.orEmpty()
+            else if (field == null) liftedInk = tableKey?.let { cellInk(it, value).filter { ink -> canCarryCellInk(ink.stroke, value) } }.orEmpty()
             liftedStrokes.clear()
             liftedInk.mapTo(liftedStrokes) { it.stroke }
             field = value
@@ -1656,6 +1659,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val liftedStrokes: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
 
     private fun sameLayer(stroke: Stroke, table: TableElement) = layerPolicy.notesOnly || layerPolicy.resolve(InkMarks.layerOf(stroke)) == layerPolicy.resolve(table.layerId)
+    private fun canCarryCellInk(stroke: Stroke, table: TableElement) =
+        layerPolicy.canCarryCellInk(table.layerId, InkMarks.layerOf(stroke), InkMarks.isLocked(stroke))
 
     /**
      * The ink that belongs to the cells of [table] in region [key]. On the canvas a stroke can lie in another tile than its table.
@@ -1719,9 +1724,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (new != null && CellInk.sameLayout(old, new)) return
         val table = region(key, create = false) ?: return
         for (ink in cellInk(key, old)) {
+            // Locked handwriting stays at its original position even if its row or table moves.
+            if (!canCarryCellInk(ink.stroke, old)) continue
             val i = ink.region.strokes.indexOf(ink.stroke)
+            if (i < 0) continue
             if (new == null || CellInk.gone(old, new, ink.anchor)) {
-                if (InkMarks.isLocked(ink.stroke)) continue // stays on the page
                 changes.remove(ink.region.key, ink.stroke)
                 ink.region.strokes.removeAt(i)
                 continue
@@ -1738,12 +1745,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** Ink of selected tables that isn't selected itself (filtered out, or outside the loop): it goes where its table goes. */
-    private fun ridersOf(items: List<Selected>): List<Selected> {
+    private fun ridersOf(items: List<Selected>, automaticEdit: Boolean = false): List<Selected> {
         val tables = items.filter { it.element is TableElement }
         if (tables.isEmpty()) return emptyList()
         val picked: MutableSet<Stroke> = Collections.newSetFromMap(IdentityHashMap())
         items.forEach { item -> item.stroke?.let { picked += it } }
-        return tables.flatMap { cellInk(it.key, it.element as TableElement) }.filter { it.stroke !in picked }.map { Selected(it.region.key, stroke = it.stroke) }
+        return tables.flatMap { item ->
+            val table = item.element as TableElement
+            cellInk(item.key, table).filter { ink ->
+                // Copy/screenshot can read visible locked handwriting; automatic edits cannot change it.
+                !automaticEdit || canCarryCellInk(ink.stroke, table)
+            }
+        }.filter { it.stroke !in picked }.map { Selected(it.region.key, stroke = it.stroke) }
     }
 
     /** What [copy] (duplicated, pasted or sent ink) belongs to: the copy of its link and table, or the cell it landed in. It isn't locked unless [keepLock] (a whole page). [ids] = old → new object ids. */
@@ -1904,12 +1917,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** Changes a table by id (selected or not) as one undo step. */
-    fun updateTable(regionKey: String, id: String, change: (TableElement) -> TableElement?) {
+    fun updateTable(regionKey: String, id: String, change: (TableElement) -> TableElement?) =
+        updateTableInternal(regionKey, id, typing = false, change = change)
+
+    /** A locked table can still be typed in: this path changes only cell text and its fitted rows. */
+    fun updateTableCellText(regionKey: String, id: String, row: Int, col: Int, text: String) {
+        updateTableInternal(regionKey, id, typing = true) { t ->
+            if (row !in 0 until t.rows || col !in 0 until t.cols || t.cell(row, col).text == text) t
+            else Tables.fitRows(Tables.updateCells(t, CellRange(row, col, row, col)) { it.copy(text = text) })
+        }
+    }
+
+    private fun updateTableInternal(regionKey: String, id: String, typing: Boolean, change: (TableElement) -> TableElement?) {
         val t = region(regionKey, create = false)?.elements?.firstOrNull { it.id == id } as? TableElement ?: return
-        if (!isLayerWritable(t)) return // a locked table can still be typed in
+        if (!isLayerWritable(t) || t.locked && !typing) return
         val next = change(t)
         if (next == t) return
-        replaceObject(regionKey, t, next)
+        replaceObjectInternal(regionKey, t, next, typingInLockedTable = typing)
         if (id != tableId) { redraw(); return }
         if (next == null) { clearTableSelection(); return }
         tableCells = tableCells?.let { r ->
@@ -2122,6 +2146,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Shows the selected table changed by [change] (applied to how it was when the slide began). */
     fun previewSelectedTable(change: (TableElement) -> TableElement) {
         val base = tablePreviewBase ?: selectedTable()?.second ?: return
+        if (base.locked || !isLayerWritable(base)) return
         tablePreviewBase = base
         tablePreview = change(base)
         redraw()
@@ -3060,7 +3085,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (!SelectionMath.bounds(s, region.originX, region.originY, box)) continue
                 // Ink in a table's cells goes where the table goes, or stays with it.
                 val table = tables.firstOrNull { (t, _) -> InkMarks.cellOf(s)?.tableId == t.id && sameLayer(s, t) }
-                if (table != null) { if (!table.first.locked && isLayerWritable(table.first)) sort(s, null, table.second) }
+                if (table != null) { if (!table.first.locked && canCarryCellInk(s, table.first)) sort(s, null, table.second) }
                 else if (isLayerWritable(s) && !InkMarks.isLocked(s)) sort(s, null, box)
             }
             for (e in region.elements) if (isLayerWritable(e) && !e.locked) sort(null, e, ElementGeometry.bounds(e, region.originX, region.originY, RectF()))
@@ -3775,7 +3800,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun liftSelection() {
         resetHiddenInk()
         hiddenElements.clear()
-        riders = ridersOf(selection)
+        riders = ridersOf(selection, automaticEdit = true)
         for (item in selection + riders) {
             item.stroke?.let { hidden += it }
             item.element?.let { hiddenElements += it.id }
@@ -4512,9 +4537,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             return regionForNewStroke(center[0], center[1]) ?: from
         }
         /** A moved table: where its cells' ink goes with it. */
-        class Carried(val move: InkMove, val to: RegionAccess, val mirror: ((CellAnchor) -> Matrix)?)
+        class Carried(val source: TableElement, val move: InkMove, val to: RegionAccess, val mirror: ((CellAnchor) -> Matrix)?)
         val tables = HashMap<String, Carried>()
-        val also = ridersOf(selection)
+        val also = ridersOf(selection, automaticEdit = true)
         // Objects first: ink in table cells follows its table. In a flip it's mirrored in its cell, which may have changed places.
         for ((index, item) in selection.withIndex()) {
             val from = region(item.key, create = false) ?: continue
@@ -4546,14 +4571,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         }
                     } ?: transform
                 }
-                tables[element.id] = Carried(CellInk.follow(old, new), to, mirror)
+                tables[element.id] = Carried(element, CellInk.follow(old, new), to, mirror)
             }
         }
         for ((index, item) in (selection + also).withIndex()) {
             val from = region(item.key, create = false) ?: continue
             val stroke = item.stroke ?: continue
             if (!itemBounds(item, r)) continue
-            val carried = InkMarks.cellOf(stroke)?.let { tables[it.tableId] }
+            val carried = InkMarks.cellOf(stroke)?.let { tables[it.tableId] }?.takeIf { canCarryCellInk(stroke, it.source) }
             val moved: Stroke
             val to: RegionAccess
             if (carried != null) {
@@ -4929,7 +4954,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (selection.isEmpty() || selectionHeld()) return
         val changes = ChangeSet()
         // Locked writing stays when only its table was picked.
-        for (item in selection + ridersOf(selection).filterNot(::isLocked)) {
+        for (item in selection + ridersOf(selection, automaticEdit = true)) {
             val region = region(item.key, create = false) ?: continue
             item.stroke?.let {
                 if (region.strokes.remove(it)) changes.remove(item.key, it)
@@ -8379,13 +8404,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun addElement(docElement: Element) = addObject(docElement)
 
     /** Replaces object [old] in region [regionKey] with [new] (region coordinates), or removes it if [new] is null. One undo step. */
-    fun replaceObject(regionKey: String, old: Element, new: Element?) {
+    fun replaceObject(regionKey: String, old: Element, new: Element?) =
+        replaceObjectInternal(regionKey, old, new, typingInLockedTable = false)
+
+    private fun replaceObjectInternal(regionKey: String, old: Element, new: Element?, typingInLockedTable: Boolean) {
         val region = region(regionKey, create = false) ?: return
         val index = region.elements.indexOfFirst { it.id == old.id }
         if (index < 0) return
         val current = region.elements[index]
-        // The text of a locked table changes ([updateTable]); the bars and drags leave it alone themselves.
-        if (if (current is TableElement) !isLayerWritable(current) else isHeld(current)) return
+        // Only the dedicated cell-text path may change an individually locked table.
+        if (if (current is TableElement) !isLayerWritable(current) || current.locked && !typingInLockedTable else isHeld(current)) return
         clearSelection()
         val changes = ChangeSet()
         changes.removeElement(regionKey, current, index)
@@ -8502,10 +8530,22 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Lasso selection (or one directly edited shape/table) can be moved between layers. */
     fun hasLayerSelection(): Boolean = selection.isNotEmpty() || editedShape() != null || selectedTable() != null
 
-    /** A layer reassignment never overrides an individual lock, even if lasso pick-up is enabled. */
-    fun canMoveLayerSelection(): Boolean = if (selection.isNotEmpty()) {
-        selection.all { isOnWritableLayer(it) && !isLocked(it) }
-    } else (editedShape()?.second ?: selectedTable()?.second)?.let { isLayerWritable(it) && !it.locked } == true
+    private fun layerMovePicked(): List<Selected> {
+        val single = editedShape()?.let { Selected(it.first, element = it.second) }
+            ?: selectedTable()?.let { Selected(it.first, element = it.second) }
+        return selection.ifEmpty { listOfNotNull(single) }
+    }
+
+    /** Valid destinations for this selection (lasso or one direct shape/table).
+     * Never offer a no-op or override an individual lock, even if lasso pick-up is enabled. */
+    fun moveLayerDestinations(): List<String> {
+        if (viewOnly || mode != Mode.IDLE) return emptyList()
+        return layerPolicy.moveDestinations(layerMovePicked().map { item ->
+            (item.stroke?.let(InkMarks::layerOf) ?: item.element?.layerId) to isLocked(item)
+        })
+    }
+
+    fun canMoveLayerSelection() = moveLayerDestinations().isNotEmpty()
 
     /** Reassign membership without changing the stroke's geometry, identity in marks, or the
      * element's id. Copy a stroke so history keeps its original membership, never mutate it. */
@@ -8519,11 +8559,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         endImagePreview(commit = true)
         endShapePreview(commit = true)
         endTablePreview(commit = true)
-        val single = editedShape()?.let { Selected(it.first, element = it.second) }
-            ?: selectedTable()?.let { Selected(it.first, element = it.second) }
-        val picked = selection.ifEmpty { listOfNotNull(single) }
+        if (id !in moveLayerDestinations()) return false
+        val picked = layerMovePicked()
         // The handwriting in a table's cells goes along, but not what's locked.
-        val along = ridersOf(picked).filterNot(::isLocked)
+        val along = ridersOf(picked, automaticEdit = true)
         val items = picked + along
         if (items.isEmpty() || !layerPolicy.isDestination(id) || items.any { !isOnWritableLayer(it) || isLocked(it) }) return false
         val grouped = items.groupBy { it.key }
@@ -8759,8 +8798,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         clearSelection() // first: a slider still open adds its change as a step of its own
         endShapePreview(commit = true)
         val edit = from.lastOrNull() ?: return
-        if (strokeRegions.isNotEmpty() || stickyStrokeTargets.isNotEmpty() || !historyAllowed(edit, reverse)) {
+        if (strokeRegions.isNotEmpty() || stickyStrokeTargets.isNotEmpty()) {
             onLayerEditBlocked()
+            return
+        }
+        if (!historyAllowed(edit, reverse)) {
+            onLayerHistoryBlocked()
             return
         }
         from.removeLast()

@@ -145,7 +145,7 @@ internal fun originalPdfHint(notebookId: String, onePdf: Boolean): String? {
 
 /** ⋯ → Original PDF: where the writing goes, Save now, restore, stop; or connecting an earlier import. */
 @Composable
-internal fun OriginalPdfDialog(notebookId: String, onDismiss: () -> Unit) {
+internal fun OriginalPdfDialog(notebookId: String, hasHiddenLayers: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val scope = rememberCoroutineScope()
@@ -166,6 +166,7 @@ internal fun OriginalPdfDialog(notebookId: String, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DlgTitle("Save into the original PDF")
                 DlgText("Choose the PDF this notebook was made from. From then on, what you write is saved into that file when you leave the notebook, starting with what is here already.")
+                if (hasHiddenLayers) DlgHint("Only visible layers are saved into the PDF. Hidden content remains in this notebook.")
             }
             error?.let { DlgError(it) }
             DlgActions(start = { DlgButton("Cancel", onDismiss, DlgKind.Quiet, padding = PaddingValues(horizontal = 12.dp)) }) {
@@ -198,6 +199,7 @@ internal fun OriginalPdfDialog(notebookId: String, onDismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DlgTitle("Original PDF")
             DlgText("Your writing is saved into “${link.name}” when you leave this notebook or the app.")
+            if (hasHiddenLayers) DlgHint("Only visible layers are saved into the PDF. Hidden content remains in this notebook.")
         }
         val trouble = error ?: link.problem?.let(::problemText)
         when {

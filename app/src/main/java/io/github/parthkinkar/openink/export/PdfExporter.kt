@@ -27,6 +27,7 @@ import io.github.parthkinkar.openink.canvas.StickyFold
 import io.github.parthkinkar.openink.canvas.SelectionMath
 import io.github.parthkinkar.openink.canvas.LinkMarks
 import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.LayerRegistry
 import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.LinkTarget
@@ -73,6 +74,8 @@ object PdfExporter {
         /** Page notebooks: the side notes to add (null = the pages alone), and where they go. */
         val notesId: String? = null,
         val notesLayout: NotesLayout = NotesLayout.BESIDE,
+        /** Optional captured registry for generated-copy callers that record the omission policy. */
+        val expectedLayers: LayerRegistry? = null,
     )
 
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
@@ -87,19 +90,21 @@ object PdfExporter {
     private const val MAX_PAGE_SIDE = 14400f
 
     fun export(store: NotebookStore, notebookId: String, options: Options, out: OutputStream) {
+        val generation = ExportLayerGeneration(notebookId)
         val info = store.readInfo(notebookId)
         val renderer = Brushes.createOffscreenRenderer() // bitmap/PDF canvases can't draw GPU meshes
         val pictures = AssetCache(store.assetsDir(notebookId)).blocking
         when (info.kind) {
             NotebookKind.PAGES -> PdfPageSource(store.assetsDir(notebookId)).use { pdfPages ->
-                exportPages(store, notebookId, info, options, renderer, pictures, pdfPages, out)
+                exportPages(store, notebookId, info, options, renderer, pictures, pdfPages, out, generation)
             }
             NotebookKind.CANVAS -> {
                 val links = ArrayList<PdfJoiner.Link>()
+                val layers = CanvasExportLayers(store, notebookId, options.expectedLayers, generation)
                 fun write(to: OutputStream) {
                     val doc = PdfDocument()
                     try {
-                        exportCanvas(doc, store, notebookId, info.style, options, renderer, pictures, links)
+                        exportCanvas(doc, notebookId, info.style, options, renderer, pictures, links, layers.content)
                         doc.writeTo(to)
                     } finally {
                         doc.close()
@@ -108,6 +113,7 @@ object PdfExporter {
                 val part = File.createTempFile("export-", ".part")
                 try {
                     part.outputStream().use(::write)
+                    layers.validate()
                     finish(mutableListOf(part), out, emptyList(), links)
                 } finally {
                     part.delete()
@@ -117,10 +123,11 @@ object PdfExporter {
     }
 
     /**
-     * The imported PDF itself when notebook [id] is exactly that: all its pages in order, nothing
-     * written or changed. Far smaller than an export, and its text and links still work.
+     * The imported PDF itself when notebook [id] would look exactly like it: all its pages in order,
+     * no visible ink or objects and no changed background. Hidden editable content remains in the
+     * notebook; the unchanged original makes a smaller visual copy and preserves its text and links.
      */
-    fun untouchedOriginal(store: NotebookStore, id: String, info: NotebookStore.Info): File? {
+    fun untouchedOriginal(store: NotebookStore, id: String, info: NotebookStore.Info, expectedLayers: LayerRegistry? = null): File? {
         val asset = info.pages.firstOrNull()?.pdf?.asset ?: return null
         val same = info.pages.withIndex().all { (i, page) ->
             page.pdf == PdfBackground(asset, i) && page.style == PageStyle(customWidth = page.style.customWidth, customHeight = page.style.customHeight)
@@ -129,7 +136,10 @@ object PdfExporter {
         val file = File(store.assetsDir(id), asset)
         val count = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> android.graphics.pdf.PdfRenderer(fd).use { it.pageCount } }
         if (count != info.pages.size) return null
-        return file.takeIf { info.pages.all { store.readPageElements(id, it.id).isEmpty() && store.readStrokes(id, it.id).isEmpty() } }
+        val layers = PageExportLayers(store, id, info.pages.map(Page::id), expectedLayers)
+        val untouched = info.pages.all { layers.isEmpty(it.id) }
+        layers.validate()
+        return file.takeIf { untouched }
     }
 
     /**
@@ -185,12 +195,17 @@ object PdfExporter {
     private fun exportPages(
         store: NotebookStore, id: String, info: NotebookStore.Info, options: Options,
         renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource, out: OutputStream,
+        generation: ExportLayerGeneration,
     ) {
         val chosen = options.pageIds?.let { ids -> info.pages.filter { it.id in ids } } ?: info.pages
+        val layers = PageExportLayers(store, id, info.pages.map(Page::id), options.expectedLayers, generation)
         val beside = options.notesLayout == NotesLayout.BESIDE
         val notes = options.notesId?.let { notesId ->
-            val written = store.readInfo(notesId).pages.filter { beside || !isEmpty(store, notesId, it) }
-            Notes(notesId, written, AssetCache(store.assetsDir(notesId)).blocking)
+            val notesGeneration = ExportLayerGeneration(notesId)
+            val allPages = store.readInfo(notesId).pages
+            val notesLayers = PageExportLayers(store, notesId, allPages.map(Page::id), generation = notesGeneration)
+            val written = allPages.filter { beside || !notesLayers.isEmpty(it.id) }
+            Notes(notesId, written, AssetCache(store.assetsDir(notesId)).blocking, notesLayers)
         }
         val all = options.pageIds == null
         val sheets = when {
@@ -200,12 +215,14 @@ object PdfExporter {
         }
         val marked = if (beside) emptySet() else NotesSheets.firstNotes(sheets).keys
         val parts = parts(sheets, options.pdfPagePxPerPt)
-        val main = Passages.of(store, id, info.pages)
-        val side = notes?.let { Passages.of(store, it.id, it.pages) }
+        val main = Passages.of(info.pages, layers)
+        val side = notes?.let { Passages.of(it.pages, it.layers) }
         fun write(pages: List<Sheet>, to: OutputStream) {
             val doc = PdfDocument()
             try {
-                drawPages(doc, store, id, pages, notes, options, renderer, pictures, pdfPages, main, side, marked)
+                drawPages(doc, store, id, pages, notes, options, renderer, pictures, pdfPages, layers, main, side, marked)
+                layers.validate()
+                notes?.layers?.validate()
                 doc.writeTo(to)
             } finally {
                 doc.close()
@@ -214,7 +231,7 @@ object PdfExporter {
         // The outline of an imported PDF comes along, as far as its pages do.
         val chapters = PdfOutline.ofPages(store.assetsDir(id), sheets.map { it.page })
         val outline = if (beside) chapters else chapters + listOfNotNull(NotesSheets.outline(sheets))
-        val links = links(sheets, main, side, notes?.pages.orEmpty(), beside) + badgeLinks(store, id, sheets, notes, beside) + if (beside) emptyList() else NotesSheets.links(sheets)
+        val links = links(sheets, main, side, notes?.pages.orEmpty(), beside) + badgeLinks(id, sheets, notes, beside, layers) + if (beside) emptyList() else NotesSheets.links(sheets)
         if (parts.size == 1 && outline.isEmpty() && links.isEmpty()) return write(parts.first(), out)
         // Parts left behind when Android stopped the app in the middle of an export.
         File(System.getProperty("java.io.tmpdir").orEmpty()).listFiles().orEmpty()
@@ -226,14 +243,13 @@ object PdfExporter {
                 val file = File.createTempFile("export-", ".part").also { files += it }
                 file.outputStream().use { write(pages, it) }
             }
+            layers.validate()
+            notes?.layers?.validate()
             finish(files, out, outline, links)
         } finally {
             files.forEach { it.delete() }
         }
     }
-
-    private fun isEmpty(store: NotebookStore, id: String, page: Page) =
-        store.readPageElements(id, page.id).isEmpty() && store.readStrokes(id, page.id).isEmpty()
 
     /** Writes the finished [files] as one PDF, with its outline and links. */
     private fun finish(files: List<File>, out: OutputStream, outline: List<OutlineEntry>, links: List<PdfJoiner.Link>) {
@@ -263,9 +279,9 @@ object PdfExporter {
         }
 
         companion object {
-            fun of(store: NotebookStore, id: String, pages: List<Page>) = Passages(
+            fun of(pages: List<Page>, layers: PageExportLayers) = Passages(
                 pages.withIndex().associate { (i, p) -> p.id to i + 1 },
-                PassageLinks.byRegion(pages.asSequence().map { it.id to store.readPageElements(id, it.id) }),
+                PassageLinks.byRegion(pages.asSequence().map { it.id to layers.elements(it.id) }),
             )
 
             fun ofCanvas(elements: List<Element>) = Passages(emptyMap(), PassageLinks.byRegion(sequenceOf(CANVAS_REGION to elements)))
@@ -301,10 +317,10 @@ object PdfExporter {
      * The link badges on the sheets, as places in the PDF: web and email addresses, and pages that
      * are in the PDF too. Links to other notebooks have nowhere to lead in a file.
      */
-    private fun badgeLinks(store: NotebookStore, id: String, sheets: List<Sheet>, notes: Notes?, beside: Boolean): List<PdfJoiner.Link> {
+    private fun badgeLinks(id: String, sheets: List<Sheet>, notes: Notes?, beside: Boolean, layers: PageExportLayers): List<PdfJoiner.Link> {
         val out = ArrayList<PdfJoiner.Link>()
-        fun add(notebookId: String, page: Page, sheet: Int, left: Float, scale: Float) {
-            for (e in store.readPageElements(notebookId, page.id)) {
+        fun add(notebookId: String, page: Page, sheet: Int, left: Float, scale: Float, projected: PageExportLayers) {
+            for (e in projected.elements(page.id)) {
                 if (e !is LinkMarkElement) continue
                 val box = PdfLinkPlaces.box(e, left, scale, page.style.width, page.style.height) ?: continue
                 when (val to = e.target(notebookId)) {
@@ -317,22 +333,22 @@ object PdfExporter {
             }
         }
         sheets.forEachIndexed { i, sheet ->
-            sheet.page?.let { add(id, it, i, 0f, 1f) }
+            sheet.page?.let { add(id, it, i, 0f, 1f, layers) }
             val note = sheet.note
             if (notes != null && note != null) {
-                if (beside) { val main = sheet.page?.style ?: note.style; add(notes.id, note, i, main.width, main.height / note.style.height) } else add(notes.id, note, i, 0f, 1f)
+                if (beside) { val main = sheet.page?.style ?: note.style; add(notes.id, note, i, main.width, main.height / note.style.height, notes.layers) } else add(notes.id, note, i, 0f, 1f, notes.layers)
             }
         }
         return out
     }
 
     /** The side notes of an export. */
-    private class Notes(val id: String, val pages: List<Page>, val pictures: AssetSource)
+    private class Notes(val id: String, val pages: List<Page>, val pictures: AssetSource, val layers: PageExportLayers)
 
     private fun drawPages(
         doc: PdfDocument, store: NotebookStore, id: String, sheets: List<Sheet>, notes: Notes?,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
-        linked: Passages, linkedNotes: Passages?, marked: Set<String>,
+        layers: PageExportLayers, linked: Passages, linkedNotes: Passages?, marked: Set<String>,
     ) {
         val beside = notes != null && options.notesLayout == NotesLayout.BESIDE
         sheets.forEachIndexed { i, (page, note) ->
@@ -344,11 +360,11 @@ object PdfExporter {
             val outPage = doc.startPage(PdfDocument.PageInfo.Builder(width.toInt(), main.height.toInt(), i + 1).create())
             val canvas = outPage.canvas
             if (beside) canvas.drawColor(Color.WHITE)
-            if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages, linked)
+            if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages, layers, linked)
             if (page != null && page.id in marked) PagePainter.drawNotesMark(canvas, NotesSheets.mark(main.width))
-            if (notes != null && !beside && note != null) drawPage(canvas, 0f, 1f, store, notes.id, note, options, renderer, notes.pictures, null, linkedNotes, backTo = note.source?.pageId in marked)
+            if (notes != null && !beside && note != null) drawPage(canvas, 0f, 1f, store, notes.id, note, options, renderer, notes.pictures, null, notes.layers, linkedNotes, backTo = note.source?.pageId in marked)
             if (notes != null && beside) {
-                if (note != null) drawPage(canvas, main.width, scale, store, notes.id, note, options, renderer, notes.pictures, null, linkedNotes)
+                if (note != null) drawPage(canvas, main.width, scale, store, notes.id, note, options, renderer, notes.pictures, null, notes.layers, linkedNotes)
                 canvas.drawLine(main.width, 0f, main.width, main.height, Paint().apply { color = 0xFFC9CCD6.toInt(); strokeWidth = 0.75f })
             }
             doc.finishPage(outPage)
@@ -358,7 +374,7 @@ object PdfExporter {
     /** Draws a page [left] points from the sheet's left edge, [scale] times its size. */
     internal fun drawPage(
         canvas: Canvas, left: Float, scale: Float, store: NotebookStore, id: String, page: Page,
-        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource?, linked: Passages?,
+        options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource?, layers: PageExportLayers, linked: Passages?,
         backTo: Boolean = false,
     ) {
         val style = page.style
@@ -382,18 +398,17 @@ object PdfExporter {
         val dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb))
         page.source?.let { PagePainter.drawSource(canvas, it.number, dark, link = backTo) }
         canvas.restoreToCount(paper)
-        val strokes = store.readStrokes(id, page.id)
-        drawContent(canvas, m, LinkMarks.measured(store.readPageElements(id, page.id), strokes, page.style.width), strokes, renderer, pictures, dark, linked, page.id)
+        val (strokes, elements) = layers.content(page.id)
+        drawContent(canvas, m, LinkMarks.measured(elements, strokes, page.style.width), strokes, renderer, pictures, dark, linked, page.id)
         canvas.restoreToCount(sheet)
     }
 
     private fun exportCanvas(
-        doc: PdfDocument, store: NotebookStore, id: String, style: PageStyle,
+        doc: PdfDocument, id: String, style: PageStyle,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, links: MutableList<PdfJoiner.Link>,
+        content: NotebookStore.RegionContent,
     ) {
-        val tiles = store.readTiles(id).values
-        val strokes = tiles.flatMap { it.strokes }
-        val elements = tiles.flatMap { it.elements }
+        val (strokes, elements) = content
 
         // Area to export: all content plus a margin (a blank A4 sheet for an empty canvas).
         val area = contentBounds(strokes, elements)?.apply { inset(-MARGIN, -MARGIN) }

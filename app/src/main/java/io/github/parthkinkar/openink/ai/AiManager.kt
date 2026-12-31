@@ -4,6 +4,14 @@ import android.content.Context
 import android.graphics.RectF
 import android.util.Log
 import io.github.parthkinkar.openink.canvas.ElementGeometry
+import io.github.parthkinkar.openink.canvas.InkMarks
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
+import io.github.parthkinkar.openink.canvas.readVisibilityKey
+import io.github.parthkinkar.openink.canvas.signatureMatchesVisibility
+import io.github.parthkinkar.openink.canvas.visibleReadOrder
+import io.github.parthkinkar.openink.canvas.visibleSignature
+import io.github.parthkinkar.openink.model.LayerPolicy
+import io.github.parthkinkar.openink.model.LayerRegistry
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.PdfBackground
 import io.github.parthkinkar.openink.model.TextElement
@@ -94,11 +102,36 @@ class AiManager(
         scope.launch {
             library.state.map { s -> s.notebooks.map { Triple(it.id, it.modifiedAt, it.locked) } }.distinctUntilChanged().collect { requestIndex() }
         }
+        scope.launch {
+            // Covers/editor autosave and same-id imported replacements invalidate derived
+            // data even when library metadata has not been updated yet.
+            PendingLayerReads.versions.collect {
+                _state.update { s -> s.copy(indexVersion = s.indexVersion + 1) }
+                requestIndex()
+            }
+        }
         if (config.handwritingOn) scope.launch { prepareModels() }
     }
 
     fun requestIndex() {
         requests.trySend(Unit)
+    }
+
+    /** An editor changed layers; dismiss stale search/graph results before autosave. */
+    internal fun layerVisibilityChanged(notebookId: String, registry: LayerRegistry) {
+        // PendingLayerReads is registered by EditorSession before this notification. Avoid
+        // invalidating ordinary renames, reorders and locks when the existing visibility is unchanged.
+        if (PendingLayerReads.pending(notebookId) || registry.readVisibilityKey().isNotEmpty()) {
+            _state.update { it.copy(indexVersion = it.indexVersion + 1) }
+            requestIndex()
+        }
+    }
+
+    /** Called on the disk dispatcher immediately before replacing a notebook's native
+     * files. Its pending read fence is already set; clear derived files, never editable data. */
+    internal fun invalidateForReplacement(notebookId: String) {
+        store.invalidate(notebookId)
+        _state.update { it.copy(indexVersion = it.indexVersion + 1) }
     }
 
     // ---- Switching on and off ----------------------------------------------------------------
@@ -207,13 +240,25 @@ class AiManager(
         }
     }
 
+    private fun filesSignature(files: List<File>) =
+        files.joinToString(";") { "${it.name}:${stamp(it)}" }.hashCode().toString()
+
     private fun stamp(file: File) = if (file.exists()) "${file.length()}-${file.lastModified()}" else ""
 
     /** Brings one notebook's index up to date. Returns whether it changed. */
     private suspend fun index(id: String, readers: Readers, working: () -> Unit): Boolean {
+        val version = PendingLayerReads.version(id)
         val dir = notebooks.notebookDir(id)
         if (!File(dir, "notebook.json").exists()) return false
         val info = notebooks.readInfo(id)
+        val registry = notebooks.readLayers(id)
+        val policy = LayerPolicy(registry)
+        val visibility = registry.readVisibilityKey()
+        // An open notebook's registry may not yet have reached disk. Leave the cache
+        // unchanged and suppress annotated results until the current layer save finishes.
+        if (PendingLayerReads.pending(id) || PendingLayerReads.version(id) != version) return false
+        fun currentVisibility() = !PendingLayerReads.pending(id) && PendingLayerReads.version(id) == version &&
+            notebooks.readLayers(id).readVisibilityKey() == visibility
         val old = store.read(id)
         val language = config.handwritingLanguage
         val on = config.handwritingOn
@@ -229,7 +274,13 @@ class AiManager(
          * model isn't ready the old lines stay; once a source is switched off they're dropped.
          */
         suspend fun source(region: String, source: TextSource, signature: String, enabled: Boolean, ready: Boolean, read: suspend (SourceLines?) -> List<SearchLine>) {
-            val before = old[region]?.get(source)
+            val annotated = source != TextSource.PDF
+            val exactVisibility = !annotated || signatureMatchesVisibility(old[region]?.get(source)?.signature.orEmpty(), visibility)
+            val previous = old[region]?.get(source)
+            // While a hidden layer exists, changed region files could have moved previously
+            // visible text into it. Never publish stale lines for a changed annotated source.
+            val before = previous?.takeIf { exactVisibility && (!annotated || visibility.isEmpty() || it.signature == signature) }
+            if (previous != null && before == null) changed = true
             if (!enabled) {
                 if (before != null) changed = true
                 return
@@ -255,7 +306,7 @@ class AiManager(
 
         suspend fun readInk(strokes: () -> List<PlacedStroke>, before: SourceLines?): List<SearchLine> {
             // Lines whose ink hasn't changed keep their text (same language only).
-            val known = before?.takeIf { it.signature.startsWith("$language|") }?.lines.orEmpty().associateBy { it.hash }
+            val known = before?.takeIf { visibility.isEmpty() && it.signature.startsWith("$language|") }?.lines.orEmpty().associateBy { it.hash }
             var previous = ""
             return InkLines.group(strokes()).mapNotNull { line ->
                 val hash = hashOf(line)
@@ -268,6 +319,7 @@ class AiManager(
 
         fun typed(files: List<File>): List<SearchLine> = files.filter { it.exists() }
             .flatMap { runCatching { ElementCodec.decode(it.readText()) }.getOrDefault(emptyList()) }
+            .filter { policy.visible(it.layerId) }
             .mapNotNull { e ->
                 // Typed text: text boxes and sticky notes.
                 val text = when (e) {
@@ -284,9 +336,9 @@ class AiManager(
                 for (page in info.pages) {
                     val ink = File(dir, "pages/${page.id}.ink")
                     val objects = File(dir, "pages/${page.id}.objects.json")
-                    source(page.id, TextSource.TYPED, stamp(objects), enabled = true, ready = true) { typed(listOf(objects)) }
-                    source(page.id, TextSource.INK, "$language|${stamp(ink)}", on, inkReady) { before ->
-                        readInk({ notebooks.readStrokes(id, page.id).map { PlacedStroke(it) } }, before)
+                    source(page.id, TextSource.TYPED, visibleSignature(stamp(objects), visibility), enabled = true, ready = true) { typed(listOf(objects)) }
+                    source(page.id, TextSource.INK, visibleSignature("$language|${stamp(ink)}", visibility), on, inkReady) { before ->
+                        readInk({ visibleReadOrder(policy, notebooks.readStrokes(id, page.id), InkMarks::layerOf).map { PlacedStroke(it) } }, before)
                     }
                     val bg = page.imported // a template says the same on every page
                     if (bg != null) source(page.id, TextSource.PDF, "${bg.asset}#${bg.pageIndex}", pdfOn, pdfReady) {
@@ -294,7 +346,13 @@ class AiManager(
                     }
                     // A long import is saved as it goes, so it isn't lost if the app is closed.
                     if (unsaved >= SAVE_EVERY) {
-                        store.write(id, old + result)
+                        // A partial index for a hidden-layer notebook must not merge back
+                        // unfiltered cached content from the other pages.
+                        if (!currentVisibility()) return false
+                        if (!PendingLayerReads.publishIfUnchanged(id, version) {
+                                if (visibility.isEmpty()) store.write(id, old + result)
+                                else store.write(id, result)
+                            }) return false
                         unsaved = 0
                     }
                 }
@@ -303,14 +361,14 @@ class AiManager(
             val tiles = File(dir, "tiles").listFiles().orEmpty().sortedBy { it.name }
             val inkFiles = tiles.filter { it.name.endsWith(".ink") }
             val objectFiles = tiles.filter { it.name.endsWith(".objects.json") }
-            fun signature(files: List<File>) = files.joinToString(";") { "${it.name}:${stamp(it)}" }.hashCode().toString()
-            source(CANVAS_REGION, TextSource.TYPED, signature(objectFiles), enabled = true, ready = true) { typed(objectFiles) }
-            source(CANVAS_REGION, TextSource.INK, "$language|${signature(inkFiles)}", on, inkReady) { before ->
-                readInk({ notebooks.readTiles(id).toSortedMap().values.flatMap { t -> t.strokes.map { PlacedStroke(it) } } }, before)
+            source(CANVAS_REGION, TextSource.TYPED, visibleSignature(filesSignature(objectFiles), visibility), enabled = true, ready = true) { typed(objectFiles) }
+            source(CANVAS_REGION, TextSource.INK, visibleSignature("$language|${filesSignature(inkFiles)}", visibility), on, inkReady) { before ->
+                readInk({ visibleReadOrder(policy, notebooks.readTiles(id).toSortedMap().values.flatMap { it.strokes }, InkMarks::layerOf).map { PlacedStroke(it) } }, before)
             }
         }
         if (old.keys.any { it !in result }) changed = true
-        if (changed) store.write(id, result)
+        if (!currentVisibility()) return false
+        if (changed && !PendingLayerReads.publishIfUnchanged(id, version) { store.write(id, result) }) return false
         return changed
     }
 
@@ -323,6 +381,41 @@ class AiManager(
         return "$h-${line.box.hashCode()}"
     }
 
+    /** Do not serve pre-hide cached notes, even when the recognition model is offline or the
+     * background index has not yet rebuilt. For hidden-layer notebooks verify region stamps too:
+     * moving content between visible and hidden layers does not necessarily edit the registry. */
+    private fun visibleIndex(id: String): NotebookIndex {
+        val version = PendingLayerReads.version(id)
+        // A same-id native replacement invalidates printed PDF text as well.
+        // A search which started before the replacement must not retain the old index's PDF lines.
+        if (PendingLayerReads.replacing(id)) return emptyMap()
+        val index = store.read(id)
+        val visibility = notebooks.readLayers(id).readVisibilityKey()
+        val pending = PendingLayerReads.pending(id)
+        if (PendingLayerReads.replacing(id) || PendingLayerReads.version(id) != version) return emptyMap()
+        val dir = notebooks.notebookDir(id)
+        val tiles by lazy { File(dir, "tiles").listFiles().orEmpty().sortedBy { it.name } }
+        val filtered = index.mapValues { (region, sources) ->
+            sources.filter { (source, content) ->
+                if (source == TextSource.PDF) true
+                else if (pending || !signatureMatchesVisibility(content.signature, visibility)) false
+                else if (visibility.isEmpty()) true
+                else {
+                    val suffix = if (source == TextSource.INK) ".ink" else ".objects.json"
+                    val stamp = if (region == CANVAS_REGION) filesSignature(tiles.filter { it.name.endsWith(suffix) })
+                    else stamp(File(dir, "pages/$region$suffix"))
+                    val original = if (source == TextSource.INK) "${config.handwritingLanguage}|$stamp" else stamp
+                    content.signature == visibleSignature(original, visibility)
+                }
+            }
+        }
+        // A changed generation may represent completed replacement, so reject every
+        // source instead of falling back to the previous notebook's printed PDF text.
+        if (PendingLayerReads.replacing(id) || PendingLayerReads.version(id) != version) return emptyMap()
+        return if (!PendingLayerReads.pending(id) && notebooks.readLayers(id).readVisibilityKey() == visibility) filtered
+        else filtered.mapValues { (_, sources) -> sources.filterKeys { it == TextSource.PDF } }
+    }
+
     // ---- Searching ---------------------------------------------------------------------------
 
     /** Every match of [query] in the given notebooks, in page order, then top to bottom. */
@@ -331,7 +424,7 @@ class AiManager(
         if (q.length < MIN_QUERY) return emptyMap()
         return withContext(Dispatchers.IO) {
             notebookIds.mapNotNull { id ->
-                val index = store.read(id)
+                val index = visibleIndex(id)
                 if (index.isEmpty()) return@mapNotNull null
                 val pages = if (CANVAS_REGION in index) emptyList() else runCatching { notebooks.readInfo(id).pages.map { it.id } }.getOrDefault(emptyList())
                 val hits = index.flatMap { (region, sources) ->
@@ -352,7 +445,7 @@ class AiManager(
      * handwriting and PDF text, top to bottom. Save the notebook and call [indexNow] first.
      */
     suspend fun regionTexts(notebookId: String): List<RegionText> = withContext(Dispatchers.IO) {
-        val index = store.read(notebookId)
+        val index = visibleIndex(notebookId)
         fun text(region: String): String {
             val lines = index[region]?.values.orEmpty().flatMap { it.lines }
             // Rows top to bottom (lines whose tops are close count as one row), then left to right.
@@ -366,11 +459,12 @@ class AiManager(
     }
 
     /** Changes whenever the text read from a notebook does. */
-    fun textStamp(notebookId: String): Long = store.stamp(notebookId)
+    fun textStamp(notebookId: String): Long = store.stamp(notebookId) * 31 +
+        notebooks.readLayers(notebookId).readVisibilityKey().hashCode() + (PendingLayerReads.version(notebookId) ?: 0L)
 
     /** The lines read from a notebook: page id (or [CANVAS_REGION]) → lines. Reads a file: off the main thread. */
     fun textLines(notebookId: String): Map<String, List<String>> =
-        store.read(notebookId).mapValues { (_, sources) -> sources.values.flatMap { s -> s.lines.map { it.text } } }
+        visibleIndex(notebookId).mapValues { (_, sources) -> sources.values.flatMap { s -> s.lines.map { it.text } } }
 
     // ---- Selecting text ----------------------------------------------------------------------
 
@@ -379,7 +473,12 @@ class AiManager(
 
     /** The text of each line of ink, taken from the search index where the ink hasn't changed. */
     suspend fun lineTexts(notebookId: String, regionKey: String, lines: List<InkLine>): List<String> {
-        val known = withContext(Dispatchers.IO) { store.read(notebookId)[regionKey]?.get(TextSource.INK) }
+        val known = withContext(Dispatchers.IO) {
+            // Geometry-only line hashes are deliberately not reused in a hidden-layer notebook;
+            // a different visible stroke can have similar extents to a hidden one.
+            if (PendingLayerReads.pending(notebookId) || notebooks.readLayers(notebookId).readVisibilityKey().isNotEmpty()) null
+            else visibleIndex(notebookId)[regionKey]?.get(TextSource.INK)
+        }
             ?.takeIf { it.signature.startsWith("${config.handwritingLanguage}|") }
             ?.lines.orEmpty().associateBy { it.hash }
         val texts = lines.map { known[hashOf(it)]?.text }

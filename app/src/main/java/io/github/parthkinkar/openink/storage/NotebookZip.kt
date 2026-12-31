@@ -10,7 +10,9 @@ object NotebookZip {
     /** Optional entry about the notebook itself (title, folder…); never unpacked into the notebook. */
     const val ABOUT = "about.json"
 
-    /** Pictures, PDFs and the sound of recordings are stored on their own, not in the zip. */
+    /** Pictures, PDFs and the sound of recordings are stored on their own, not in the zip.
+     * The registry (layers.json), every region and its marks, and sticky ink are deliberately
+     * kept as native editable files, irrespective of visibility or locking. */
     fun holds(path: String) = !path.startsWith("assets/") && !path.startsWith("${NotebookStore.RECORDINGS}/")
 
     /** Zips a notebook folder, leaving out assets and recordings. */

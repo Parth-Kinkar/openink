@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.folder.FolderHidden
 import io.github.parthkinkar.openink.folder.FolderTree
 import io.github.parthkinkar.openink.folder.NotOffered
@@ -10,10 +11,14 @@ import io.github.parthkinkar.openink.folder.NotesSource
 import io.github.parthkinkar.openink.folder.OtherTablet
 import io.github.parthkinkar.openink.folder.TreeItem
 import io.github.parthkinkar.openink.model.Folder
+import io.github.parthkinkar.openink.model.LayerDefinition
+import io.github.parthkinkar.openink.model.LayerRegistry
+import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.ElementLibrary
+import io.github.parthkinkar.openink.storage.LayerStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookZip
 import kotlinx.coroutines.runBlocking
@@ -35,6 +40,7 @@ class NotesFolderTest {
     private class DiskTree(val root: File, val canMove: Boolean = true) : FolderTree {
         var writes = 0
         var failAfter = Int.MAX_VALUE
+        var beforeRename: ((String) -> Unit)? = null
         override val rootId: String = root.path
         override fun list(folder: String) = (File(folder).listFiles() ?: throw IOException("gone")).map { TreeItem(it.path, it.name, it.isDirectory, it.length()) }
         override fun createFolder(parent: String, name: String): String = File(parent, name).also { check(it.mkdir()) { "exists: $it" } }.path
@@ -44,7 +50,7 @@ class NotesFolderTest {
             return File(parent, name).also { check(!it.exists()); it.outputStream().use(write) }.path
         }
         override fun read(id: String) = File(id).inputStream()
-        override fun rename(id: String, name: String): String { if (!canMove) throw NotOffered("rename"); return to(id, File(File(id).parentFile, name)) }
+        override fun rename(id: String, name: String): String { if (!canMove) throw NotOffered("rename"); beforeRename?.invoke(name); return to(id, File(File(id).parentFile, name)) }
         override fun move(id: String, from: String, to: String): String { if (!canMove) throw NotOffered("move"); return to(id, File(to, File(id).name)) }
         private fun to(id: String, target: File): String { check(!target.exists()) { "exists: $target" }; check(File(id).renameTo(target)); return target.path }
         override fun delete(id: String) { check(File(id).deleteRecursively()) }
@@ -64,6 +70,13 @@ class NotesFolderTest {
         var tasks = "{}"
         var time = 1_800_000_000_000L
         var pdfs = 0
+        var pdfFails = false
+        var afterPdf: (() -> Unit)? = null
+        val projectedPdf = mutableMapOf<String, String>()
+        fun layers(id: String, registry: LayerRegistry, at: Long? = null) {
+            LayerStore.write(notebookDir(id), registry)
+            if (at != null) lib = lib.copy(notebooks = lib.notebooks.map { if (it.id == id) it.copy(modifiedAt = at) else it })
+        }
         fun add(id: String, title: String, folder: String? = null, at: Long = 1, text: String = title) {
             lib = lib.copy(notebooks = lib.notebooks.filter { it.id != id } + NotebookMeta(id, title, folder, at, at, PageTemplate.BLANK, NotebookKind.PAGES))
             File(dir, "$id/pages").mkdirs(); File(dir, "$id/notebook.json").writeText("{}"); File(dir, "$id/pages/p.ink").writeText(text)
@@ -77,7 +90,14 @@ class NotesFolderTest {
         override fun library() = lib
         override fun notebookDir(id: String) = File(dir, id)
         override suspend fun zip(id: String, to: File, about: String) = NotebookZip.zip(File(dir, id), to, about)
-        override suspend fun pdf(id: String, to: File): Boolean { pdfs++; to.writeText("pdf of ${ink(id)}"); return true }
+        override suspend fun pdf(id: String, to: File, layers: LayerRegistry): Boolean {
+            pdfs++
+            assertEquals(layers, LayerStore.read(notebookDir(id)))
+            if (pdfFails) return false
+            to.writeText(projectedPdf[id] ?: "pdf of ${ink(id)}")
+            afterPdf?.invoke()
+            return true
+        }
         override fun writing(meta: NotebookMeta) = meta.id == open
         override fun recording(id: String) = false
         override fun extras() = mapOf("tasks.json" to tasks) + (stickers?.state?.value?.toJson()?.toString() ?: elementList).let { if (it.isEmpty()) emptyMap() else mapOf("elements.json" to it) }
@@ -109,6 +129,31 @@ class NotesFolderTest {
         tasks = "{\"t\":1}"
     }
 
+    @Test fun hideDuringPdfCommitMustNotPublishOlderVisibleCopy() {
+        val a = Tablet("A").apply { add(one, "Algebra", text = "private visible draft") }
+        val tree = newFolder()
+        val st = state()
+        var hit = false
+        tree.beforeRename = { name ->
+            if (name == "Algebra.pdf" && !hit) {
+                hit = true
+                val token = PendingLayerReads.begin(one)
+                a.layers(one, hiddenAndLockedRegistry, at=2)
+                PendingLayerReads.saved(one, token)
+            }
+        }
+        val waiting = a.save(tree, st)
+        assertTrue("hook must execute during PDF commit", hit)
+        assertTrue("Must defer obsolete generated PDF", waiting)
+        assertFalse("Must remove generated stale bytes", File(tree.root, "Algebra.pdf").exists())
+        assertEquals(-1L, st.notebooks.getValue(one).pdfOf)
+        assertTrue(File(tree.root, "$data/notebooks/$one/notebook.openink").isFile)
+        a.projectedPdf[one] = "filtered"
+        tree.beforeRename = null
+        assertFalse(a.save(tree, st))
+        assertEquals("filtered", File(tree.root, "Algebra.pdf").readText())
+    }
+
     @Test fun savesAndRestoresOnANewTablet() {
         for (canMove in listOf(true, false)) {
             val tree = DiskTree(File(base, "p$canMove").apply { mkdirs() }, canMove)
@@ -133,6 +178,186 @@ class NotesFolderTest {
             assertEquals(0, b.pdfs)
             assertTrue(runCatching { a.save(tree, state().also { it.takeOver = false }) }.exceptionOrNull() is OtherTablet)
         }
+    }
+
+    private val hiddenAndLockedRegistry = LayerRegistry(listOf(
+        LayerDefinition(NOTES_LAYER_ID, "Notes"),
+        LayerDefinition("draft", "Draft", visible = false),
+        LayerDefinition("corrections", "Corrections", locked = true),
+    ))
+
+    /** Actual NotesFolderEngine, real native ZIP and layer registry; a fake PDF renderer records
+     * the requested snapshot and writes a marker, not Android graphics. */
+    @Test fun hidingLayerSavesNativeDataAndRefreshesPdfWithoutWritingMoreInk() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra", text = "visible + hidden + locked native ink") }
+        val st = state()
+        a.save(tree, st)
+        val originalInk = a.ink(one)
+        a.layers(one, hiddenAndLockedRegistry, at = 2)
+        a.projectedPdf[one] = "visible and locked only"
+        a.open = one // newly hidden should bypass the normal open-editor PDF wait
+        assertFalse(a.save(tree, st))
+        assertEquals("visible and locked only", File(tree.root, "Algebra.pdf").readText())
+        assertEquals(setOf("draft"), st.notebooks.getValue(one).pdfHiddenLayers)
+        assertEquals(2L, st.notebooks.getValue(one).modifiedAt)
+        assertEquals(st.notebooks.getValue(one), NotesFolderState.parse(st.toJson()).notebooks[one])
+        // With the same hidden layer, ordinary new visible writing retains existing PDF deferral.
+        a.add(one, "Algebra", at = 3, text = originalInk + " + more")
+        assertTrue(a.save(tree, st))
+        val b = Tablet("B")
+        val engine = b.engine(tree)
+        assertTrue(runBlocking { engine.restore(engine.look()!!, false) { _, _ -> } }.isEmpty())
+        assertEquals(originalInk + " + more", b.ink(one))
+        assertEquals(hiddenAndLockedRegistry, LayerStore.read(b.notebookDir(one)))
+    }
+
+    @Test fun staleOldPdfCannotSurviveFailureWhenLayersAreHidden() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra", text = "secret native ink") }
+        val st = state()
+        a.save(tree, st)
+        val oldPdf = File(tree.root, "Algebra.pdf")
+        assertEquals("pdf of secret native ink", oldPdf.readText())
+        File(tree.root, "personal.pdf").writeText("my unrelated file")
+        a.layers(one, hiddenAndLockedRegistry, at = 2)
+        a.pdfFails = true
+        assertTrue(a.save(tree, st)) // the next run must try this PDF again
+        assertFalse(oldPdf.exists())
+        assertTrue(File(tree.root, "$data/notebooks/$one/notebook.openink").isFile)
+        assertEquals("my unrelated file", File(tree.root, "personal.pdf").readText())
+        assertEquals(-1L, st.notebooks.getValue(one).pdfOf)
+        val b = Tablet("B")
+        val engine = b.engine(tree)
+        assertTrue(runBlocking { engine.restore(engine.look()!!, false) { _, _ -> } }.isEmpty())
+        assertEquals("secret native ink", b.ink(one))
+        assertEquals(hiddenAndLockedRegistry, LayerStore.read(b.notebookDir(one)))
+        a.pdfFails = false
+        a.projectedPdf[one] = "visible and locked only"
+        assertFalse(a.save(tree, st))
+        assertEquals("visible and locked only", oldPdf.readText())
+    }
+
+    @Test fun failedHiddenPdfPreservesSameNameUserReplacement() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra", text = "secret") }
+        val st = state()
+        a.save(tree, st)
+        val replaced = File(tree.root, "Algebra.pdf")
+        replaced.writeText("user-created unrelated file")
+        a.layers(one, hiddenAndLockedRegistry, at = 2)
+        a.pdfFails = true
+        assertTrue(a.save(tree, st))
+        assertEquals("user-created unrelated file", replaced.readText())
+        assertTrue(st.error?.contains("couldn't be verified") == true)
+        assertEquals(-1L, st.notebooks.getValue(one).pdfOf)
+        a.pdfFails = false
+        a.projectedPdf[one] = "filtered"
+        assertFalse(a.save(tree, st))
+        assertEquals("user-created unrelated file", replaced.readText())
+        assertEquals("filtered", File(tree.root, "Algebra (2).pdf").readText())
+    }
+
+    @Test fun failedHiddenPdfPreservesLegacyUnverifiedCopy() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra") }
+        val st = state()
+        a.save(tree, st)
+        val legacy = NotesFolderState.parse(st.toJson().apply {
+            getJSONObject("notebooks").getJSONObject(one).remove("pdfFingerprint")
+        })
+        assertEquals(null, legacy.notebooks.getValue(one).pdfFingerprint)
+        a.layers(one, hiddenAndLockedRegistry, at = 2)
+        a.pdfFails = true
+        assertTrue(a.save(tree, legacy))
+        assertTrue(File(tree.root, "Algebra.pdf").isFile)
+        assertTrue(legacy.error?.contains("couldn't be verified") == true)
+        assertTrue(File(tree.root, "$data/notebooks/$one/notebook.openink").isFile)
+    }
+
+    @Test fun legacyPdfStateRefreshesOnceEvenIfNotebookVersionDidNotChange() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra"); layers(one, hiddenAndLockedRegistry) }
+        val st = state()
+        a.save(tree, st)
+        val legacy = NotesFolderState.parse(st.toJson().apply {
+            getJSONObject("notebooks").getJSONObject(one).remove("pdfHiddenLayers")
+        })
+        assertTrue(legacy.notebooks.getValue(one).pdfHiddenLayers.isEmpty())
+        val oldStamp = legacy.notebooks.getValue(one).modifiedAt
+        a.projectedPdf[one] = "filtered"
+        a.open = one
+        val drawn = a.pdfs
+        assertFalse(a.save(tree, legacy))
+        assertEquals(oldStamp, legacy.notebooks.getValue(one).modifiedAt)
+        assertEquals("filtered", File(tree.root, "Algebra.pdf").readText())
+        assertEquals(drawn + 1, a.pdfs)
+        assertFalse(a.save(tree, legacy))
+        assertEquals(drawn + 1, a.pdfs)
+    }
+
+    @Test fun restoreVisibilityRefreshesOldHiddenPdfEvenWithSameStamp() {
+        val tree = newFolder()
+        val a = Tablet("A").apply {
+            add(one, "Algebra")
+            layers(one, hiddenAndLockedRegistry)
+            projectedPdf[one] = "filtered"
+        }
+        val st = state()
+        a.save(tree, st)
+        a.layers(one, LayerRegistry()) // same stamp simulates older imported metadata
+        a.projectedPdf[one] = "both visible"
+        assertFalse(a.save(tree, st))
+        assertEquals("both visible", File(tree.root, "Algebra.pdf").readText())
+        assertTrue(st.notebooks.getValue(one).pdfHiddenLayers.isEmpty())
+    }
+
+    @Test fun doesNotPublishAnExportWhenANewerLayerSaveIsQueuedDuringDrawing() {
+        val tree = newFolder()
+        val a = Tablet("A").apply { add(one, "Algebra") }
+        val st = state()
+        a.save(tree, st)
+        a.add(one, "Algebra", at = 2, text = "unpublished")
+        var token: Long? = null
+        a.afterPdf = { token = PendingLayerReads.begin(one) }
+        try {
+            assertTrue(a.save(tree, st))
+            assertEquals("pdf of Algebra", File(tree.root, "Algebra.pdf").readText())
+            assertEquals(1L, st.notebooks.getValue(one).pdfOf)
+        } finally {
+            PendingLayerReads.saved(one, token)
+        }
+        a.afterPdf = null
+        a.layers(one, hiddenAndLockedRegistry, at = 3)
+        a.projectedPdf[one] = "visible only"
+        assertFalse(a.save(tree, st))
+        assertEquals("visible only", File(tree.root, "Algebra.pdf").readText())
+    }
+
+    @Test fun conflictingLayeredNotebookRestoresAsIndependentWholeNativeCopy() {
+        val tree = newFolder()
+        val a = Tablet("A").apply {
+            add(one, "Algebra", at = 15, text = "remote native ink")
+            layers(one, hiddenAndLockedRegistry)
+        }
+        a.save(tree, state())
+        val localRegistry = LayerRegistry(listOf(
+            LayerDefinition(NOTES_LAYER_ID, "Notes"),
+            LayerDefinition("local-only", "Local only", visible = false, locked = true),
+        ))
+        val b = Tablet("B").apply {
+            add(one, "Algebra", at = 20, text = "local native ink")
+            layers(one, localRegistry)
+        }
+        val engine = b.engine(tree)
+        val found = engine.look()!!
+        assertEquals(listOf(one), found.different)
+        assertTrue(runBlocking { engine.restore(found, false) { _, _ -> } }.isEmpty())
+        val copyId = b.lib.notebooks.single { it.id != one }.id
+        assertEquals("local native ink", b.ink(one))
+        assertEquals(localRegistry, LayerStore.read(b.notebookDir(one)))
+        assertEquals("remote native ink", b.ink(copyId))
+        assertEquals(hiddenAndLockedRegistry, LayerStore.read(b.notebookDir(copyId)))
     }
 
     @Test fun goesOnInTheSameFolderWhileAndroidHidesIt() {

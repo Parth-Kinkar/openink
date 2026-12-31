@@ -131,7 +131,7 @@ internal fun GraphPageWired(
     var fitFor by remember { mutableStateOf<Any?>(null) }
     val steps = GraphMemory.focusSteps
     LaunchedEffect(lib, snapshot, choices, filters, focusId, steps, wide) {
-        val snap = snapshot ?: return@LaunchedEffect
+        val snap = snapshot ?: run { drawn = null; selectedLine = null; return@LaunchedEffect }
         if (drawn != null) delay(40) // the slider: only its latest position counts
         if (GraphMemory.placesWide != wide) { GraphMemory.places = emptyMap(); GraphMemory.placesWide = wide }
         val focus = focusId?.takeIf { lib.notebook(it) != null }
@@ -325,7 +325,8 @@ internal fun RelatedNotesPanelWired(
     }
     val state by produceState(RelatedNotesUiState(recognitionOff = !settings.handwritingOn, canLinkCurrentPage = !viewOnly), lib, snapshot, choices, settings.handwritingOn, viewOnly) {
         val snap = snapshot
-        value = if (snap == null) value else withContext(Dispatchers.Default) {
+        value = if (snap == null) RelatedNotesUiState(recognitionOff = !settings.handwritingOn, canLinkCurrentPage = !viewOnly)
+        else withContext(Dispatchers.Default) {
             RelatedNotesUiState(
                 linksFromHere = linksFrom(lib, snap, notebookId),
                 linkedFrom = linksTo(lib, snap, notebookId),

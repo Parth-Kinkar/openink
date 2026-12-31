@@ -30,11 +30,15 @@ object PdfOriginal {
      * files made on the way. Returns false when the PDF needs nothing added.
      */
     fun addition(store: NotebookStore, id: String, asset: String, temp: File, to: File): Boolean {
+        val generation = ExportLayerGeneration(id)
         val dir = store.assetsDir(id)
         val pages = store.readInfo(id).pages
         val renderer = Brushes.createOffscreenRenderer()
         val pictures = AssetCache(dir).blocking
-        val linked = PdfExporter.Passages.of(store, id, pages)
+        // Only the flattened addition is visible-only; the imported asset and all
+        // editable layer contents on disk remain unchanged.
+        val layers = PageExportLayers(store, id, pages.map(Page::id), generation = generation)
+        val linked = PdfExporter.Passages.of(pages, layers)
         val parts = ArrayList<File>()
         var doc: PdfDocument? = null
         var count = 0
@@ -57,10 +61,10 @@ object PdfOriginal {
                 val sheets = pages.map { page ->
                     val own = page.imported?.takeIf { it.asset == asset }
                     if (own == null) return@map PdfUpdate.Added(drawn(page) { c ->
-                        PdfExporter.drawPage(c, 0f, 1f, store, id, page, PdfExporter.Options(), renderer, pictures, source, linked)
+                        PdfExporter.drawPage(c, 0f, 1f, store, id, page, PdfExporter.Options(), renderer, pictures, source, layers, linked)
                     })
-                    val strokes = store.readStrokes(id, page.id)
-                    val elements = LinkMarks.measured(store.readPageElements(id, page.id), strokes, page.style.width)
+                    val (strokes, objects) = layers.content(page.id)
+                    val elements = LinkMarks.measured(objects, strokes, page.style.width)
                     val lines = page.style.template != PageTemplate.BLANK
                     val ink = if (strokes.isEmpty() && elements.isEmpty() && !lines) null else drawn(page) { c ->
                         if (lines) PagePainter.drawPageLines(c, page.style)
@@ -71,7 +75,8 @@ object PdfOriginal {
                     PdfUpdate.Own(own.pageIndex, ink, page.style.paperArgb.takeIf { it != WHITE })
                 }
                 close()
-                to.outputStream().buffered().use { PdfUpdate.write(File(dir, asset), parts, sheets, id, it) }
+                layers.validate()
+                to.outputStream().buffered().use { PdfUpdate.write(File(dir, asset), parts, sheets, id, it) }.also { layers.validate() }
             }
         } finally {
             doc?.close()

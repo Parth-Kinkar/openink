@@ -45,7 +45,6 @@ import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.canvas.RulerKind
 import io.github.parthkinkar.openink.canvas.Tables
-import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.TriangleAngles
 import io.github.parthkinkar.openink.model.PassageLink
@@ -478,11 +477,9 @@ fun EditorScreen(
         kept?.session ?: EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
     }
     var loaded by remember(notebookId) { mutableStateOf(kept != null) }
-    // The Part 2 editor controls are deliberately in the isolated QA build only.
-    val layersQa = layerQaEnabled(context.packageName)
     var layerRevision by remember(notebookId) { mutableIntStateOf(0) }
-    var showLayersQa by remember(notebookId) { mutableStateOf(false) }
-    var moveLayersQa by remember(notebookId) { mutableStateOf(false) }
+    var showLayers by remember(notebookId) { mutableStateOf(false) }
+    var moveLayers by remember(notebookId) { mutableStateOf<LayerMoveRequest?>(null) }
 
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
     val tools = pane.tools
@@ -671,8 +668,9 @@ fun EditorScreen(
             // Registry-only edits (hide/lock/reorder/rename as well as layer changes from undo)
             // save and invalidate previews for the whole notebook, not just the current page.
             onLayerRegistryChanged = {
-                session.layersChanged()
+                val visibilityChanged = session.layersChanged()
                 if (loaded) {
+                    if (visibilityChanged) app.ai.layerVisibilityChanged(notebookId, it)
                     marksTick++
                     textTick++
                     if (railTracking[0] && this is PagedCanvasView) {
@@ -681,8 +679,10 @@ fun EditorScreen(
                     searching = false
                     setSearchHighlights(emptyList(), 0, scroll = false)
                     marksPanel = false
+                    relatedPanel = false
                     aiPanel = null
                     shot = null
+                    keeping = null
                     showConvert = false
                     makeTaskInk = null
                     linkAnchor = null
@@ -693,6 +693,7 @@ fun EditorScreen(
             }
             onLayerStateChanged = { layerRevision++ }
             onLayerEditBlocked = { Toast.makeText(context, "There is no editable layer for this action", Toast.LENGTH_SHORT).show() }
+            onLayerHistoryBlocked = { Toast.makeText(context, "Unlock the layer first", Toast.LENGTH_SHORT).show() }
             if (kept == null) this.viewOnly = true
             onViewportChanged = { viewportTick++; if (!pane.second) split.follow() }
             onTouched = { stylus -> split.touched(pane.second, stylus) }
@@ -988,10 +989,7 @@ fun EditorScreen(
         tableTyping = null
         keyboard?.hide()
         val text = tableValue.text.trimEnd()
-        surface.updateTable(ed.regionKey, ed.tableId) { t ->
-            if (ed.row >= t.rows || ed.col >= t.cols || t.cell(ed.row, ed.col).text == text) t
-            else Tables.fitRows(Tables.updateCells(t, CellRange(ed.row, ed.col, ed.row, ed.col)) { it.copy(text = text) })
-        }
+        surface.updateTableCellText(ed.regionKey, ed.tableId, ed.row, ed.col, text)
     }
 
     /** Puts a new table (the tool's style) with its top-left at a point, or filling a dragged box. */
@@ -1038,15 +1036,20 @@ fun EditorScreen(
         surface.landInk()
         surface.layerScope = scope
     }
-    fun openLayerQa() {
+    fun openLayers() {
         commitTyping()
         surface.landInk()
-        showLayersQa = true
+        showLayers = true
+    }
+    fun openMoveLayers() {
+        if (surface.moveLayerDestinations().isNotEmpty()) {
+            moveLayers = LayerMoveRequest(layerRevision, selectionTick, shapeTick, tableTick)
+        }
     }
     LaunchedEffect(active, viewOnly) {
         if (!active || viewOnly) {
-            showLayersQa = false
-            moveLayersQa = false
+            showLayers = false
+            moveLayers = null
         }
     }
     // A changed registry may also arrive through undo/redo. Don't leave a typed overlay
@@ -1824,7 +1827,7 @@ fun EditorScreen(
         scope.launch {
             val content = withContext(DiskDispatcher) { app.clipboard.read(entry.id) }
             if (content == null) { Toast.makeText(context, "Couldn't read that copy", Toast.LENGTH_SHORT).show(); return@launch }
-            if (revision != layerRevision || destination != surface.activeLayerId) return@launch
+            if (revision != layerRevision || destination != surface.activeLayerId || viewOnlyNow) return@launch
             InkClipboard.set(content.strokes, content.elements, content.assetDir, content.width, content.height, copiedAt = entry.time)
             withLasso { if (at != null) surface.pasteAt(at.first, at.second) else surface.paste() }
         }
@@ -1832,13 +1835,19 @@ fun EditorScreen(
 
     /** Puts something from the elements library on the page, selected: where it was dropped ([at], pixels), or in the middle. */
     fun insertFromLibrary(item: io.github.parthkinkar.openink.storage.LibraryItem, at: androidx.compose.ui.geometry.Offset?) {
+        if (viewOnlyNow) return
         if (item.copied) {
             clipEntries.firstOrNull { it.asItem().id == item.id }?.let { pasteEntry(it, at?.let { p -> surface.docPoint(p.x, p.y) }) }
             return
         }
+        val destination = surface.activeLayerId ?: return
+        val revision = layerRevision
         scope.launch {
             val content = withContext(DiskDispatcher) { app.elements.read(item.id) }
             if (content == null) { Toast.makeText(context, "Couldn't read that element", Toast.LENGTH_SHORT).show(); return@launch }
+            // Loading a saved element is asynchronous, just like pasting a clipboard entry.
+            // Never land it on a different layer or in a pane that has become read-only.
+            if (revision != layerRevision || destination != surface.activeLayerId || viewOnlyNow || surface.viewOnly) return@launch
             val (cx, cy, vw, vh) = surface.visibleCenterAndSize().toList()
             val (x, y) = at?.let { surface.docPoint(it.x, it.y) } ?: (cx to cy)
             val size = io.github.parthkinkar.openink.storage.LibraryPlacing.scale(content.width, content.height, surface.zoomPercent() / 100f, vw, vh)
@@ -1946,8 +1955,8 @@ fun EditorScreen(
         eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
         lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
         lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
-        layerScopeQa = layerPolicyNow.scope.takeIf { layersQa && !layerPolicyNow.notesOnly },
-        onLayerScopeQa = ::changeLayerScope,
+        layerScope = layerPolicyNow.scope.takeIf { !layerPolicyNow.notesOnly },
+        onLayerScope = ::changeLayerScope,
         shotMode = tools.shotMode, onShotMode = { on ->
             tools.shotMode = on
             if (on) Toast.makeText(context, "Draw around what you want a picture of", Toast.LENGTH_SHORT).show()
@@ -2026,21 +2035,32 @@ fun EditorScreen(
             }),
         ) { ToolOptionsBar(if (peeked == null) toolbarState else toolbarStateFor(peeked, rulerBar = false), vertical) }
     }
-    if (layersQa && loaded && active && !viewOnly) {
-        if (showLayersQa) LayersQaDialog(
+    val layerMoveDestinations = remember(surface, layerRevision, selectionTick, shapeTick, tableTick) {
+        if (layerPolicyNow.notesOnly) emptyList() else surface.moveLayerDestinations()
+    }
+    val layerMoveRequestNow = LayerMoveRequest(layerRevision, selectionTick, shapeTick, tableTick)
+    val layerMoveValid = moveLayers == layerMoveRequestNow && layerMoveDestinations.isNotEmpty()
+    LaunchedEffect(moveLayers, layerMoveValid) {
+        if (moveLayers != null && !layerMoveValid) moveLayers = null
+    }
+    if (loaded && active && !viewOnly) {
+        if (showLayers) LayersDialog(
             surface = surface,
             policy = layerPolicyNow,
-            hasSelection = selectionTick.let { surface.canMoveLayerSelection() },
-            onMoveSelection = { showLayersQa = false; moveLayersQa = true },
-            onDismiss = { showLayersQa = false },
+            hasSelection = layerMoveDestinations.isNotEmpty(),
+            onMoveSelection = { showLayers = false; openMoveLayers() },
+            onDismiss = { showLayers = false },
         )
-        if (moveLayersQa) MoveToLayerQaDialog(
+        if (layerMoveValid) MoveToLayerDialog(
             policy = layerPolicyNow,
+            destinations = layerMoveDestinations,
             onMove = { destination ->
-                if (surface.canMoveLayerSelection() && surface.moveSelectionToLayer(destination)) moveLayersQa = false
-                else Toast.makeText(context, "That selection or layer is no longer available", Toast.LENGTH_SHORT).show()
+                if (moveLayers == LayerMoveRequest(layerRevision, selectionTick, shapeTick, tableTick) &&
+                    destination in surface.moveLayerDestinations() && surface.moveSelectionToLayer(destination)) {
+                    moveLayers = null
+                } else Toast.makeText(context, "That selection or layer is no longer available", Toast.LENGTH_SHORT).show()
             },
-            onDismiss = { moveLayersQa = false },
+            onDismiss = { moveLayers = null },
         )
     }
     var pageConfirm by remember(notebookId) { mutableStateOf<PageConfirm?>(null) }
@@ -2083,7 +2103,8 @@ fun EditorScreen(
             onNotesHidden = if (hasPdf) ::hideNotes else split.pdfSide?.hideNotes,
             onFocus = { commitTyping(); focusCard = !focusCard },
             onFeatures = { commitTyping(); featurePanel = true },
-            onLayersQa = if (layersQa && loaded && !viewOnly) ::openLayerQa else null,
+            onLayers = if (loaded && !viewOnly) ::openLayers else null,
+            layerSummary = layerSummary(layerPolicyNow),
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
         RecordingsCard(recordings, notebookId, viewOnly)
@@ -2285,7 +2306,7 @@ fun EditorScreen(
                         }
                     },
                     onShape = surface.selectionShape()?.let { (key, e) -> { surface.editShape(key, e.id) } },
-                    onMoveToLayerQa = if (layersQa && !layerPolicyNow.notesOnly && layerPolicyNow.registry.layers.count { it.visible && !it.locked } > 1 && surface.canMoveLayerSelection()) ({ moveLayersQa = true }) else null,
+                    onMoveToLayer = if (layerMoveDestinations.isNotEmpty()) (::openMoveLayers) else null,
                 )
             }
         }
@@ -2463,14 +2484,15 @@ fun EditorScreen(
         OriginalPdfCheck(notebookId)
         if (showOriginal) {
             LaunchedEffect(Unit) { split.saveAll() } // "Save now" reads the notebook's files
-            OriginalPdfDialog(notebookId, onDismiss = { showOriginal = false })
+            OriginalPdfDialog(notebookId, hasHiddenLayers = layerPolicyNow.registry.layers.any { !it.visible }, onDismiss = { showOriginal = false })
         }
         if (showExport) {
             // Save first; the export reads from disk on the same thread, after this save.
             LaunchedEffect(Unit) { split.saveAll() }
             // The page on screen, for PNG's "This page" choice (null on the canvas).
             val currentPageId = remember { (surface as? PagedCanvasView)?.let { p -> p.pageIdAt(p.currentPageIndex())?.takeIf { !p.isDraft(it) } } }
-            ExportDialog(notebookId, title, kind, onDismiss = { showExport = false }, currentPageId = currentPageId)
+            ExportDialog(notebookId, title, kind, onDismiss = { showExport = false }, currentPageId = currentPageId,
+                hasHiddenLayersNow = layerPolicyNow.registry.layers.any { !it.visible })
         }
 
         // "3 / 12 | 248%" in a corner the toolbar doesn't use; shown for 5 s after scrolling.
@@ -2676,6 +2698,7 @@ fun EditorScreen(
                     tools.shapeAspect, { tools.shapeAspect = it },
                     onLink = { if (shapeLink != null) linkChange = shapeLink else linkAnchor = surface.selectionLinkAnchor() }, linked = shapeLink != null,
                     onScreenshot = null, onCopy = { surface.copySelection(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() },
+                    onMoveToLayer = if (layerMoveDestinations.isNotEmpty()) (::openMoveLayers) else null,
                 )
                 key(shapeSel.second.id) { shapeTick.let { ShapeBar(surface, shapeSel.second, palette, nightShown, more, onLasso = { withLasso { surface.selectObject(shapeSel.first, shapeSel.second) } }) } }
             }
@@ -2808,7 +2831,8 @@ fun EditorScreen(
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.
                 LaunchedEffect(ids) { session.flush() }
-                ExportDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids)
+                ExportDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids,
+                    hasHiddenLayersNow = layerPolicyNow.registry.layers.any { !it.visible })
             }
         }
 
