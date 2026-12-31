@@ -480,7 +480,7 @@ internal fun ElementTile(
                     }
                 },
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.15f), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(ELEMENT_PAPER), contentAlignment = Alignment.Center) {
                 thumb(Modifier.fillMaxSize().padding(8.dp))
                 val star = item.use.favourite
                 // On a spot of its own, to be seen on any picture. What was only copied can't be a favourite yet.
@@ -586,7 +586,7 @@ internal fun SaveToLibraryDialog(
     }
     OiDialog(onDismiss, gap = 14.dp) {
         OiDialogTitle("Add to library")
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(c.field).border(1.dp, c.outline, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(ELEMENT_PAPER).border(1.dp, c.outline, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
             picture?.let { ElementPicture(it, "Preview", Modifier.fillMaxSize().padding(12.dp)) }
         }
         OiTextField(name, { name = it }, placeholder = "Name", onDone = ::save)

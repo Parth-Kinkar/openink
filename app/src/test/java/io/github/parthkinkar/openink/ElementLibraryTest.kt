@@ -125,6 +125,15 @@ class ElementLibraryTest {
         assertEquals(listOf(one.id, own, two.id), a.state.value.shown(LibraryIndex.RECENT).map { it.id })
     }
 
+    @Test fun bigPicturesComeInAsSymbols() {
+        val a = library()
+        val p = a.addPack("P").id
+        fun size(n: Int, w: Int, h: Int) = a.addImage(byteArrayOf(n.toByte()), "png", w, h, "s$n", p).let { it.width to it.height }
+        assertEquals(100f to 50f, size(1, 200, 100))
+        assertEquals("an SVG is read 1024 pixels wide", 160f to 80f, size(2, 1024, 512))
+        assertEquals(80f to 160f, size(3, 800, 1600))
+    }
+
     @Test fun samePictureIsStoredOnce() {
         val a = library()
         val p = a.addPack("P").id; val q = a.addPack("Q").id

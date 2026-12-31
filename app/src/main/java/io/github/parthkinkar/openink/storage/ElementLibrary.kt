@@ -138,7 +138,8 @@ class ElementLibrary(
     fun addImage(bytes: ByteArray, type: String, widthPx: Int, heightPx: Int, name: String, pack: String, tags: List<String> = emptyList()): LibraryItem {
         val file = keep(bytes, type)
         _state.value.items.firstOrNull { it.kind == LibraryKind.IMAGE && it.pack == pack && it.files == listOf(file) }?.let { return it }
-        val item = LibraryItem(newId(), LibraryKind.IMAGE, LibraryIndex.cleanName(name, "Sticker"), pack, tags, widthPx * PT_PER_PX, heightPx * PT_PER_PX, listOf(file), now())
+        val pt = minOf(PT_PER_PX, STICKER_PT / maxOf(widthPx, heightPx, 1))
+        val item = LibraryItem(newId(), LibraryKind.IMAGE, LibraryIndex.cleanName(name, "Sticker"), pack, tags, widthPx * pt, heightPx * pt, listOf(file), now())
         change { it.copy(items = it.items + item, rev = it.rev + 1) }
         return item
     }
@@ -432,6 +433,8 @@ class ElementLibrary(
         private const val PACK_FORMAT = 1
         /** A picture's natural size on paper, as with Insert image. */
         private const val PT_PER_PX = 0.5f
+        /** Longest side of an imported picture on the page, about a quarter of A4's width: it's a symbol, not a full picture. */
+        private const val STICKER_PT = 160f
         private const val MAX_IMPORT = 500L * 1024 * 1024
         private const val MAX_FILES = 20_000
         /** The list of a pack, or the objects of one element: read into memory at once. */

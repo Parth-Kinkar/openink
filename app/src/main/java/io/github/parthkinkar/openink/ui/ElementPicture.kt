@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,15 +24,15 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * A library element's picture straight on the panel, without paper behind it. Where it would be lost
- * there, such as black ink on the dark theme, a thin edge follows its shape.
+ * A library element's picture, for a white tile ([ELEMENT_PAPER]) in both themes: like the paper it goes
+ * on, and like the clipboard panel. What would be lost on white, such as ink for dark paper, gets a
+ * thin edge that follows its shape.
  */
 @Composable
 internal fun ElementPicture(bitmap: Bitmap, name: String, modifier: Modifier) {
-    val back = Oi.colors.field
     val picture = remember(bitmap) { bitmap.asImageBitmap() }
-    val lost = remember(bitmap, back) { PictureLook.isLost(bitmap, back.toArgb()) }
-    val edge = ColorFilter.tint(if (back.luminance() < 0.5f) Color(0xFFD9DCE6) else Color(0xFF8E93A3))
+    val lost = remember(bitmap) { PictureLook.isLost(bitmap, ELEMENT_PAPER.toArgb()) }
+    val edge = ColorFilter.tint(Color(0xFF8E93A3))
     Canvas(modifier.semantics { contentDescription = name }) {
         if (picture.width <= 0 || picture.height <= 0) return@Canvas
         val scale = min(size.width / picture.width, size.height / picture.height)
@@ -51,6 +50,9 @@ internal fun ElementPicture(bitmap: Bitmap, name: String, modifier: Modifier) {
         drawImage(picture, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = shown, filterQuality = FilterQuality.Medium)
     }
 }
+
+/** Behind the pictures of library elements. */
+internal val ELEMENT_PAPER = Color.White
 
 private const val EDGE_STEPS = 12
 
