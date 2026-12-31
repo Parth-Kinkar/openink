@@ -165,6 +165,8 @@ fun SelectionActionBar(
     onLink: (() -> Unit)? = null,
     /** Set when the selection already is a link: its badge, and what to do with it. */
     link: SelectedLink? = null,
+    /** More → Add to library (null hides it). */
+    onKeep: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
     onTable: (() -> Unit)? = null,
     /** Set when the selection is one shape: switch to changing it by its dots. */
@@ -367,7 +369,7 @@ fun SelectionActionBar(
             ContextDivider()
 
             MoreButton(
-                surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot, onMoveToLayerQa = onMoveToLayerQa),
+                surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot, onKeep = onKeep, onMoveToLayerQa = onMoveToLayerQa),
                 aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), locked = revision >= 0 && surface.selectionLocked(), before = ::closeSlider,
             )
         }

@@ -38,6 +38,7 @@ object StorageScanner {
             val lower = path.lowercase()
             u = when {
                 path.startsWith("$library/") && "/assets/" in path -> u.copy(pdfsAndPictures = u.pdfsAndPictures + size)
+                path.startsWith("$files/elements/") -> u.copy(pdfsAndPictures = u.pdfsAndPictures + size)
                 path.startsWith("$library/") -> u.copy(notebooks = u.notebooks + size)
                 path.startsWith("$noBackup/models/") || path.startsWith("$cache/litertlm/") -> u.copy(aiModels = u.aiModels + size)
                 path.startsWith("$noBackup/focus_sounds/") || path.startsWith("$files/focus_sounds/") -> u.copy(focusSounds = u.focusSounds + size)

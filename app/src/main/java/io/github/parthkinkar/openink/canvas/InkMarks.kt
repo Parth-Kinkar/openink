@@ -21,6 +21,9 @@ object InkMarks {
         if (mark != null) synchronized(marks) { marks[stroke] = mark }
     }
 
+    /** For a stroke that leaves its notebook for good. */
+    fun forgetRecording(stroke: Stroke) { synchronized(marks) { marks.remove(stroke) } }
+
     private val dates = WeakHashMap<Stroke, Long>()
 
     /** When a highlighter stroke or an [underline][isUnderline] was drawn (clock time in milliseconds); 0 = unknown, also for writing. */

@@ -362,6 +362,7 @@ private fun notebookToolSym(id: ToolId): String = when (id) {
     ToolId.CLIPBOARD -> Sym.ContentPaste
     ToolId.TABLE -> Sym.TableChart
     ToolId.SPACE -> Sym.Expand
+    ToolId.ELEMENTS -> Sym.Widgets
 }
 
 @Composable

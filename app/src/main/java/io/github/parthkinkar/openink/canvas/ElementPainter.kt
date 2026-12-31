@@ -89,13 +89,17 @@ class AssetCache(val dir: File, private val onLoaded: () -> Unit = {}) : AssetSo
                 }
             }
         }
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ ->
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE // drawable into PDFs and bitmaps too
+            // Imports make pictures smaller than this. One that got here another way would stop the app: Android draws 100 MB at most.
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > MAX_SIDE) decoder.setTargetSize((info.size.width.toLong() * MAX_SIDE / longest).toInt().coerceAtLeast(1), (info.size.height.toLong() * MAX_SIDE / longest).toInt().coerceAtLeast(1))
         }
     }
 
     private companion object {
         const val MAX_BYTES = 96 * 1024 * 1024
+        const val MAX_SIDE = 4096
         val decoder = Executors.newFixedThreadPool(2) { r -> Thread(r, "openink-assets") }
     }
 }

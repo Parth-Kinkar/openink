@@ -31,6 +31,8 @@ internal class MoreActions(
     /** Null hides it. */
     val onLink: (() -> Unit)? = null, val linked: Boolean = false,
     val onScreenshot: (() -> Unit)? = null,
+    /** Add to library. */
+    val onKeep: (() -> Unit)? = null,
     /** Null when the bar itself has copy, duplicate, delete, flip and the link: More then leaves them out. */
     val onCopy: (() -> Unit)? = null,
     /** Temporary manual Part 2 test action. Null in the normal build. */
@@ -82,6 +84,7 @@ internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: B
         OiMenuItem(if (locked) "Unlock" else "Lock", if (locked) Sym.LockOpen else Sym.Lock, onClick = { run { surface.lockSelection(!locked) } })
         OiMenuItem("Cut", Sym.ContentCut, onClick = { run { surface.cutSelection() } })
         actions.onLink?.let { link -> OiMenuItem(if (actions.linked) "Edit link" else "Create a link", Sym.AddLink, onClick = { run(link) }) }
+        actions.onKeep?.let { keep -> OiMenuItem("Add to library", Sym.Widgets, onClick = { run(keep) }) }
         actions.onScreenshot?.let { shot -> OiMenuItem("Screenshot", Sym.Screenshot, onClick = { run(shot) }) }
         actions.onMoveToLayerQa?.let { move -> OiMenuItem("Move to layer", Sym.Layers, onClick = { run(move) }) }
     }

@@ -4988,19 +4988,39 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Pastes the clipboard centred on a document point and selects it. One undo step. */
     fun pasteAt(cx: Float, cy: Float) {
-        if (InkClipboard.isEmpty() || width == 0) return
+        if (InkClipboard.isEmpty()) return
+        insertCopy(InkClipboard.strokes, InkClipboard.elements, InkClipboard.assetDir, InkClipboard.width, InkClipboard.height, cx, cy, 1f)
+    }
+
+    /** The document point at a point of this view, in pixels. */
+    fun docPoint(x: Float, y: Float): Pair<Float, Float> = toDocX(x) to toDocY(y)
+
+    /** What's selected, to be kept in the elements library; null when nothing is. */
+    fun selectionToKeep(): io.github.parthkinkar.openink.storage.ClipContent? {
+        val dir = assets?.dir ?: return null
+        if (selection.isEmpty()) return null
+        val (strokes, elements) = copiedSelection()
+        return io.github.parthkinkar.openink.storage.ClipContent(strokes, elements, dir, selectionBounds.width(), selectionBounds.height())
+    }
+
+    /**
+     * Puts copied things (their top-left corner at 0,0, [w] × [h] points, their pictures in [from])
+     * on the page, [size] times as big, centred on a document point, and selects them. One undo step.
+     */
+    fun insertCopy(strokes: List<Stroke>, elements: List<Element>, from: java.io.File?, w: Float, h: Float, cx: Float, cy: Float, size: Float) {
+        if (width == 0) return
         val layer = activeLayerId ?: return
-        val place = Matrix().apply { setTranslate(cx - InkClipboard.width / 2, cy - InkClipboard.height / 2) }
-        importClipboardAssets()
+        val place = Matrix().apply { setTranslate(-w / 2, -h / 2); postScale(size, size); postTranslate(cx, cy) }
+        importAssets(elements, from)
         val changes = ChangeSet()
         val pasted = ArrayList<Selected>()
-        val fresh = newIds(InkClipboard.elements)
-        val ids = HashMap<String, String>()
-        val homes = HashMap<String, RegionAccess>() // where each object went
         val r = RectF()
         val center = FloatArray(2)
-        // Objects first: ink in table cells belongs to the table pasted with it.
-        for (element in InkClipboard.elements) {
+        val fresh = newIds(elements)
+        val ids = HashMap<String, String>()
+        val homes = HashMap<String, RegionAccess>() // where each object went
+        // Objects first: ink belongs to the link or table pasted with it.
+        for (element in elements) {
             center[0] = element.cx; center[1] = element.cy
             place.mapPoints(center)
             val to = regionForNewStroke(center[0], center[1]) ?: continue
@@ -5012,13 +5032,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             changes.addElement(to.key, placed)
             pasted += Selected(to.key, element = placed)
         }
-        for (stroke in InkClipboard.strokes) {
+        for (stroke in strokes) {
             if (!SelectionMath.bounds(stroke, 0f, 0f, r)) continue
             center[0] = r.centerX(); center[1] = r.centerY()
             place.mapPoints(center)
             val to = InkMarks.cellOf(stroke)?.let { homes[it.tableId] } ?: regionForNewStroke(center[0], center[1]) ?: continue
-            val placed = SelectionMath.transformed(stroke, 0f, 0f, place, 1f, to.originX, to.originY) ?: continue
+            val placed = SelectionMath.transformed(stroke, 0f, 0f, place, size, to.originX, to.originY) ?: continue
             InkMarks.setLayer(placed, layer)
+            if (size != 1f) InkMarks.setCell(placed, InkMarks.cellOf(placed)?.scaled(size))
             adopt(placed, ids, to)
             to.strokes.add(placed)
             changes.add(to.key, placed)
@@ -5028,12 +5049,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         setSelection(pasted)
     }
 
-    /** Pictures copied from another notebook are copied into this notebook's assets folder. */
-    private fun importClipboardAssets() {
+    /** Pictures copied from another notebook (or the elements library) are copied into this notebook's assets folder. */
+    private fun importAssets(elements: List<Element>, from: java.io.File?) {
         val target = assets?.dir ?: return
-        val source = InkClipboard.assetDir ?: return
+        val source = from ?: return
         if (source == target) return
-        for (name in InkClipboard.elements.flatMap { it.assetFiles }.distinct()) {
+        for (name in elements.flatMap { it.assetFiles }.distinct()) {
             val dest = java.io.File(target, name)
             if (!dest.exists()) runCatching { java.io.File(source, name).copyTo(dest) }
         }
