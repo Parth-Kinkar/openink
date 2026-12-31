@@ -360,7 +360,7 @@ fun SelectionActionBar(
 
             MoreButton(
                 surface, MoreActions(aspect, onAspect, link?.onEdit ?: onLink, linked = link != null, onScreenshot, ::copy),
-                aligns = revision >= 0 && surface.selectionAligns(), layers = revision >= 0 && surface.selectionLayers(), before = ::closeSlider,
+                aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), before = ::closeSlider,
             )
         }
     }

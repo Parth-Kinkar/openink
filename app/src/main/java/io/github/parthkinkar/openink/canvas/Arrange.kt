@@ -32,7 +32,7 @@ enum class AlignTo(val label: String, private val sideways: Boolean, private val
 }
 
 /** [list] (back to front) with the [picked] ones in front of all others, or behind them; nothing goes behind [paper]. */
-internal fun <T> layered(list: List<T>, front: Boolean, paper: (T) -> Boolean, picked: (T) -> Boolean): List<T> {
+internal fun <T> reordered(list: List<T>, front: Boolean, paper: (T) -> Boolean, picked: (T) -> Boolean): List<T> {
     val (up, rest) = list.partition(picked)
     if (front) return rest + up
     val at = rest.indexOfLast(paper) + 1

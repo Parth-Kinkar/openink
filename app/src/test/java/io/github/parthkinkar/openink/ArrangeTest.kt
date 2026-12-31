@@ -4,13 +4,13 @@ import io.github.parthkinkar.openink.canvas.AlignTo
 import io.github.parthkinkar.openink.canvas.ShapeDrag
 import io.github.parthkinkar.openink.canvas.ShapeHandles
 import io.github.parthkinkar.openink.canvas.Stretch
-import io.github.parthkinkar.openink.canvas.layered
+import io.github.parthkinkar.openink.canvas.reordered
 import io.github.parthkinkar.openink.model.*
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.hypot
 
-/** What More does: lining up, layers, resizing freely. */
+/** What More does: lining up, order, resizing freely. */
 class ArrangeTest {
     private val everything: List<Element> = listOf(
         ImageElement("p", 50f, 50f, 40f, 40f, 0f, "a.png"), TextElement("x", 50f, 50f, 40f, 20f, 0f, "words", 12f, 0),
@@ -27,7 +27,7 @@ class ArrangeTest {
     }
 
     @Test fun frontAndBack() {
-        fun move(front: Boolean, vararg ids: Int) = layered(listOf(0, 1, 2, 3, 4), front, { it == 0 }) { it in ids }
+        fun move(front: Boolean, vararg ids: Int) = reordered(listOf(0, 1, 2, 3, 4), front, { it == 0 }) { it in ids }
         assertEquals(listOf(0, 2, 4, 1, 3), move(true, 3, 1)); assertEquals("not behind the PDF page", listOf(0, 1, 3, 2, 4), move(false, 1, 3))
         assertEquals(listOf(0, 1, 2, 3, 4), move(true, 4))
     }

@@ -51,7 +51,7 @@ internal fun AlignIcon(to: AlignTo, tint: Color, size: Dp = 20.dp) = MoreIcon24(
 
 /** Two sheets, the one that is moved filled: in [front] of the other or behind it. */
 @Composable
-internal fun LayerIcon(front: Boolean, tint: Color, size: Dp = 20.dp) = MoreIcon24(size) { u ->
+internal fun OrderIcon(front: Boolean, tint: Color, size: Dp = 20.dp) = MoreIcon24(size) { u ->
     val one = Offset(3.5f * u, 3.5f * u)
     val two = Offset(9.5f * u, 9.5f * u)
     val sheet = Size(11 * u, 11 * u)

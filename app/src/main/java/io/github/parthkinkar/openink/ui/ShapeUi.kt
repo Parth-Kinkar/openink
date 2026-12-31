@@ -68,7 +68,7 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
             ContextDivider()
             ContextButton(if (surface.shapeFrameShown) "Edit points" else "Resize and turn", selected = surface.shapeFrameShown, onClick = { surface.showShapeFrame(!surface.shapeFrameShown) }) { FrameIcon(it) }
             ContextSymButton(Sym.Delete, "Delete shape", danger = true) { surface.updateEditedShape { null } }
-            MoreButton(surface, more, aligns = surface.editedShapeAligns(), layers = true) { action -> surface.withShapeSelected(action) }
+            MoreButton(surface, more, aligns = surface.editedShapeAligns(), reorders = true) { action -> surface.withShapeSelected(action) }
         }
     }
 }

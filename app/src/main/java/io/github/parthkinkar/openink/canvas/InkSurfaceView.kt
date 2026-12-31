@@ -3613,20 +3613,20 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      */
     private fun applyTransform(transform: Matrix, sizeScale: Float) = applyTransforms(sizeScale) { transform }
 
-    // ---- Layers, lining up -------------------------------------------------------------------------
+    // ---- Front and back, lining up ------------------------------------------------------------------
 
     /** Some selected object can be put in front of others or behind them (ink always lies on top). */
-    fun selectionLayers() = selection.any { it.element != null }
+    fun selectionReorders() = selection.any { it.element != null }
 
     /** Puts the selected objects in front of all others on their page, or behind them. One undo step. */
-    fun layerSelection(front: Boolean) {
+    fun reorderSelection(front: Boolean) {
         val changes = ChangeSet()
         for ((key, items) in selection.filter { it.element != null }.groupBy { it.key }) {
             val region = region(key, create = false) ?: continue
             val ids = items.mapTo(HashSet()) { it.element!!.id }
             val old = region.elements.toList()
             // A PDF page is the paper: nothing goes behind it.
-            val new = layered(old, front, { it is io.github.parthkinkar.openink.model.PdfPageElement && it.id !in ids }) { it.id in ids }
+            val new = reordered(old, front, { it is io.github.parthkinkar.openink.model.PdfPageElement && it.id !in ids }) { it.id in ids }
             if (new.map { it.id } == old.map { it.id }) continue
             region.elements.clear()
             region.elements.addAll(new)
@@ -3661,7 +3661,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         fun box(unit: List<Int>): LinkBox? {
             // Ticks and link badges stick out beside what they belong to.
             val own = unit.filter { !Flip.isMark(selection[it].element) }.ifEmpty { unit }
-            return own.mapNotNull { if (itemBounds(selection[it], r)) LinkBox(r.left, r.top, r.right, r.bottom) else null }.reduceOrNull(LinkBox::union)
+            return own.mapNotNull { i ->
+                val e = selection[i].element
+                val origin = regionOrigin(selection[i].key)
+                if (e is ShapeElement && e.shape in ShapeHandles.STRAIGHT && origin != null) {
+                    // From end to end: the box of a slanted line is wider than the line, by the room for its arrow head.
+                    val (p, q) = ShapeHandles.end(e, 0) to ShapeHandles.end(e, 1)
+                    LinkBox(minOf(p.x, q.x) + origin.first, minOf(p.y, q.y) + origin.second, maxOf(p.x, q.x) + origin.first, maxOf(p.y, q.y) + origin.second)
+                } else if (itemBounds(selection[i], r)) LinkBox(r.left, r.top, r.right, r.bottom) else null
+            }.reduceOrNull(LinkBox::union)
         }
         val boxes = units.map(::box)
         val all = boxes.filterNotNull().reduceOrNull(LinkBox::union) ?: return

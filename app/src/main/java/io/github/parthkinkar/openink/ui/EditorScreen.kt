@@ -2038,7 +2038,6 @@ fun EditorScreen(
                     colors = palette,
                     penSpec = ::penSpec, night = nightShown,
                     onScreenshot = { shot = surface.selectionShot() },
-                    onScreenshot = { showScreenshot = true },
                     aspect = tools.keepAspect, onAspect = { tools.keepAspect = it },
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },

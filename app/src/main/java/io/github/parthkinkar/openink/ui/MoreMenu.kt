@@ -32,21 +32,21 @@ internal class MoreActions(
     val onScreenshot: (() -> Unit)?, val onCopy: () -> Unit,
 )
 
-private enum class MoreRow { ALIGN, LAYER, FLIP }
+private enum class MoreRow { ALIGN, ORDER, FLIP }
 
 /**
- * More: lining up, layers, flipping, duplicating and deleting as a row of icons, the rest below. What
+ * More: lining up, order, flipping, duplicating and deleting as a row of icons, the rest below. What
  * it does is done to the selection; [act] makes that whatever this bar belongs to.
  */
 @Composable
-internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: Boolean, layers: Boolean, before: () -> Unit = {}, act: (() -> Unit) -> Unit = { it() }) {
+internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: Boolean, reorders: Boolean, before: () -> Unit = {}, act: (() -> Unit) -> Unit = { it() }) {
     ContextMenuButton("More", null, width = 236.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
         var row by remember { mutableStateOf<MoreRow?>(null) }
         fun toggle(which: MoreRow) { row = if (row == which) null else which }
         fun run(action: () -> Unit) { close(); before(); act(action) }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             MoreIcon("Align", row == MoreRow.ALIGN, aligns, { toggle(MoreRow.ALIGN) }) { AlignIcon(AlignTo.LEFT, it) }
-            MoreIcon("Layers", row == MoreRow.LAYER, layers, { toggle(MoreRow.LAYER) }) { LayerIcon(true, it) }
+            MoreIcon("Order", row == MoreRow.ORDER, reorders, { toggle(MoreRow.ORDER) }) { OrderIcon(true, it) }
             MoreIcon("Flip", row == MoreRow.FLIP, true, { toggle(MoreRow.FLIP) }) { FlipIcon(true, it) }
             MoreIcon("Duplicate", onClick = { run { surface.duplicateSelection() } }) { SymIcon(Sym.ControlPointDuplicate, size = 20.dp, tint = it) }
             MoreIcon("Delete", onClick = { run { surface.deleteSelection() } }) { SymIcon(Sym.Delete, size = 20.dp, tint = Oi.colors.danger) }
@@ -58,9 +58,9 @@ internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: B
             ) {
                 when (open) {
                     MoreRow.ALIGN -> AlignTo.entries.forEach { to -> MoreIcon(to.label, size = 36, onClick = { run { surface.alignSelection(to) } }) { AlignIcon(to, it) } }
-                    MoreRow.LAYER -> {
-                        MoreIcon("Bring to front", onClick = { run { surface.layerSelection(front = true) } }) { LayerIcon(true, it) }
-                        MoreIcon("Send to back", onClick = { run { surface.layerSelection(front = false) } }) { LayerIcon(false, it) }
+                    MoreRow.ORDER -> {
+                        MoreIcon("Bring to front", onClick = { run { surface.reorderSelection(front = true) } }) { OrderIcon(true, it) }
+                        MoreIcon("Send to back", onClick = { run { surface.reorderSelection(front = false) } }) { OrderIcon(false, it) }
                     }
                     MoreRow.FLIP -> {
                         MoreIcon("Flip horizontally", onClick = { run { surface.flipSelection(horizontal = true) } }) { FlipIcon(true, it) }
