@@ -162,6 +162,7 @@ private object ToolMemory {
     var eraserFilter = TargetFilter.ERASER_START
     var lassoFilter = TargetFilter.LASSO_DEFAULT
     var lassoTouch = false
+    var lassoLocked = false
     var stylusOnly = false
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
     var penSeen = false
@@ -214,6 +215,7 @@ private object ToolMemory {
         eraserFilter = TargetFilter.savedEraser(filter("eraserFilter", TargetFilter.ERASER_DEFAULT), inkOnlyKnown = o.optBoolean("eraserInkOnly"))
         lassoFilter = filter("lassoFilter", lassoFilter) ?: lassoFilter
         lassoTouch = o.optBoolean("lassoTouch", lassoTouch)
+        lassoLocked = o.optBoolean("lassoLocked", lassoLocked)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
@@ -307,7 +309,7 @@ private object ToolMemory {
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
-        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch)
+        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("lassoLocked", lassoLocked)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
@@ -357,6 +359,7 @@ class EditorTools(saved: String) {
     var eraserFilter by mutableStateOf(ToolMemory.eraserFilter)
     var lassoFilter by mutableStateOf(ToolMemory.lassoFilter)
     var lassoTouch by mutableStateOf(ToolMemory.lassoTouch)
+    var lassoLocked by mutableStateOf(ToolMemory.lassoLocked)
     /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
     var settingsFor by mutableStateOf<ToolId?>(null)
     /** Where that tool was tapped, in the window. */
@@ -1325,7 +1328,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1334,6 +1337,7 @@ fun EditorScreen(
             ToolMemory.eraserFilter = eraserFilter
             ToolMemory.lassoFilter = lassoFilter
             ToolMemory.lassoTouch = lassoTouch
+            ToolMemory.lassoLocked = tools.lassoLocked
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
             ToolMemory.tape = tape
@@ -1359,6 +1363,7 @@ fun EditorScreen(
         surface.eraserFilter = eraserFilter
         surface.lassoFilter = lassoFilter
         surface.lassoTouch = lassoTouch
+        surface.lassoLocked = tools.lassoLocked
         surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
@@ -1734,6 +1739,7 @@ fun EditorScreen(
         eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
         lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
         lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
+        lassoLocked = tools.lassoLocked, onLassoLocked = { tools.lassoLocked = it },
         settingsFor = tools.settingsFor, settingsAt = tools.settingsAt, onSettingsShown = { tools.settingsFor = null },
         onToolSettings = { id, at ->
             if (id == ToolId.RULER) ruler = ruler.copy(on = true)

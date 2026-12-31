@@ -174,6 +174,8 @@ fun SelectionActionBar(
             surface.endImagePreview(commit = true)
         }
     }
+    fun copy() { surface.copySelection(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() }
+    if (revision >= 0 && surface.selectionHeld()) { LockedBar(onUnlock = { surface.lockSelection(false) }, onCopy = ::copy, onScreenshot = onScreenshot); return }
     val onlyImages = surface.selectionOnlyImages()
     fun closeSlider() {
         when (slider ?: return) {
@@ -342,8 +344,7 @@ fun SelectionActionBar(
             ))
             ContextSymButton(Sym.ContentCopy, "Copy") {
                 closeSlider()
-                surface.copySelection()
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                copy()
             }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
@@ -353,6 +354,8 @@ fun SelectionActionBar(
             ContextMenuButton("More", "More", width = 200.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
                 OiMenuItem("Cut", Sym.ContentCut, onClick = { surface.cutSelection(); close() })
                 OiMenuItem("Screenshot", Sym.Screenshot, onClick = { close(); onScreenshot() })
+                val locked = revision >= 0 && surface.selectionLocked()
+                OiMenuItem(if (locked) "Unlock" else "Lock", if (locked) Sym.LockOpen else Sym.Lock, onClick = { close(); closeSlider(); surface.lockSelection(!locked) })
             }
         }
     }

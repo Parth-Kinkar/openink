@@ -38,6 +38,8 @@ internal fun LineStyle.dashes(width: Float): PathEffect? = when (this) {
 internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List<Color>, night: Boolean, onLasso: () -> Unit) {
     val style = LineStyle.entries.firstOrNull { it.name == shape.lineStyle } ?: LineStyle.SOLID
     val context = LocalContext.current
+    fun copy() { surface.copyEditedShape(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() }
+    if (surface.isHeld(shape)) { LockedBar(onUnlock = { surface.lockEditedShape(false) }, onLasso = onLasso, onCopy = ::copy); return }
     // Out of the way while a dot is being pulled.
     Box(Modifier.alpha(if (surface.draggingShape) 0.35f else 1f)) {
         ContextBar {
@@ -70,14 +72,26 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
             ContextButton(if (surface.shapeFrameShown) "Edit points" else "Resize and turn", selected = surface.shapeFrameShown, onClick = { surface.showShapeFrame(!surface.shapeFrameShown) }) { FrameIcon(it) }
             ContextSymButton(Sym.Delete, "Delete shape", danger = true) { surface.updateEditedShape { null } }
             ContextMenuButton("More", "More", width = 220.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
-                OiMenuItem("Copy", Sym.ContentCopy, onClick = { close(); surface.copyEditedShape(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() })
+                OiMenuItem("Copy", Sym.ContentCopy, onClick = { close(); copy() })
                 OiMenuItem("Duplicate", Sym.ControlPointDuplicate, onClick = { close(); surface.duplicateEditedShape() })
                 OiMenuItem("Bring to front", Sym.ArrowUpward, onClick = { close(); surface.layerEditedShape(front = true) })
                 OiMenuItem("Send to back", Sym.ArrowDownward, onClick = { close(); surface.layerEditedShape(front = false) })
                 OiMenuItem("Flip horizontally", Sym.SwapHoriz, onClick = { close(); surface.updateEditedShape { Flip.element(it, true, it.cx, it.cy) as ShapeElement } })
                 OiMenuItem("Flip vertically", Sym.SwapVert, onClick = { close(); surface.updateEditedShape { Flip.element(it, false, it.cx, it.cy) as ShapeElement } })
+                OiMenuItem(if (shape.locked) "Unlock" else "Lock", if (shape.locked) Sym.LockOpen else Sym.Lock, onClick = { close(); surface.lockEditedShape(!shape.locked) })
             }
         }
+    }
+}
+
+/** All there is for something locked. */
+@Composable
+internal fun LockedBar(onUnlock: () -> Unit, onCopy: (() -> Unit)? = null, onScreenshot: (() -> Unit)? = null, onLasso: (() -> Unit)? = null) {
+    ContextBar {
+        BarPill("Unlock", Sym.LockOpen, "Unlock", onClick = onUnlock)
+        if (onLasso != null) ContextSymButton(Sym.LassoSelect, "Lasso it", onClick = onLasso)
+        if (onCopy != null) ContextSymButton(Sym.ContentCopy, "Copy", onClick = onCopy)
+        if (onScreenshot != null) ContextSymButton(Sym.Screenshot, "Screenshot", onClick = onScreenshot)
     }
 }
 

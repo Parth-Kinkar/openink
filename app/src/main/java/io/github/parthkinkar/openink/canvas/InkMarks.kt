@@ -45,8 +45,20 @@ object InkMarks {
         synchronized(links) { if (badgeId != null) links[stroke] = badgeId else links.remove(stroke) }
     }
 
-    /** [to] is [from] in another form: it keeps its moment, date and link. Returns [to]. */
-    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)); setDate(it, dateOf(from)); setLink(it, linkOf(from)) }
+    private val locks = WeakHashMap<Stroke, Boolean>()
+    /** Most notebooks have none: then nothing is looked up. */
+    @Volatile private var anyLocks = false
+
+    /** The stroke stays as it is until it's unlocked, like a locked object. */
+    fun isLocked(stroke: Stroke): Boolean = anyLocks && synchronized(locks) { stroke in locks }
+
+    /** For a stroke not on the page yet, like [setLink]. */
+    fun setLocked(stroke: Stroke, on: Boolean) {
+        if (on) { synchronized(locks) { locks[stroke] = true }; anyLocks = true } else if (anyLocks) synchronized(locks) { locks.remove(stroke) }
+    }
+
+    /** [to] is [from] in another form: it keeps its moment, date, link and lock. Returns [to]. */
+    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)); setDate(it, dateOf(from)); setLink(it, linkOf(from)); setLocked(it, isLocked(from)) }
 
     /** The same writing as a stroke of its own (strokes are told apart by identity). */
     fun copyOf(stroke: Stroke): Stroke = carry(stroke, Stroke(stroke.brush, stroke.inputs))
