@@ -1,3 +1,12 @@
+# 2.29.0
+- Happy New Year, and thank you for using Openink!
+- Layers: write on separate layers and hide, lock, reorder or rename each one. The three dots -> Layers. Hidden layers stay out of exports, covers and search. Made by ankitchanki on GitHub, thank you!
+- Stickers and elements: keep anything you use often and drop it on any page, still editable. Pick it with the lasso, then More -> Add to library. A few packs are built in, and you can import PNG, WebP and simple SVG pictures. Made by SixEyedVixen on GitHub, thank you!
+- Handwriting in tables: what you write in a cell now moves, resizes and gets deleted with it. Drag over cells to colour, merge or split them, and drag the + to add rows and columns. Tap a cell to pick it, tap again to type. Also by SixEyedVixen
+- Lock things in place: More -> Lock keeps a picture, a table or your writing from being moved or erased by accident. Also by SixEyedVixen
+- Shapes: choose the fill before you draw, see-through if you like, or leave out the border. There is a double arrow and a semicircle too. Made by HarryPotter12 on GitHub, thank you!
+- If you sync, update all your devices: Openink 2.28.1 and older don't know layers, locks, merged cells and handwriting in cells, and can lose them if you edit the page there. They show the two new shapes as rectangles
+
 # 2.28.1
 - Huawei pencils: a double tap on the M-Pencil switches to the eraser and back. Thanks to the user on Reddit who tested it!
 
