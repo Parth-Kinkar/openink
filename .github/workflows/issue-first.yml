@@ -1,0 +1,33 @@
+# Checks that a feature's pull request names an open issue assigned to its author (CONTRIBUTING.md).
+# It only adds or removes a label and comments once; it never closes anything.
+name: Issue first
+
+# pull_request_target may write on pull requests from forks. That's safe here only because the script
+# comes from main: never check out or run the pull request's own code in this workflow.
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency: issue-first-${{ github.event.pull_request.number }}
+
+jobs:
+  check:
+    # Pull requests up to #73 came before the rule.
+    if: github.event.pull_request.number > 73 && github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: bash .github/scripts/issue-first.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}

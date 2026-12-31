@@ -347,8 +347,9 @@ uses by `tools/fonts/build_fonts.py`.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please open an issue first for larger changes. To work on something
-from the [roadmap](https://github.com/users/Parth-Kinkar/projects/5), leave a comment on its issue; if it has none yet, open one.
+Bug reports and pull requests are welcome. For a feature, please open an issue first (or comment on the one from the
+[roadmap](https://github.com/users/Parth-Kinkar/projects/5)) and wait until it's assigned to you, so nobody builds the
+same thing twice. Small bug fixes need no issue. The details are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Support
 
