@@ -692,13 +692,14 @@ internal fun ShapeKindIcon(kind: ShapeKind, tint: Color, size: Dp = 20.dp) {
 }
 
 /** Draws a shape kind around the middle, in a space of 2 [hw] × 2 [hh] pixels. */
-private fun DrawScope.drawShapeKind(kind: ShapeKind, color: Color, hw: Float, hh: Float, line: Float, style: PathEffect? = null) {
+private fun DrawScope.drawShapeKind(kind: ShapeKind, color: Color, hw: Float, hh: Float, line: Float, style: PathEffect? = null, fill: Color? = null) {
     for (o in ShapeOutlines.of(kind, hw, hh, line)) {
         val path = Path()
         o.parts.flatten().forEachIndexed { i, q ->
             if (i == 0) path.moveTo(center.x + q.x, center.y + q.y) else path.lineTo(center.x + q.x, center.y + q.y)
         }
         if (o.closed) path.close()
+        if (o.closed && fill != null) drawPath(path, fill)
         val dashes = if (o.hidden) PathEffect.dashPathEffect(floatArrayOf(line * 0.8f, line * 1.8f)) else style
         drawPath(path, color, style = Stroke(if (o.hidden) line * 0.75f else line, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dashes))
     }
@@ -753,9 +754,12 @@ internal fun ShapesCardContent(
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
+    fill: Int?, onFill: (Int?) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
+    var fillWheel by remember { mutableStateOf(false) }
     val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
+    val shownFill = ShapeOutlines.fillFor(kind, fill)?.let { Color(it).fillAt(night) }
     PreviewWell {
         Canvas(Modifier.size(104.dp, 64.dp)) {
             val w = (presets.current * 1.4f).coerceIn(1.5f, 10f).dp.toPx()
@@ -773,9 +777,15 @@ internal fun ShapesCardContent(
                         drawLine(shown, Offset(w, y), Offset(22.dp.toPx(), y + 14.dp.toPx()), w, cap = StrokeCap.Round)
                     }
                 }
-                ShapeKind.RECTANGLE -> drawRoundRect(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(6.dp.toPx()), style = s)
-                ShapeKind.ELLIPSE -> drawOval(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = s)
-                else -> drawShapeKind(kind, shown, (size.width - w) / 2 * (if (kind in WideIcons) 1f else 0.7f), (size.height - w) / 2, w, dashes)
+                ShapeKind.RECTANGLE -> {
+                    if (shownFill != null) drawRoundRect(shownFill, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(6.dp.toPx()))
+                    drawRoundRect(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(6.dp.toPx()), style = s)
+                }
+                ShapeKind.ELLIPSE -> {
+                    if (shownFill != null) drawOval(shownFill, Offset(w / 2, w / 2), Size(size.width - w, size.height - w))
+                    drawOval(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = s)
+                }
+                else -> drawShapeKind(kind, shown, (size.width - w) / 2 * (if (kind in WideIcons) 1f else 0.7f), (size.height - w) / 2, w, dashes, shownFill)
             }
         }
     }
@@ -787,7 +797,16 @@ internal fun ShapesCardContent(
     LineStyleTiles("Line type", lineStyle, onLineStyle)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
+    if (ShapeOutlines.fillable(kind)) {
+        CardLabel("Fill")
+        CardColours(
+            LocalPalettes.current.colors(PaletteId.TABLE_FILL), fill?.let { Color(it) },
+            onPick = { onFill(argbOf(it)) }, onWheel = { fillWheel = true }, edit = PaletteId.TABLE_FILL,
+            leading = { NoColourDot(selected = fill == null, label = "No fill") { onFill(null) } },
+        )
+    }
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
+    if (fillWheel) ColorPickerDialog(fill?.let { Color(it) } ?: TableFills.first(), onPick = { onFill(argbOf(it)) }, onDismiss = { fillWheel = false }, title = "Fill colour")
 }
 
 // ---- Text box -----------------------------------------------------------------------------------
@@ -916,16 +935,16 @@ internal fun TextCardContent(
 
 private fun argbOf(c: Color): Int = android.graphics.Color.argb((c.alpha * 255).roundToInt(), (c.red * 255).roundToInt(), (c.green * 255).roundToInt(), (c.blue * 255).roundToInt())
 
-/** "No colour": an empty ring crossed out (text background, table fill). */
+/** "No colour": an empty ring crossed out (text background, table and shape fill). */
 @Composable
-internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, onClick: () -> Unit) {
+internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, label: String = "No colour", onClick: () -> Unit) {
     val c = Oi.colors
     val shape = CircleShape
     Box(
         Modifier.size(size).clip(shape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, shape) else Modifier)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "No colour" },
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(size * 0.78f)) {

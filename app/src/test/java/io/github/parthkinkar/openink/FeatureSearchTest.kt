@@ -33,6 +33,7 @@ class FeatureSearchTest {
         finds("change color of ink", "Change the colour or pen of writing", 4)
         finds("s pen button", "Pen button", 1)
         finds("dark mode", "Dark theme")
+        finds("filled shape", "Shapes")
     }
 
     @Test fun titleFirst() {

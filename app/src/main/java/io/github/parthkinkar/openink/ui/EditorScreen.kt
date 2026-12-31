@@ -176,6 +176,8 @@ private object ToolMemory {
     var recentShape: ShapeKind? = null
     var lineStyle = LineStyle.SOLID
     var shapeLineStyle = LineStyle.SOLID
+    /** The fill new shapes start with; null = none. */
+    var shapeFill: Int? = null
     var penType = PenType.BALLPOINT
     var nibAngle = NibAngle.DEFAULT
     /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
@@ -235,6 +237,7 @@ private object ToolMemory {
         recentShape = recentShape(shapeKind, ShapeKind.entries.firstOrNull { it.name == o.optString("recentShape") })
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
         shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
+        shapeFill = if (o.has("shapeFill")) o.getInt("shapeFill") else null
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
         nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
         o.optJSONObject("penPressures")?.let { p ->
@@ -321,6 +324,7 @@ private object ToolMemory {
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
+        .apply { shapeFill?.let { put("shapeFill", it) } }
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -381,6 +385,7 @@ class EditorTools(saved: String) {
     var recentShape by mutableStateOf(ToolMemory.recentShape)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
     var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
+    var shapeFill by mutableStateOf(ToolMemory.shapeFill)
     var penType by mutableStateOf(ToolMemory.penType)
     var nibAngle by mutableStateOf(ToolMemory.nibAngle)
     var penPressures by mutableStateOf(ToolMemory.penPressures)
@@ -477,6 +482,7 @@ fun EditorScreen(
     var recentShape by tools::recentShape
     var lineStyle by tools::lineStyle
     var shapeLineStyle by tools::shapeLineStyle
+    var shapeFill by tools::shapeFill
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
     fun penSpec(type: PenType) = PenSpec(
         type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
@@ -1342,7 +1348,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1361,6 +1367,7 @@ fun EditorScreen(
             ToolMemory.recentShape = recentShape
             ToolMemory.lineStyle = lineStyle
             ToolMemory.shapeLineStyle = shapeLineStyle
+            ToolMemory.shapeFill = shapeFill
             ToolMemory.penType = penType
             ToolMemory.nibAngle = nibAngle
             ToolMemory.penPressures = penPressures
@@ -1391,6 +1398,7 @@ fun EditorScreen(
         surface.tapeStyle = tape
         surface.shapeKind = shapeKind
         surface.shapeLineStyle = shapeLineStyle
+        surface.shapeFillArgb = shapeFill
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
@@ -1774,6 +1782,7 @@ fun EditorScreen(
         },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it; recentShape = recentShape(it, recentShape) }, recentShape = recentShape,
         shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
+        shapeFill = shapeFill, onShapeFill = { shapeFill = it },
         textStyle = textStyle,
         onTextStyle = ::changeTextStyle,
         onTextChecklist = if (textEditing == null) null else ({

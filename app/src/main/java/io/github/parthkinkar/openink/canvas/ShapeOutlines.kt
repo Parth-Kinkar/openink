@@ -83,6 +83,9 @@ object ShapeOutlines {
     /** Whether a [kind] has an inside that can be filled. */
     fun fillable(kind: ShapeKind) = kind !in OPEN_KINDS
 
+    /** The fill a new [kind] gets when [argb] is picked (null = no fill). */
+    fun fillFor(kind: ShapeKind, argb: Int?): Int? = argb.takeIf { fillable(kind) }
+
     private val OPEN_KINDS = setOf(
         ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.SINE, ShapeKind.COSINE,
         ShapeKind.AXES, ShapeKind.AXES_2D, ShapeKind.PARABOLA, ShapeKind.CUBIC, ShapeKind.BRACE, ShapeKind.ARC,

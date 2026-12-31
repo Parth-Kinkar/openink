@@ -72,6 +72,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Shapes**: 36 of them under More shapes in the shape tool's bar: lines and arrows, flat shapes from triangle to heart, solids with their
   hidden edges dashed, sine, cosine, parabola and cubic curves, 2D and 3D axes, braces and speech bubbles. Curves, connected
   lines and polygons are drawn point by point: drag the first line, tap the next points, tap the last one again to finish.
+  Pick a fill in the card and closed shapes start with it.
   Any placed shape can be changed later: tap it and pull its dots (each ray of the axes, the ends, height and period of a
   wave, the corners of a polygon, a rectangle's rounding), or change its colours, fill and its opacity, line type and thickness. Dashed red
   lines show when it lines up with something else, or is exactly as wide as high
