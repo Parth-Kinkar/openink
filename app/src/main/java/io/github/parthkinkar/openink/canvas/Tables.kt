@@ -210,6 +210,10 @@ object Tables {
             }
         }
         line.color = t.borderArgb
+        // See-through lines would be darker where they cross: they're drawn solid and faded together.
+        val clear = line.alpha
+        val faded = if (clear < 255) maxOf(t.borderWidth, t.outerBorderWidth).let { canvas.saveLayerAlpha(box.left - it, box.top - it, box.right + it, box.bottom + it, clear) } else null
+        line.alpha = 255
         if (t.borderWidth > 0f) {
             line.strokeWidth = t.borderWidth
             for (i in 1 until t.cols) canvas.drawLine(cs[i], rs[0], cs[i], rs[t.rows], line)
@@ -219,6 +223,7 @@ object Tables {
             line.strokeWidth = t.outerBorderWidth
             canvas.drawRect(box, line)
         }
+        faded?.let(canvas::restoreToCount)
     }
 }
 
