@@ -12,9 +12,9 @@ class TargetBarTest {
     private val all = TargetType.entries.size
 
     // The labels' widths at the usual font size.
-    private val lasso = barLength(buttons = 3, dividers = 4, listOf(56.dp + 58.dp + 61.dp, 44.dp + 34.dp))
+    private val lasso = barLength(buttons = 4, dividers = 4, listOf(56.dp + 58.dp + 61.dp, 44.dp + 34.dp))
     private val eraser = barLength(buttons = 6, dividers = 4, listOf(56.dp + 39.dp + 81.dp))
-    private val uprightLasso = barLength(buttons = 3, dividers = 4, listOf(60.dp, 32.dp))
+    private val uprightLasso = barLength(buttons = 4, dividers = 4, listOf(60.dp, 32.dp))
     private val uprightEraser = barLength(buttons = 6, dividers = 4, listOf(60.dp))
 
     /** What the toolbar's place at the top leaves on a narrow screen, between the two folded clusters. */
@@ -31,7 +31,7 @@ class TargetBarTest {
     }
 
     @Test fun portraitTabletShowsTheCommonKinds() {
-        assertEquals(4, icons(roomAtTop(800.dp), lasso))
+        assertEquals(3, icons(roomAtTop(800.dp), lasso))
         assertEquals(3, icons(roomAtTop(800.dp), eraser))
         // A toolbar at the bottom has the whole width.
         assertEquals(all, icons(788.dp, lasso))
@@ -92,7 +92,7 @@ class TargetBarTest {
     }
 
     @Test fun shortLabelsMakeUpForTheButton() {
-        val shortLasso = barLength(buttons = 3, dividers = 4, listOf(56.dp + 28.dp + 28.dp, 44.dp + 34.dp))
+        val shortLasso = barLength(buttons = 4, dividers = 4, listOf(56.dp + 28.dp + 28.dp, 44.dp + 34.dp))
         val shortEraser = barLength(buttons = 6, dividers = 4, listOf(56.dp + 25.dp + 39.dp))
         // Without the kinds there is one divider less.
         assertTrue(withKinds(shortLasso, 0) < lasso - 7.dp)

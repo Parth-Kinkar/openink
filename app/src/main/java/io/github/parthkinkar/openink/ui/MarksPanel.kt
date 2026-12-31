@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import io.github.parthkinkar.openink.canvas.InkMarks
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -131,7 +132,10 @@ internal fun MarksPanel(
         if (box == null) paged?.run { showPlaceOnPage(pageList().indexOfFirst { it.id == row.regionKey }, null) }
         else surface.showMark(row.regionKey, box.toRect(), if (onLeft) covered + edge else 0f, if (onLeft) 0f else covered + edge)
     }
+    /** It's locked: then the list leaves it alone too, and says why. */
+    fun held(row: MarkRow) = (row.note?.locked == true || row.strokes.any(InkMarks::isLocked)).also { if (it) Toast.makeText(context, "It's locked. Unlock it on the page first.", Toast.LENGTH_SHORT).show() }
     fun recolour(row: MarkRow, color: Color) {
+        if (held(row)) return
         state.instant = true
         if (row.note != null) surface.editSticky(row.note.id, color.toArgb()) else surface.editHighlight(row.strokes, color.toArgb())
     }
@@ -217,6 +221,7 @@ internal fun MarksPanel(
                                     OiMenuDivider()
                                     OiMenuItem(if (note) "Delete note" else if (row.entry.underline) "Delete underline" else "Delete highlight", Sym.Delete, {
                                         close()
+                                        if (held(row)) return@OiMenuItem
                                         state.instant = true
                                         if (row.note != null) surface.editSticky(row.note.id, null) else surface.editHighlight(row.strokes, null)
                                     }, danger = true)

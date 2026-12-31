@@ -35,6 +35,10 @@ internal fun LineStyle.dashes(width: Float): PathEffect? = when (this) {
 @Composable
 internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List<Color>, night: Boolean, more: MoreActions, onLasso: () -> Unit) {
     val style = LineStyle.entries.firstOrNull { it.name == shape.lineStyle } ?: LineStyle.SOLID
+    if (surface.isHeld(shape)) {
+        LockedBar(onUnlock = { surface.lockEditedShape(false) }, onLasso = onLasso, onCopy = more.onCopy?.let { copy -> { surface.withShapeSelected(copy) } })
+        return
+    }
     val closed = ShapeOutlines.fillable(shape.shape)
     val noBorder = ShapeOutlines.borderless(shape)
     fun ShapeElement.with(change: ShapeColours.() -> ShapeColours) = ShapeColours(strokeArgb, fillArgb).change().let { copy(strokeArgb = it.stroke, fillArgb = it.fill) }
@@ -72,7 +76,7 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
             ContextDivider()
             ContextButton(if (surface.shapeFrameShown) "Edit points" else "Resize and turn", selected = surface.shapeFrameShown, onClick = { surface.showShapeFrame(!surface.shapeFrameShown) }) { FrameIcon(it) }
             ContextSymButton(Sym.Delete, "Delete shape", danger = true) { surface.updateEditedShape { null } }
-            MoreButton(surface, more, aligns = surface.editedShapeAligns(), reorders = true) { action -> surface.withShapeSelected(action) }
+            MoreButton(surface, more, aligns = surface.editedShapeAligns(), reorders = true, locked = shape.locked) { action -> surface.withShapeSelected(action) }
         }
     }
 }

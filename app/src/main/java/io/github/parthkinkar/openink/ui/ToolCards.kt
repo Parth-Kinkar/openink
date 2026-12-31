@@ -614,7 +614,7 @@ internal fun LassoCardContent(
         TitleTile("Rectangle", "Drag a box", mode == SelectMode.RECTANGLE, Modifier.weight(1f)) { onMode(SelectMode.RECTANGLE) }
     }
     SwitchRow("Select on touch", "Picks up everything the loop touches, even a little", on = touch, onChange = onTouch)
-    SwitchRow("Lock", "Picks up locked things too, so you can unlock them", on = locked, onChange = onLocked)
+    SwitchRow("Pick up locked things", "So you can change or unlock them", on = locked, onChange = onLocked)
     TargetFilterBlock("What it picks up", filter, onFilter, TargetFilter.LASSO_DEFAULT, TargetFilter.LASSO_PRESETS)
     CardButton("Paste at centre", Sym.ContentPaste, CardButtonKind.Secondary, enabled = canPaste, onClick = onPaste)
     CardButton("Open clipboard history", Sym.ContentPaste, CardButtonKind.Link, onClick = onOpenClipboard)

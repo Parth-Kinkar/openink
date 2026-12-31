@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.canvas.InkLayerBlock
 import io.github.parthkinkar.openink.canvas.InkLockBlock
 import io.github.parthkinkar.openink.model.*
 import io.github.parthkinkar.openink.storage.ElementCodec
@@ -34,5 +35,16 @@ class LockTest {
         assertEquals("cut off", setOf(1), read(file(false, true, false, true).dropLast(4).toByteArray()))
         val other = DataInputStream(ByteArrayInputStream(byteArrayOf(1, 2, 3, 4, 5)))
         assertEquals(emptySet<Int>(), InkLockBlock.read(other)); assertEquals("what isn't it stays to be read", 1, other.read())
+    }
+
+    @Test fun layersAndLocksFollowEachOther() {
+        val extra = "b2b9f0a4-1111-4222-8333-444455556666"
+        fun file(layers: List<String?>, locked: List<Boolean>) = ByteArrayOutputStream().also {
+            val out = DataOutputStream(it); InkLayerBlock.write(out, layers); InkLockBlock.write(out, locked)
+        }.toByteArray()
+        fun read(bytes: ByteArray) = DataInputStream(ByteArrayInputStream(bytes)).let { InkLayerBlock.read(it, 3) to InkLockBlock.read(it) }
+        assertEquals(mapOf(1 to extra) to setOf(0, 1), read(file(listOf(null, extra, null), listOf(true, true, false))))
+        assertEquals("only locks", emptyMap<Int, String>() to setOf(2), read(file(List(3) { null }, listOf(false, false, true))))
+        assertEquals("only layers", mapOf(1 to extra) to emptySet<Int>(), read(file(listOf(null, extra, null), List(3) { false })))
     }
 }

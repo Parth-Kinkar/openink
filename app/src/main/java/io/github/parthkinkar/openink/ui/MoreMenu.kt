@@ -42,7 +42,7 @@ private enum class MoreRow { ALIGN, ORDER, FLIP }
  * it does is done to the selection; [act] makes that whatever this bar belongs to.
  */
 @Composable
-internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: Boolean, reorders: Boolean, before: () -> Unit = {}, act: (() -> Unit) -> Unit = { it() }) {
+internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: Boolean, reorders: Boolean, locked: Boolean, before: () -> Unit = {}, act: (() -> Unit) -> Unit = { it() }) {
     ContextMenuButton("More", null, width = 236.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
         var row by remember { mutableStateOf<MoreRow?>(null) }
         fun toggle(which: MoreRow) { row = if (row == which) null else which }
@@ -77,6 +77,7 @@ internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: B
         OiMenuRow("Keep aspect ratio", selected = actions.aspect, onClick = { actions.onAspect(!actions.aspect) }) { AspectIcon(it) }
         OiMenuDivider()
         actions.onCopy?.let { copy -> OiMenuItem("Copy", Sym.ContentCopy, onClick = { run(copy) }) }
+        OiMenuItem(if (locked) "Unlock" else "Lock", if (locked) Sym.LockOpen else Sym.Lock, onClick = { run { surface.lockSelection(!locked) } })
         OiMenuItem("Cut", Sym.ContentCut, onClick = { run { surface.cutSelection() } })
         actions.onLink?.let { link -> OiMenuItem(if (actions.linked) "Edit link" else "Create a link", Sym.AddLink, onClick = { run(link) }) }
         actions.onScreenshot?.let { shot -> OiMenuItem("Screenshot", Sym.Screenshot, onClick = { run(shot) }) }

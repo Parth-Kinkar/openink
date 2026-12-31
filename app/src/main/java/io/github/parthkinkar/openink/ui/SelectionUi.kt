@@ -361,7 +361,7 @@ fun SelectionActionBar(
 
             MoreButton(
                 surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot),
-                aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), before = ::closeSlider,
+                aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), locked = revision >= 0 && surface.selectionLocked(), before = ::closeSlider,
             )
         }
     }

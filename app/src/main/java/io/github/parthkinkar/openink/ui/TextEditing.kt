@@ -211,7 +211,7 @@ fun TextEditOverlay(
                     .focusRequester(focus),
             )
         }
-        Box(Modifier.matchParentSize()) {
+        if (!e.locked) Box(Modifier.matchParentSize()) {
             SideHandle(-1, e, scale, onWidth, Modifier.align(Alignment.CenterStart))
             SideHandle(1, e, scale, onWidth, Modifier.align(Alignment.CenterEnd))
         }

@@ -3703,6 +3703,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Puts the selected objects in front of all others on their page, or behind them. One undo step. */
     fun reorderSelection(front: Boolean) {
+        if (selectionHeld()) return
         val changes = ChangeSet()
         for ((key, items) in selection.filter { it.element != null }.groupBy { it.key }) {
             val region = region(key, create = false) ?: continue
@@ -4453,20 +4454,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // The loop in the region's own coordinates.
             if (lassoTouch) for (i in 0 until n) { xs[i] = lassoXs[i] - region.originX; ys[i] = lassoYs[i] - region.originY }
             for (element in region.elements) {
-                if (element.locked && !lassoLocked) continue
                 // An object is picked when its centre and at least 2 corners are inside the loop.
                 val c = ElementGeometry.corners(element, region.originX, region.originY)
                 var inside = 0
                 for (i in 0..3) if (SelectionMath.inside(c[i * 2], c[i * 2 + 1], lassoXs, lassoYs, n)) inside++
                 val centerInside = SelectionMath.inside(element.cx + region.originX, element.cy + region.originY, lassoXs, lassoYs, n)
-                if ((centerInside && inside >= 2) || (lassoTouch && !isHidden(element) && LassoTouch.touches(element, xs, ys, n))) { if (filter.allows(element)) picked += Selected(region.key, element = element) else leftOut = true }
+                if ((centerInside && inside >= 2) || (lassoTouch && !isHidden(element) && LassoTouch.touches(element, xs, ys, n))) { if (filter.allows(element) && (lassoLocked || !element.locked)) picked += Selected(region.key, element = element) else leftOut = true }
             }
             for (stroke in region.strokes) {
-                if (InkMarks.isLocked(stroke) && !lassoLocked) continue
                 if (!SelectionMath.bounds(stroke, region.originX, region.originY, r)) continue
                 if (r.right < minX || r.left > maxX || r.bottom < minY || r.top > maxY) continue
                 if (SelectionMath.strokeInside(stroke, region.originX, region.originY, lassoXs, lassoYs, n) || (lassoTouch && LassoTouch.touches(stroke, xs, ys, n))) {
-                    if (filter.allowsInk(InkOrder.isHighlighter(stroke))) picked += Selected(region.key, stroke = stroke) else leftOut = true
+                    if (filter.allowsInk(InkOrder.isHighlighter(stroke)) && (lassoLocked || !InkMarks.isLocked(stroke))) picked += Selected(region.key, stroke = stroke) else leftOut = true
                 }
             }
         }
