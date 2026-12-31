@@ -122,15 +122,15 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // Some system UI (keyboard, share sheet, permission prompts) can bring the bars back.
         if (hasFocus) enterFullScreen()
-        honorPencil.focusChanged(hasFocus)
+        pencilTaps.focusChanged(hasFocus)
     }
 
     override fun onDestroy() {
-        honorPencil.focusChanged(false)
+        pencilTaps.focusChanged(false)
         super.onDestroy()
     }
 
-    private val honorPencil = HonorPencil(this)
+    private val pencilTaps = PencilTaps(this)
 
     private val samsungPen = SamsungPen()
 
