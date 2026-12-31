@@ -610,6 +610,8 @@ internal class ToolbarState(
     val lassoTouch: Boolean, val onLassoTouch: (Boolean) -> Unit,
     /** The lasso's next loop takes a picture. */
     val shotMode: Boolean, val onShotMode: (Boolean) -> Unit,
+    /** The lasso picks up locked things too. */
+    val lassoLocked: Boolean, val onLassoLocked: (Boolean) -> Unit,
     /** Two quick taps on a tool ([onToolSettings]) open its settings card; [settingsFor] is the tool until the card is there. */
     val settingsFor: ToolId?, val onSettingsShown: () -> Unit, val onToolSettings: (ToolId, IntRect?) -> Unit,
     /** Where that tool's button is in the window: its card opens right there. */
@@ -1036,6 +1038,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     ) { onSelectMode(if (it == 0) SelectMode.FREEHAND else SelectMode.RECTANGLE) }
                     BarDivider(vertical)
                     BarSymChoice(Sym.TouchApp, "Select on touch", lassoTouch, { onLassoTouch(!lassoTouch) })
+                    BarSymChoice(Sym.Lock, "Lock: pick up locked things too", lassoLocked, { onLassoLocked(!lassoLocked) })
                     BarSymChoice(Sym.Screenshot, "Screenshot", shotMode, { onShotMode(!shotMode) })
                     BarDivider(vertical)
                     BarPill(if (vertical) null else "Paste", Sym.ContentPaste, "Paste", enabled = canPaste, onClick = onPaste)
@@ -1053,7 +1056,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                                 }
                             } else {
                                 ToolSettingsPopup("Lasso select", Sym.LassoSelect, vertical, onDismiss = { card = false }, near = near) {
-                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true })
+                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoLocked, onLassoLocked, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true })
                                 }
                             }
                         }

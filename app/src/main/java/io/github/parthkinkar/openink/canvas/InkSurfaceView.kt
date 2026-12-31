@@ -258,6 +258,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** The corners of a selection keep it as wide for its height as it is; the same for a shape's frame. */
     var keepAspect = true
     var keepShapeAspect = false
+    /** The lasso picks up locked things too, and they can be changed like any other. Otherwise it's as if they weren't there. */
+    var lassoLocked = false
+        set(value) {
+            if (field == value) return
+            field = value
+            // What's picked already may have other buttons and handles now.
+            if (selection.isNotEmpty()) onSelectionChanged()
+            if (editedShape()?.second?.locked == true) onShapeEditChanged()
+            redraw()
+        }
     /** The lasso went around things its filter leaves out, and around nothing else. */
     var onLassoFiltered: () -> Unit = {}
     /** The editor sets it a moment after the page appears; until then the pen neither draws nor shows a dot. */
@@ -901,7 +911,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 (0 until n - 1).any { i -> test(xs[i] - ox, ys[i] - oy, xs[i + 1] - ox, ys[i + 1] - oy) }
 
             val strokes = region.strokes.filter { s ->
-                if (isHidden(s)) return@filter false
+                if (isHidden(s) || InkMarks.isLocked(s)) return@filter false
                 val pts = s.inputs
                 if (pts.size == 0) return@filter false
                 val inside = (0 until pts.size).count { area.contains(pts[it].x, pts[it].y) }
@@ -911,7 +921,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val removedElements = mutableListOf<Element>()
             val addedElements = mutableListOf<Element>()
             for ((index, e) in region.elements.withIndex().toList().asReversed()) {
-                if (isHidden(e) || e.id == editingElementId) continue
+                if (isHidden(e) || e.locked || e.id == editingElementId) continue
                 when (e) {
                     is ShapeElement -> if (area.contains(e.cx, e.cy) &&
                         touched { ax, ay, bx, by -> ObjectEraser.touches(e, ax, ay, bx, by, reach) }
@@ -1627,6 +1637,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val w2 = t.width / 2
             val h2 = t.height / 2
             fun near(ax: Float, ay: Float) = hypot(lx - ax, ly - ay) <= reach
+            if (t.locked) {
+                // Its cells can only be typed in.
+                val cell = Tables.cellAt(t, lx, ly)
+                if (cell != null) { tableAction = TableAction.TAP; tableTapCell = cell } else clearTableSelection()
+                return
+            }
             when {
                 near(-w2 - off, -h2 - off) -> { tableAction = TableAction.MOVE; tableStartElement = t; return }
                 near(w2 + off, h2 + off) -> { onTablePlus(); return }
@@ -1670,7 +1686,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val p = screenToTable(x, y) ?: return
             val u = density / scale
             val off = TABLE_BUTTON_OFFSET_DP * u
-            if (hypot(p[0] - (t.width / 2 + off), p[1] - (t.height / 2 + off)) <= 22 * u) { onTablePlus(); return }
+            if (!t.locked && hypot(p[0] - (t.width / 2 + off), p[1] - (t.height / 2 + off)) <= 22 * u) { onTablePlus(); return }
             val cell = Tables.cellAt(t, p[0], p[1])
             if (cell != null) {
                 tableCells = null
@@ -1729,10 +1745,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         when (tableAction) {
             TableAction.CREATE -> redraw()
             TableAction.TAP -> if (hypot(x - tableDownX, y - tableDownY) > slop) {
-                // Dragging inside the table moves it.
+                // Dragging inside the table moves it, unless it's locked.
                 removeCallbacks(tableLongPress)
-                tableAction = TableAction.MOVE
                 tableStartElement = selectedTable()?.second
+                tableAction = if (tableStartElement?.locked == true) TableAction.NONE else TableAction.MOVE
             }
             TableAction.CELLS -> {
                 val (r, c) = tableCellAtScreen(x, y) ?: clampedCell(x, y) ?: return
@@ -1841,6 +1857,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val u = density / scale
         val w2 = t.width / 2
         val h2 = t.height / 2
+        if (t.locked) {
+            tableFrame.strokeWidth = 2 * u
+            canvas.drawRect(-w2, -h2, w2, h2, tableFrame)
+            canvas.restore()
+            return
+        }
         val strip = TABLE_STRIP_DP * u
         tableFill.color = 0xFF2F9BFF.toInt()
         canvas.drawRect(-w2, -h2 - strip, w2, -h2, tableFill)
@@ -2620,7 +2642,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val y = region.originY
             for (e in region.elements) {
                 if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, ax - x, ay - y, bx - x, by - y, r)) {
-                    if (TargetType.TAPE in eraserFilter) tapeErase.hit(region.key, e) else covered = true
+                    if (TargetType.TAPE in eraserFilter && !e.locked) tapeErase.hit(region.key, e) else covered = true
                 }
             }
         }
@@ -2649,6 +2671,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 EraserMode.STROKE -> {
                     val ink = if (filter.allInk) region.strokes else region.strokes.filter { filter.allowsInk(InkOrder.isHighlighter(it)) }
                     for (stroke in Eraser.strokesTouched(ink, lax, lay, lbx, lby, r)) {
+                        if (InkMarks.isLocked(stroke)) continue
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
                         region.strokes.remove(stroke)
                         trackErased(region.key, stroke)
@@ -2660,6 +2683,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     while (iterator.hasNext()) {
                         val stroke = iterator.next()
                         if (!filter.allInk && !filter.allowsInk(InkOrder.isHighlighter(stroke))) continue
+                        if (InkMarks.isLocked(stroke)) continue
                         val pieces = Eraser.cut(stroke, lax, lay, lbx, lby, r) ?: continue
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
                         iterator.remove()
@@ -2676,7 +2700,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // Objects: text loses the touched words (either mode). Shapes go whole with the
             // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Everything else
             // goes whole: link badges, and (off unless asked for) pictures, tables and sticky notes.
-            val hitElements = region.elements.filter { it !is TapeElement && filter.erases(it) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
+            val hitElements = region.elements.filter { it !is TapeElement && !it.locked && filter.erases(it) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
             for (e in hitElements) {
                 val index = region.elements.indexOf(e)
                 if (index < 0) continue
@@ -2719,7 +2743,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         var changed = false
         for (i in region.elements.indices) {
             val e = region.elements[i] as? StickyElement ?: continue
-            if (e.folded || e.ink.isEmpty() || isHidden(e) || e.id == editingElementId) continue
+            if (e.folded || e.locked || e.ink.isEmpty() || isHidden(e) || e.id == editingElementId) continue
             val hit = StickyInkGeometry.touched(e, ax, ay, bx, by, r).filter { eraserFilter.allowsInk(InkOrder.isHighlighter(it)) }
             if (hit.isEmpty()) continue
             tapeErase.snapshot("objects:" + region.key, region.elements)
@@ -3199,7 +3223,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         lassoLetsGo = selection.isNotEmpty()
 
         if (selection.isNotEmpty()) {
-            val handle = hitHandle(x, y)
+            val handle = if (selectionHeld()) null else hitHandle(x, y)
             if (handle != null) {
                 beginTransform(handle)
                 return
@@ -3423,7 +3447,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Starts rotating the selection with the slider (nothing changes until [endRotatePreview]). */
     fun beginRotatePreview() {
-        if (selection.isEmpty() || sliderRotating) return
+        if (selection.isEmpty() || sliderRotating || selectionHeld()) return
         sliderRotating = true
         live.reset()
         liveAngle = 0f
@@ -3475,6 +3499,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      */
     fun beginTidyPreview(): Boolean {
         if (tidyMoves != null) return true
+        if (selectionHeld()) return false
         val point = StrokeInput()
         val inks = arrayOfNulls<Tidy.Ink>(selection.size)
         val origins = selection.map { region(it.key, create = false) }
@@ -3588,6 +3613,64 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         setSelection(copies)
     }
 
+    // ---- Locking ----------------------------------------------------------------------------------
+
+    private fun isLocked(item: Selected) = item.element?.locked ?: item.stroke?.let(InkMarks::isLocked) ?: false
+
+    /** Something that's selected is locked. */
+    fun selectionLocked() = selection.any(::isLocked)
+
+    /** Locked things were picked on purpose: the lasso is set to pick them ([lassoLocked]). */
+    private val freesLocked get() = lassoLocked && tool == Tool.LASSO
+
+    /** What's selected is locked and stays as it is: it can only be copied, pictured or unlocked. */
+    fun selectionHeld() = !freesLocked && selectionLocked()
+
+    /** The same for one object. */
+    fun isHeld(e: Element) = e.locked && !freesLocked
+
+    /** [items] locked, or not any more; what they are after that. One undo step. */
+    private fun withLock(items: List<Selected>, on: Boolean): List<Selected> {
+        val changes = ChangeSet()
+        val result = items.map { item ->
+            if (isLocked(item) == on) return@map item
+            val region = region(item.key, create = false) ?: return@map item
+            item.element?.let { e ->
+                val i = region.elements.indexOf(e)
+                if (i < 0) return@map item
+                val new = e.withLock(on)
+                region.elements[i] = new
+                changes.removeElement(item.key, e, i)
+                changes.addElement(item.key, new, i)
+                return@map Selected(item.key, element = new)
+            }
+            val s = item.stroke ?: return@map item
+            val i = region.strokes.indexOf(s)
+            if (i < 0) return@map item
+            // A new stroke, so undo brings back one without the lock.
+            val new = InkMarks.copyOf(s).also { InkMarks.setLocked(it, on) }
+            region.strokes[i] = new
+            changes.remove(item.key, s)
+            changes.add(item.key, new)
+            Selected(item.key, stroke = new)
+        }
+        changes.commit()
+        return result
+    }
+
+    /** Locks what's selected or unlocks it. One undo step. */
+    fun lockSelection(on: Boolean) {
+        if (selection.isNotEmpty()) setSelection(withLock(selection.toList(), on))
+    }
+
+    /** Unlocks the table picked with the table tool. */
+    fun unlockSelectedTable() {
+        val (key, t) = selectedTable() ?: return
+        withLock(listOf(Selected(key, element = t)), false)
+        onTableSelectionChanged()
+        redraw()
+    }
+
     /** Rotates the selection by [degrees] about its centre (positive = clockwise). */
     fun rotateSelection(degrees: Float) {
         if (selection.isEmpty() || degrees % 360f == 0f) return
@@ -3690,6 +3773,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** [applyTransform] with its own transform for each selected item (by index; null = it stays). */
     private fun applyTransforms(sizeScale: Float = 1f, transformOf: (Int) -> Matrix?) {
+        if (selectionHeld()) return redraw()
         val changes = ChangeSet()
         val result = ArrayList<Selected>(selection.size)
         val r = RectF()
@@ -3741,6 +3825,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * the drawing order. One undo step.
      */
     private fun restyle(stroke: (Brush) -> Brush, element: (Element) -> Element) {
+        if (selectionHeld()) return
         val changes = ChangeSet()
         val result = ArrayList<Selected>(selection.size)
         for (item in selection) {
@@ -3823,7 +3908,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Starts a live change of the selected objects (corner radius, opacity, outer border sliders). */
     fun beginImagePreview() {
-        if (imagePreviewOriginals != null) return
+        if (imagePreviewOriginals != null || selectionHeld()) return
         imagePreviewOriginals = selection.mapNotNull { item -> item.element?.let { it.id to (item.key to it) } }.toMap()
     }
 
@@ -3894,6 +3979,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (crop != null) return true
         val item = selection.singleOrNull() ?: return false
         val e = item.element as? ImageElement ?: return false
+        if (isHeld(e)) return false
         endImagePreview(commit = true)
         val fullW = e.width / (e.cropRight - e.cropLeft)
         val fullH = e.height / (e.cropBottom - e.cropTop)
@@ -4069,7 +4155,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun setSelectionPen(pen: PenSpec) = restyle(stroke = { Brushes.withPen(it, pen) }, element = { it })
 
     fun deleteSelection() {
-        if (selection.isEmpty()) return
+        if (selection.isEmpty() || selectionHeld()) return
         val changes = ChangeSet()
         for (item in selection) {
             val region = region(item.key, create = false) ?: continue
@@ -4114,6 +4200,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onCopied: () -> Unit = {}
 
     fun cutSelection() {
+        if (selectionHeld()) return
         copySelection()
         deleteSelection()
     }
@@ -4366,6 +4453,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // The loop in the region's own coordinates.
             if (lassoTouch) for (i in 0 until n) { xs[i] = lassoXs[i] - region.originX; ys[i] = lassoYs[i] - region.originY }
             for (element in region.elements) {
+                if (element.locked && !lassoLocked) continue
                 // An object is picked when its centre and at least 2 corners are inside the loop.
                 val c = ElementGeometry.corners(element, region.originX, region.originY)
                 var inside = 0
@@ -4374,6 +4462,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if ((centerInside && inside >= 2) || (lassoTouch && !isHidden(element) && LassoTouch.touches(element, xs, ys, n))) { if (filter.allows(element)) picked += Selected(region.key, element = element) else leftOut = true }
             }
             for (stroke in region.strokes) {
+                if (InkMarks.isLocked(stroke) && !lassoLocked) continue
                 if (!SelectionMath.bounds(stroke, region.originX, region.originY, r)) continue
                 if (r.right < minX || r.left > maxX || r.bottom < minY || r.top > maxY) continue
                 if (SelectionMath.strokeInside(stroke, region.originX, region.originY, lassoXs, lassoYs, n) || (lassoTouch && LassoTouch.touches(stroke, xs, ys, n))) {
@@ -4506,6 +4595,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         lassoPath.close()
         canvas.drawPath(lassoPath, lassoStroke)
         if (mode == Mode.MOVE) aimed?.let { for (g in it.guides) drawAimed(canvas, Aimed(0f, 0f, listOf(g)), 0f, 0f) }
+        if (selectionHeld()) return // nothing to hold it by
 
         val r = HANDLE_RADIUS_DP * density
         if (sliderRotating) return
@@ -5074,7 +5164,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         fun sample(x: Float, y: Float) {
             val dx = x - downX
             val dy = y - downY
-            moved = StickyFold.isDrag(moved, dx, dy, tapSlop)
+            moved = !hit.note.locked && StickyFold.isDrag(moved, dx, dy, tapSlop)
             if (moved) preview = StickyFold.moved(hit.note, dx / pxPerPt, dy / pxPerPt, pageWidth, pageHeight)
         }
     }
@@ -6899,9 +6989,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         keepShape(key, e, change(e))
     }
 
+    /** Locks or unlocks the shape being changed, which is still the one being changed after it. */
+    fun lockEditedShape(on: Boolean) {
+        endShapePreview(commit = true)
+        val (key, e) = editedShape() ?: return
+        withLock(listOf(Selected(key, element = e)), on)
+        redraw()
+        onShapeEditChanged()
+    }
+
     /** Shows the shape changed by [change] (to how it is saved) while a slider moves. */
     fun previewEditedShape(change: (ShapeElement) -> ShapeElement) {
-        shapeNow = change(editedShape()?.second ?: return)
+        shapeNow = change(editedShape()?.second?.takeIf { !isHeld(it) } ?: return)
         redraw()
     }
 
@@ -6936,7 +7035,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun keepShape(key: String, old: ShapeElement, new: ShapeElement?) {
         val region = region(key, create = false) ?: return
         val at = region.elements.indexOfFirst { it.id == old.id }
-        if (at < 0 || new == old) { redraw(); return }
+        if (at < 0 || new == old || isHeld(old)) { redraw(); return }
         val changes = ChangeSet()
         changes.removeElement(key, old, at)
         if (new == null) {
@@ -6964,7 +7063,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun shapeAt(ax: Float, ay: Float, bx: Float = ax, by: Float = ay): Pair<String, ShapeElement>? {
         val reach = SHAPE_TOUCH_DP * density / scale
         for (region in regionsIn(minOf(ax, bx) - reach, minOf(ay, by) - reach, maxOf(ax, bx) + reach, maxOf(ay, by) + reach)) {
-            for (e in region.elements.asReversed()) if (e is ShapeElement && onShape(e, ax - region.originX, ay - region.originY, bx - region.originX, by - region.originY, reach)) return region.key to e
+            for (e in region.elements.asReversed()) if (e is ShapeElement && (tool != Tool.LASSO || lassoLocked || !e.locked) && onShape(e, ax - region.originX, ay - region.originY, bx - region.originX, by - region.originY, reach)) return region.key to e
         }
         return null
     }
@@ -6977,7 +7076,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun shapeDots(e: ShapeElement): List<ShapeHandle> =
-        if (shapeFrameShown) ShapeHandles.box(e) else ShapeHandles.of(e, SHAPE_GRAB_DP * density / scale)
+        if (isHeld(e)) emptyList() else if (shapeFrameShown) ShapeHandles.box(e) else ShapeHandles.of(e, SHAPE_GRAB_DP * density / scale)
 
     /** The dot that turns the shape, above its frame; screen coordinates. */
     private fun shapeTurnDot(e: ShapeElement, ox: Float, oy: Float): FloatArray {
@@ -7005,6 +7104,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun onShapeTurnDot(x: Float, y: Float): Boolean {
         if (!shapeFrameShown) return false
         val (key, e) = editedShape() ?: return false
+        if (isHeld(e)) return false
         val (ox, oy) = regionOrigin(key) ?: return false
         val d = shapeTurnDot(e, ox, oy)
         return hypot(d[2] - x, d[3] - y) <= HANDLE_TOUCH_DP * density
@@ -7029,7 +7129,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val dy = toDocY(y) - oy
         // With a pen or the text tool only the dots are for the shape: on and inside it there's writing.
         val takesHold = tool == Tool.SHAPE || tool == Tool.LASSO
-        if (!turns && dot == null && (scrolls || !takesHold || !onShape(e, dx, dy, dx, dy, SHAPE_TOUCH_DP * density / scale))) {
+        if (!turns && dot == null && (scrolls || !takesHold || isHeld(e) || !onShape(e, dx, dy, dx, dy, SHAPE_TOUCH_DP * density / scale))) {
             if (!scrolls) endShapeEdit()
             return false
         }
@@ -7219,7 +7319,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         fun sx(p: ShapePoint) = screenX(p.x + ox)
         fun sy(p: ShapePoint) = screenY(p.y + oy)
         guidePaint.alpha = 255
-        if (shapeFrameShown || e.shape == ShapeKind.RECTANGLE) {
+        if (shapeFrameShown || isHeld(e) || e.shape == ShapeKind.RECTANGLE) {
             val f = ShapeHandles.frame(e)
             guidePath.rewind()
             f.forEachIndexed { i, p -> if (i == 0) guidePath.moveTo(sx(p), sy(p)) else guidePath.lineTo(sx(p), sy(p)) }
@@ -7245,7 +7345,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.drawCircle(x, y, r, shapeDotFill)
             canvas.drawCircle(x, y, r, shapeDotRing)
         }
-        if (shapeFrameShown && (mode != Mode.SHAPE_EDIT || shapeTurns)) {
+        if (shapeFrameShown && !isHeld(e) && (mode != Mode.SHAPE_EDIT || shapeTurns)) {
             val t = shapeTurnDot(e, ox, oy)
             canvas.drawLine(t[0], t[1], t[2], t[3], shapeDotRing)
             dot(t[2], t[3], shapeTurns)
@@ -7648,16 +7748,20 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
 
-    /** Copied ink belongs to the copy of its link, or to none if that wasn't copied. [ids] = old → new object ids. */
-    protected fun adopt(copy: Stroke, ids: Map<String, String>) {
+    /** Copied ink belongs to the copy of its link, or to none if that wasn't copied, and isn't locked unless [keepLock] (a whole page). [ids] = old → new object ids. */
+    protected fun adopt(copy: Stroke, ids: Map<String, String>, keepLock: Boolean = false) {
+        if (!keepLock) InkMarks.setLocked(copy, false)
         InkMarks.linkOf(copy)?.let { InkMarks.setLink(copy, ids[it]) }
     }
 
     /** New ids for copies of [elements], by their old ones. */
     protected fun newIds(elements: List<Element>): Map<String, String> = elements.associate { it.id to newId() }
 
-    /** Copy of an element with its id from [ids] (pasting creates new objects); a link belongs to the copies of what it belonged to. */
-    protected fun Element.renewed(ids: Map<String, String>): Element {
+    /**
+     * Copy of an element with its id from [ids] (pasting creates new objects); a link belongs to the
+     * copies of what it belonged to. A copy of something locked can be moved, unless [keepLock] (a whole page).
+     */
+    protected fun Element.renewed(ids: Map<String, String>, keepLock: Boolean = false): Element {
         val newId = ids.getValue(id)
         return when (this) {
             is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId)
@@ -7670,7 +7774,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // A pasted tick still belongs to the same task (both copies show its state).
             is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId)
             is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkRegions.copied(this, newId, ids)
-        }
+        }.withLock(keepLock && locked)
     }
 
     private companion object {

@@ -168,6 +168,7 @@ private object ToolMemory {
     /** Resizing keeps the proportions: of a selection, and of a shape by its frame. */
     var keepAspect = true
     var shapeAspect = false
+    var lassoLocked = false
     var stylusOnly = false
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
     var penSeen = false
@@ -228,6 +229,7 @@ private object ToolMemory {
         shotBackground = o.optBoolean("shotBackground", shotBackground)
         keepAspect = o.optBoolean("keepAspect", keepAspect)
         shapeAspect = o.optBoolean("shapeAspect", shapeAspect)
+        lassoLocked = o.optBoolean("lassoLocked", lassoLocked)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
@@ -324,7 +326,7 @@ private object ToolMemory {
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
-        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("shotBackground", shotBackground).put("keepAspect", keepAspect).put("shapeAspect", shapeAspect)
+        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("lassoLocked", lassoLocked).put("shotBackground", shotBackground).put("keepAspect", keepAspect).put("shapeAspect", shapeAspect)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
@@ -380,6 +382,7 @@ class EditorTools(saved: String) {
     var shotMode by mutableStateOf(false)
     var keepAspect by mutableStateOf(ToolMemory.keepAspect)
     var shapeAspect by mutableStateOf(ToolMemory.shapeAspect)
+    var lassoLocked by mutableStateOf(ToolMemory.lassoLocked)
     /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
     var settingsFor by mutableStateOf<ToolId?>(null)
     /** Where that tool was tapped, in the window. */
@@ -1354,7 +1357,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1366,6 +1369,7 @@ fun EditorScreen(
             ToolMemory.shotBackground = tools.shotBackground
             ToolMemory.keepAspect = tools.keepAspect
             ToolMemory.shapeAspect = tools.shapeAspect
+            ToolMemory.lassoLocked = tools.lassoLocked
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
             ToolMemory.tape = tape
@@ -1398,6 +1402,7 @@ fun EditorScreen(
         surface.shotMode = tools.shotMode
         surface.keepAspect = tools.keepAspect
         surface.keepShapeAspect = tools.shapeAspect
+        surface.lassoLocked = tools.lassoLocked
         surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
@@ -1784,6 +1789,7 @@ fun EditorScreen(
             tools.shotMode = on
             if (on) Toast.makeText(context, "Draw around what you want a picture of", Toast.LENGTH_SHORT).show()
         },
+        lassoLocked = tools.lassoLocked, onLassoLocked = { tools.lassoLocked = it },
         settingsFor = tools.settingsFor, settingsAt = tools.settingsAt, onSettingsShown = { tools.settingsFor = null },
         onToolSettings = { id, at ->
             if (id == ToolId.RULER) ruler = ruler.copy(on = true)

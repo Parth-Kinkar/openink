@@ -77,6 +77,17 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
     }
 }
 
+/** All there is for something locked. */
+@Composable
+internal fun LockedBar(onUnlock: () -> Unit, onCopy: (() -> Unit)? = null, onScreenshot: (() -> Unit)? = null, onLasso: (() -> Unit)? = null) {
+    ContextBar {
+        BarPill("Unlock", Sym.LockOpen, "Unlock", onClick = onUnlock)
+        if (onLasso != null) ContextSymButton(Sym.LassoSelect, "Lasso it", onClick = onLasso)
+        if (onCopy != null) ContextSymButton(Sym.ContentCopy, "Copy", onClick = onCopy)
+        if (onScreenshot != null) ContextSymButton(Sym.Screenshot, "Screenshot", onClick = onScreenshot)
+    }
+}
+
 /** A dashed square with a dot on each corner. */
 @Composable
 private fun FrameIcon(color: Color) {

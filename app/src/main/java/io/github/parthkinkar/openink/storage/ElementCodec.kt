@@ -34,7 +34,7 @@ object ElementCodec {
         .toString()
 
     fun decode(text: String): List<Element> =
-        JSONObject(text).optJSONArray("elements").objects().mapNotNull(::fromJson)
+        JSONObject(text).optJSONArray("elements").objects().mapNotNull { o -> fromJson(o)?.withLock(o.optBoolean("locked")) }
 
     private fun toJson(e: Element): JSONObject {
         // Folded notes are stored with their open size, so older versions just show them open.
@@ -44,6 +44,7 @@ object ElementCodec {
             .put("cx", e.cx.toDouble()).put("cy", e.cy.toDouble())
             .put("w", e.width.toDouble()).put("h", e.height.toDouble())
             .put("rot", e.rotation.toDouble())
+            .apply { if (e.locked) put("locked", true) }
         when (e) {
             is TapeElement -> o.put("type", "tape").put("color", e.opaqueColor).put("pattern", e.pattern.name)
             is ImageElement -> o.put("type", "image").put("asset", e.asset)

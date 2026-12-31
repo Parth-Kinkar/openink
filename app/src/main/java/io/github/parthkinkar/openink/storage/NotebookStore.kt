@@ -13,6 +13,7 @@ import io.github.parthkinkar.openink.audio.RecordingIndex
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.InkLayerBlock
 import io.github.parthkinkar.openink.canvas.InkLinkBlock
+import io.github.parthkinkar.openink.canvas.InkLockBlock
 import io.github.parthkinkar.openink.canvas.InkMarks
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Page
@@ -408,6 +409,8 @@ object StrokeCodec {
         InkDateBlock.write(out, strokes.map(InkMarks::dateOf))
         InkLinkBlock.write(out, strokes.map(InkMarks::linkOf))
         InkLayerBlock.write(out, strokes.map(InkMarks::layerOf))
+        // Newer parts only ever after the older ones: a version that doesn't know a part stops reading there.
+        InkLockBlock.write(out, strokes.map(InkMarks::isLocked))
         out.flush()
     }
 
@@ -439,6 +442,7 @@ object StrokeCodec {
         for ((i, at) in InkDateBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setDate(it, at) }
         for ((i, link) in InkLinkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setLink(it, link) }
         for ((i, id) in InkLayerBlock.read(data, strokes.size)) InkMarks.setLayer(strokes[i], id)
+        for (i in InkLockBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setLocked(it, true) }
         return strokes
     }
 }

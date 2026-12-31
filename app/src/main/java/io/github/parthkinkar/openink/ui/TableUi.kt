@@ -289,6 +289,7 @@ private fun HeaderIcon(row: Boolean, color: Color) {
 /** Bar over a selected table (FigCraft "TableBar"): lasso it, colours, border width, text, headers, even sizes, delete. */
 @Composable
 internal fun TableBar(surface: InkSurfaceView, table: TableElement, onLasso: () -> Unit) {
+    if (table.locked) { LockedBar(onUnlock = { surface.unlockSelectedTable() }, onLasso = onLasso); return }
     ContextBar {
         ContextButton("Lasso the table", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
         ContextDivider()

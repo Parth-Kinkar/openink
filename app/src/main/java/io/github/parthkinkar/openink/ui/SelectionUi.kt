@@ -182,6 +182,8 @@ fun SelectionActionBar(
             surface.endImagePreview(commit = true)
         }
     }
+    fun copy() { surface.copySelection(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() }
+    if (revision >= 0 && surface.selectionHeld()) { LockedBar(onUnlock = { surface.lockSelection(false) }, onCopy = ::copy, onScreenshot = onScreenshot); return }
     val onlyImages = surface.selectionOnlyImages()
     fun closeSlider() {
         when (slider ?: return) {
@@ -350,8 +352,7 @@ fun SelectionActionBar(
             ))
             ContextSymButton(Sym.ContentCopy, "Copy") {
                 closeSlider()
-                surface.copySelection()
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                copy()
             }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
