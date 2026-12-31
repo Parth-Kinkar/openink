@@ -322,7 +322,7 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
             when (name) {
                 NotesFolderEngine.TASKS -> app.tasks.merge(TaskStore.parse(JSONObject(contents)))
                 NotesFolderEngine.GRAPH -> app.graph.store.merge(GraphStore.parse(JSONObject(contents)))
-                NotesFolderEngine.ELEMENTS -> withContext(DiskDispatcher) { app.elements.merge(io.github.parthkinkar.openink.storage.LibraryIndex.parse(JSONObject(contents))) }
+                NotesFolderEngine.ELEMENTS -> withContext(DiskDispatcher) { app.elements.merge(contents) }
             }
             Unit
         }

@@ -173,9 +173,39 @@ class ElementLibraryTest {
         File(base, "a/library.json").writeText("{ half a fi")
         val b = library()
         assertTrue(b.state.value.items.isEmpty())
-        assertFalse("nor its backup", b.ready)
-        library()
-        assertTrue(files().containsAll(before))
+        assertTrue("the user is told", b.takeNote()); assertFalse("once", b.takeNote())
+        // What comes later is saved and backed up as usual, beside what's kept.
+        val p = b.addPack("New")
+        val old = b.addImage(byteArrayOf(1), "png", 2, 2, "old", p.id); val new = b.addImage(byteArrayOf(2), "png", 2, 2, "new", p.id)
+        b.delete(old.id)
+        assertTrue(b.ready)
+        assertFalse("what's deleted is gone", File(b.assets, old.files.single()).exists())
+        assertTrue(b.backupFiles().keys.containsAll(before + "assets/${new.files.single()}"))
+        assertEquals("the list itself too", 2, b.backupFiles().keys.count { it.startsWith("library.json.") })
+        val c = library()
+        assertFalse(c.takeNote())
+        assertTrue(files().containsAll(before)); assertEquals(listOf(new.id), c.state.value.items.map { it.id })
+    }
+
+    @Test fun aListFromANewerVersionComesBackAfterTheUpdate() {
+        val a = library()
+        val g = a.group(a.addPack("P").id)!!
+        val list = File(base, "a/library.json"); val good = list.readText()
+        list.writeText(good.replace("\"format\":1", "\"format\":99"))
+        val b = library()
+        b.addImage(byteArrayOf(2), "png", 2, 2, "new", b.addPack("New").id)
+        // On another tablet it's still there after a restore.
+        val d = library("d")
+        for ((path, file) in b.backupFiles()) d.restoreTarget(path)!!.let { it.parentFile!!.mkdirs(); file.copyTo(it) }
+        d.merge(b.state.value.toJson().toString())
+        assertEquals(1, d.state.value.items.size); assertTrue(File(base, "d/groups/${g.id}/ink").isFile)
+        for (name in listOf("a", "d")) {
+            File(base, name).listFiles()!!.single { it.name.startsWith("library.json.damaged-") }.writeText(good) // as if this version knew it
+            val c = library(name)
+            assertEquals(setOf("Group", "new"), c.state.value.items.map { it.name }.toSet())
+            assertEquals(listOf(shape()), c.read(g.id)!!.elements)
+            assertTrue(files(name).none { it.startsWith("library.json.") })
+        }
     }
 
     @Test fun packsGoThroughAZip() {
@@ -196,7 +226,29 @@ class ElementLibraryTest {
         assertEquals(2, b.read(both.id)!!.elements.size)
         assertTrue(File(b.assets, both.files.single()).isFile)
         assertTrue(b.thumbFile(both.id).isFile)
-        assertFalse(File(base, "b/incoming").exists())
+        assertTrue(File(base, "b").list()!!.none { it.startsWith("incoming") })
+    }
+
+    /** Both parts of an import, as the panel does them. */
+    private fun ElementLibrary.importPack(from: java.io.InputStream): ElementLibrary.Imported = unpack(from).let { try { add(it) } finally { it.delete() } }
+
+    @Test fun aPackUsesEveryFileOnce() {
+        val picture = "${"0".repeat(64)}.png"
+        fun item(id: String, kind: String, files: String = "") = """{"id":"$id","kind":"$kind","name":"n","pack":"p","w":10,"h":10,"files":[$files]}"""
+        val again = List(50) { item("g", "GROUP") } + List(3) { item("i$it", "IMAGE", "\"$picture\"") }
+        fun pack(items: List<String>) = zip("pack.json" to """{"openinkPack":1,"name":"x","items":[${items.joinToString(",")}]}""", "groups/g/ink" to "ink", "groups/g/objects.json" to ElementCodec.encode(listOf(shape())), "assets/$picture" to "picture")
+        var looked = 0
+        val b = ElementLibrary(File(base, "b"), fitted = { looked++; byteArrayOf(9) to "jpg" }) { ++time }.apply { load() }
+        val got = b.importPack(pack(again))
+        assertEquals(4, got.count); assertEquals(49, got.skipped)
+        assertEquals(1, File(base, "b/groups").list()!!.size)
+        assertEquals("a picture that's too big is made smaller, once", 1, looked)
+        assertEquals(listOf("${ElementLibrary.hash(byteArrayOf(9))}.jpg"), b.assets.list()!!.toList())
+        // One that can't be read isn't taken, and nothing is left of a pack that fails.
+        val c = ElementLibrary(File(base, "c"), fitted = { throw IOException("damaged") }) { ++time }.apply { load() }
+        assertEquals(1, c.importPack(pack(again)).count)
+        for (bad in listOf(pack(again.takeLast(3)), pack(List(20_001) { item("g", "GROUP") }))) try { c.unpack(bad); fail("taken in") } catch (e: IOException) { }
+        assertTrue(File(base, "c").list()!!.none { it.startsWith("incoming") })
     }
 
     private fun zip(vararg entries: Pair<String, String>) = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> for ((n, t) in entries) { z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray().inputStream()
@@ -246,10 +298,13 @@ class ElementLibraryTest {
         val b = library("b")
         for ((path, file) in a.backupFiles()) b.restoreTarget(path)!!.let { it.parentFile!!.mkdirs(); file.copyTo(it) }
         for (bad in listOf("../x", "groups/../ink", "pack.json", "assets/x.png")) assertNull(b.restoreTarget(bad))
-        val list = LibraryIndex.parse(a.state.value.toJson())
+        // Something else is deleted before the list is here: the files that wait for it stay.
+        b.deletePack(b.addPack("other").id)
+        val list = a.state.value.toJson().toString()
         b.merge(list)
+        assertFalse(File(base, "b/restoring").exists())
         assertEquals(listOf(shape()), b.read(g.id)!!.elements)
-        a.rename(g.id, "new name"); b.merge(a.state.value)
+        a.rename(g.id, "new name"); b.merge(a.state.value.toJson().toString())
         assertEquals("new name", b.state.value.item(g.id)!!.name)
         b.merge(list)
         assertEquals("an older one changes nothing", "new name", b.state.value.item(g.id)!!.name)
@@ -365,5 +420,11 @@ class ElementLibraryTest {
         for (bad in listOf("<svg/>", "<html/>", "<svg viewBox='0 0 1 1'/>", "<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><svg viewBox='0 0 1 1'><rect width='1' height='1'/></svg>", "<svg viewBox='0 0 9 9'><g id='a'><use href='#a'/></g></svg>")) {
             try { SvgImage.parse(bad); fail(bad) } catch (e: IOException) { }
         }
+    }
+
+    @Test(timeout = 20_000) fun anSvgThatUsesItselfOverAndOverIsRefused() {
+        val groups = (1..12).joinToString("") { k -> "<g id='a$k'>${"<use href='#a${k - 1}'/>".repeat(10)}</g>" }
+        val long = "<path id='p' d='${"M0 0L1 1".repeat(100_000)}'/>" + "<use href='#p'/>".repeat(5_000)
+        for (bad in listOf("<g id='a0'/>$groups", long)) try { SvgImage.parse("<svg viewBox='0 0 9 9'>$bad<rect width='1' height='1'/></svg>"); fail("read") } catch (e: IOException) { }
     }
 }

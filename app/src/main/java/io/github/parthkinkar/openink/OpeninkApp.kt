@@ -142,7 +142,7 @@ class OpeninkApp : Application() {
         tabs = io.github.parthkinkar.openink.storage.OpenTabs(File(filesDir, "open_tabs.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { clipboard.load() }
-        elements = io.github.parthkinkar.openink.storage.ElementLibrary(File(filesDir, "elements"))
+        elements = io.github.parthkinkar.openink.storage.ElementLibrary(File(filesDir, "elements"), io.github.parthkinkar.openink.storage.StickerImport::fitted)
         appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { elements.load() }
         todoist = io.github.parthkinkar.openink.tasks.TodoistManager(this, appScope)
         tasks.onChanged = {

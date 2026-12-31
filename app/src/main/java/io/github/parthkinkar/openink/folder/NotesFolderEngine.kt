@@ -108,7 +108,10 @@ class NotesFolderEngine(
         } else checkOwner(data)
         if (st.refresh) {
             for ((id, s) in st.notebooks.toMap()) st.notebooks[id] = s.copy(modifiedAt = 0, pdfOf = -1)
+            // What's there of the elements library is still this tablet's own ([takeInElements]).
+            val ours = listOf(TAKEN_IN, ELEMENTS, ELEMENT_FILES).any { it in st.written }
             st.written.clear()
+            if (ours) st.written[TAKEN_IN] = ""
             st.refresh = false
             persist()
         }
@@ -118,8 +121,9 @@ class NotesFolderEngine(
         for (id in st.notebooks.keys - live) { putAway(st, home, notebooks, id); persist() }
         removeOld(home)
 
-        saveElements(st, data, full)
-        for ((name, text) in source.extras()) writeIfChanged(st, data, name, text)
+        val elements = takeInElements(st, data)
+        if (elements) saveElements(st, data, full)
+        for ((name, text) in source.extras()) if (elements || name != ELEMENTS) writeIfChanged(st, data, name, text)
         val places = NotesFolderNames.plan(lib)
         val byNewest = lib.notebooks.sortedByDescending { it.modifiedAt }
         val work = byNewest.filter { full || needsSaving(st, notebooks, it) }
@@ -271,6 +275,19 @@ class NotesFolderEngine(
             }
             st.pdfFolders -= path
         }
+    }
+
+    /**
+     * Before the elements library is saved here for the first time: what the folder holds of one, from
+     * another tablet or before a new install, becomes part of this one, or saving would replace it.
+     * False: that can't be done now, so the folder's stays as it is.
+     */
+    private suspend fun takeInElements(st: NotesFolderState, data: String): Boolean {
+        if (TAKEN_IN in st.written || ELEMENT_FILES in st.written || source.elementFiles() == null) return true
+        try { bringElements(data) } catch (e: FolderHidden) { return false }
+        readText(data, ELEMENTS)?.let { source.mergeExtra(ELEMENTS, it) }
+        st.written[TAKEN_IN] = ""
+        return true
     }
 
     /** The files of the elements library. They come before the list that names them (one of the extras). */
@@ -595,6 +612,8 @@ class NotesFolderEngine(
         const val GRAPH = "graph.json"
         const val ELEMENTS = "elements.json"
         private const val ELEMENT_FILES = "elements"
+        /** In [NotesFolderState.written]: [takeInElements] is done. */
+        private const val TAKEN_IN = "elements taken in"
         private val EXTRAS = listOf(TASKS, GRAPH, ELEMENTS)
         private val COPY = Regex(Regex.escape(DATA) + " \\(\\d+\\)")
         private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH, ELEMENTS, ELEMENT_FILES)

@@ -13,6 +13,7 @@ import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageTemplate
+import io.github.parthkinkar.openink.storage.ElementLibrary
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookZip
 import kotlinx.coroutines.runBlocking
@@ -79,17 +80,19 @@ class NotesFolderTest {
         override suspend fun pdf(id: String, to: File): Boolean { pdfs++; to.writeText("pdf of ${ink(id)}"); return true }
         override fun writing(meta: NotebookMeta) = meta.id == open
         override fun recording(id: String) = false
-        override fun extras() = mapOf("tasks.json" to tasks) + if (elementList.isEmpty()) emptyMap() else mapOf("elements.json" to elementList)
+        override fun extras() = mapOf("tasks.json" to tasks) + (stickers?.state?.value?.toJson()?.toString() ?: elementList).let { if (it.isEmpty()) emptyMap() else mapOf("elements.json" to it) }
         val elements = File(base, "elements-$name")
         var elementList = ""
+        /** A real library instead of the files above. */
+        var stickers: ElementLibrary? = null
         var elementsReady = true
         fun element(path: String, text: String) = File(elements, path).run { parentFile!!.mkdirs(); writeText(text) }
-        override fun elementFiles() = if (!elementsReady) null else elements.walkTopDown().filter { it.isFile }.associateBy { it.relativeTo(elements).invariantSeparatorsPath }
-        override fun elementTarget(path: String) = File(elements, path).takeIf { !it.exists() && "bad" !in path }
+        override fun elementFiles() = stickers?.backupFiles() ?: if (!elementsReady) null else elements.walkTopDown().filter { it.isFile }.associateBy { it.relativeTo(elements).invariantSeparatorsPath }
+        override fun elementTarget(path: String) = if (stickers != null) stickers!!.restoreTarget(path) else File(elements, path).takeIf { !it.exists() && "bad" !in path }
         override suspend fun unzip(zip: File, id: String) = NotebookZip.unzip(zip, File(dir, id))
         override suspend fun addFoldersAndTags(from: LibraryRepository.State) { lib = lib.copy(folders = (lib.folders + from.folders).distinctBy { it.id }) }
         override suspend fun addNotebook(meta: NotebookMeta) { lib = lib.copy(notebooks = lib.notebooks + meta) }
-        override suspend fun mergeExtra(name: String, contents: String) { if (name == "elements.json") elementList = contents else tasks = contents }
+        override suspend fun mergeExtra(name: String, contents: String) { if (name == "elements.json") stickers?.merge(contents) ?: run { elementList = contents } else tasks = contents }
         override suspend fun discard(id: String) { if (lib.notebook(id) == null) File(dir, id).deleteRecursively() }
     }
 
@@ -390,6 +393,35 @@ class NotesFolderTest {
         a.elementsReady = true
         a.save(tree, st)
         assertEquals(sortedSetOf("assets/one.png", "groups/bad/ink"), there())
+    }
+
+    @Test fun connectingKeepsTheStickersOfAnotherTablet() {
+        val tree = newFolder()
+        fun library(of: String) = ElementLibrary(File(base, "stickers-$of")).apply { load() }
+        fun Tablet.sticker(n: Int, pack: String) = stickers!!.addImage(byteArrayOf(n.toByte()), "png", 4, 4, "s$n", stickers!!.addPack(pack).id)
+        val a = filled().apply { stickers = library("A") }
+        a.sticker(1, "Mine"); a.sticker(2, "Exam")
+        a.save(tree, state())
+        // Connected without a restore: the notes came another way, or were left out.
+        val b = Tablet("B").apply { stickers = library("B") }
+        b.sticker(3, "New")
+        val st = state()
+        tree.failAfter = tree.writes
+        assertTrue(runCatching { b.save(tree, st) }.isFailure)
+        tree.failAfter = Int.MAX_VALUE
+        b.save(tree, st)
+        assertEquals(setOf("s1", "s2", "s3"), b.stickers!!.state.value.items.map { it.name }.toSet())
+        assertEquals(3, File(tree.root, "$data/elements/assets").list()!!.size)
+        // From then on it's this tablet's: what's deleted here goes there too, also after a refresh.
+        b.stickers!!.let { l -> l.delete(l.state.value.items.first { it.name == "s1" }.id) }
+        st.refresh = true
+        b.save(tree, NotesFolderState.parse(st.toJson()))
+        assertEquals(2, b.stickers!!.state.value.items.size); assertEquals(2, File(tree.root, "$data/elements/assets").list()!!.size)
+        // An empty library gets it back whole.
+        val c = Tablet("C").apply { stickers = library("C") }
+        c.save(tree, state())
+        assertEquals(setOf("s2", "s3"), c.stickers!!.state.value.items.map { it.name }.toSet())
+        assertEquals(2, File(tree.root, "$data/elements/assets").list()!!.size)
     }
 
     @Test fun names() {

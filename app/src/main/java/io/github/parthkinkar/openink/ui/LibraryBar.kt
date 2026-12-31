@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,16 +41,29 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.ElementLibrary
 import io.github.parthkinkar.openink.storage.LibraryItem
+import kotlinx.coroutines.withContext
 
 /** The library beside the toolbar: its recent things, and a button for the whole of it. */
 @Composable
 internal fun LibraryBar(vertical: Boolean, panelOpen: Boolean, onInsert: (LibraryItem) -> Unit, onPanel: () -> Unit) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val index by app.elements.state.collectAsState()
+    UnreadNote(app.elements)
     val copies by app.clipboard.entries.collectAsState()
     val items = remember(index, copies) { recentThings(index, copies).take(BAR_ITEMS) }
     LibraryBar(items, vertical, panelOpen, onInsert, onPanel) { item, modifier -> ElementThumb(item, modifier) }
+}
+
+/** Says once that a part of the library couldn't be read. */
+@Composable
+internal fun UnreadNote(library: ElementLibrary) {
+    val context = LocalContext.current
+    LaunchedEffect(library) {
+        if (withContext(DiskDispatcher) { library.takeNote() }) Toast.makeText(context, "Some of your stickers couldn't be read. Openink keeps them, and new ones are backed up as usual.", Toast.LENGTH_LONG).show()
+    }
 }
 
 /** [items] in a line that scrolls, newest first: a tap inserts one. The button at the end stays where it is. */

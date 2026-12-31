@@ -88,6 +88,7 @@ import io.github.parthkinkar.openink.storage.LibraryItem
 import io.github.parthkinkar.openink.storage.LibraryKind
 import io.github.parthkinkar.openink.storage.LibraryPack
 import io.github.parthkinkar.openink.storage.StickerImport
+import io.github.parthkinkar.openink.storage.afterSaves
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -168,6 +169,7 @@ internal fun ElementsPanel(
     val app = context.applicationContext as OpeninkApp
     val library = app.elements
     val index by library.state.collectAsState()
+    UnreadNote(library)
     val copies by app.clipboard.entries.collectAsState()
     val scope = rememberCoroutineScope()
     val c = Oi.colors
@@ -212,7 +214,11 @@ internal fun ElementsPanel(
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         app.appScope.launch(Dispatchers.Main) {
-            val result = withContext(DiskDispatcher) { runCatching { context.contentResolver.openInputStream(uri)!!.use(library::importPack) } }
+            // Reading a big pack takes long: only moving it into the library waits for, and holds up, saving notes.
+            val result = runCatching {
+                val unpacked = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use(library::unpack) }
+                try { withContext(DiskDispatcher) { library.add(unpacked) } } finally { withContext(Dispatchers.IO) { unpacked.delete() } }
+            }
             busy = false
             result.onSuccess { r ->
                 onTab(r.pack.id)
@@ -226,7 +232,7 @@ internal fun ElementsPanel(
         exporting = null
         if (uri == null) return@rememberLauncherForActivityResult
         app.appScope.launch(Dispatchers.Main) {
-            val ok = withContext(DiskDispatcher) { runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { library.exportPack(id, it) } }.isSuccess }
+            val ok = afterSaves { runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { library.exportPack(id, it) } }.isSuccess }
             say(if (ok) "Pack saved" else "The pack couldn't be saved")
         }
     }

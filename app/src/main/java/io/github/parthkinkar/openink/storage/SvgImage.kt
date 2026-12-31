@@ -61,6 +61,9 @@ object SvgImage {
 
     private class Reader(root: Element) {
         val parts = ArrayList<Part>()
+        /** How much was looked at: a small file can use its own parts again and again, each time doubling the work. */
+        private var visits = 0
+        private var letters = 0L
         private val byId = HashMap<String, Element>()
         private val rules = HashMap<String, Map<String, String>>()
 
@@ -128,7 +131,7 @@ object SvgImage {
         fun children(e: Element, look: Look, outer: List<FloatArray>, depth: Int) = each(e) { read(it, look, outer, depth + 1) }
 
         private fun read(e: Element, outerLook: Look, outer: List<FloatArray>, depth: Int) {
-            if (depth > MAX_DEPTH || parts.size > MAX_PARTS) throw IOException("This SVG is too complicated")
+            if (depth > MAX_DEPTH || parts.size > MAX_PARTS || ++visits > MAX_VISITS || letters > MAX_LETTERS) throw IOException("This SVG is too complicated")
             val look = look(e, outerLook)
             if (look.alpha == 0f) return
             val transforms = outer + transforms(e.getAttribute("transform"))
@@ -139,10 +142,11 @@ object SvgImage {
                     val move = floatArrayOf(1f, 0f, 0f, 1f, length(e.getAttribute("x")) ?: 0f, length(e.getAttribute("y")) ?: 0f)
                     if (target.name == "symbol") children(target, look(target, look), transforms + move, depth) else read(target, look, transforms + move, depth + 1)
                 }
-                in SHAPES -> parts += Part(
-                    e.name, NUMBERS.mapNotNull { k -> length(e.getAttribute(k))?.let { k to it } }.toMap(),
-                    if (e.name == "path") e.getAttribute("d") else e.getAttribute("points"), look, transforms,
-                )
+                in SHAPES -> {
+                    val path = if (e.name == "path") e.getAttribute("d") else e.getAttribute("points")
+                    letters += path.length
+                    parts += Part(e.name, NUMBERS.mapNotNull { k -> length(e.getAttribute(k))?.let { k to it } }.toMap(), path, look, transforms)
+                }
             }
         }
     }
@@ -243,6 +247,9 @@ object SvgImage {
 
     private const val MAX_DEPTH = 40
     private const val MAX_PARTS = 20_000
+    private const val MAX_VISITS = 100_000
+    /** Of all paths drawn, those used again counted again. */
+    private const val MAX_LETTERS = 64L * 1024 * 1024
     private val NUMBER = Regex("[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?")
     private val TRANSFORM = Regex("(\\w+)\\s*\\(([^)]*)\\)")
     private val RULE = Regex("([^{}]+)\\{([^{}]*)\\}")

@@ -1694,7 +1694,8 @@ fun EditorScreen(
             val (x, y) = at?.let { surface.docPoint(it.x, it.y) } ?: (cx to cy)
             val size = io.github.parthkinkar.openink.storage.LibraryPlacing.scale(content.width, content.height, surface.zoomPercent() / 100f, vw, vh)
             withLasso { surface.insertCopy(content.strokes, content.elements, content.assetDir, content.width, content.height, x, y, size) }
-            app.appScope.launch(DiskDispatcher) { app.elements.markUsed(item.id) }
+            // Only for the order in Recent: with a full disk it's left out.
+            app.appScope.launch(DiskDispatcher) { runCatching { app.elements.markUsed(item.id) } }
         }
     }
 
