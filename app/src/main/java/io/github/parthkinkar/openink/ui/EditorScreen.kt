@@ -948,6 +948,8 @@ fun EditorScreen(
             tableTyping = TableTyping(key, t.id, r, c)
         }
         surface.onTablePlus = { commitTableTyping(); tablePlusMenu = true }
+        surface.onTableTypingDone = { commitTableTyping() }
+        surface.typingInTable = tableTyping != null
     }
     // Typing ends when the table is put down or another one is picked.
     LaunchedEffect(tableTick) {
@@ -2491,8 +2493,8 @@ fun EditorScreen(
                 val p = surface.tablePlusScreen()
                 if (p != null) TablePlusMenu(
                     p[0], p[1],
-                    onRow = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertRow(it, it.rows) } },
-                    onColumn = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertColumn(it, it.cols) } },
+                    onRow = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertRow(it, Tables.endRow(it)) } },
+                    onColumn = { tablePlusMenu = false; surface.updateSelectedTable { Tables.insertColumn(it, Tables.endColumn(it)) } },
                     onDismiss = { tablePlusMenu = false },
                 )
             }

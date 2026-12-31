@@ -5,14 +5,16 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.TaskMarkElement
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Flipping a selection (lasso → Flip). Ink, shapes and pictures become their mirror image; typed
- * things (text boxes, sticky notes, tables, ticks, link badges) only move to the mirrored place, so
- * they stay readable.
+ * things (text boxes, sticky notes, ticks, link badges) only move to the mirrored place, so they stay
+ * readable. A table's columns (or rows) change places, the header's too, and the ink in each cell is
+ * mirrored there.
  */
 internal object Flip {
 
@@ -38,8 +40,29 @@ internal object Flip {
             // The circle stays on its side of the writing, so the box gives up the room on the other one.
             is TaskMarkElement -> aside(-e.rotation, if (horizontal) -e.markSize * TASK_ROOM else 0f, cx, cy, ::at)
             is LinkMarkElement -> aside(-e.rotation, if (horizontal && e.isAround) e.roomBeside else 0f, cx, cy, ::at)
+            is TableElement -> table(at(-e.rotation) as TableElement, horizontal)
             else -> at(-e.rotation)
         }
+    }
+
+    /** [t] with its columns ([horizontal]) or rows the other way round. A header comes to the other side. */
+    private fun table(t: TableElement, horizontal: Boolean): TableElement = if (horizontal) {
+        val order = (t.cols - 1 downTo 0).toList()
+        t.copy(
+            colWidths = order.map { t.colWidths[it] }, colIds = order.map { t.colKeys[it] }, rowIds = t.rowKeys,
+            headerRight = t.headerColumn && !t.headerRight,
+        ).withCellsOf(t, (0 until t.rows).toList(), order)
+    } else {
+        val order = (t.rows - 1 downTo 0).toList()
+        t.copy(
+            rowHeights = order.map { t.rowHeights[it] }, rowIds = order.map { t.rowKeys[it] }, colIds = t.colKeys,
+            headerBottom = t.headerRow && !t.headerBottom,
+        ).withCellsOf(t, order, (0 until t.cols).toList())
+    }
+
+    private fun TableElement.withCellsOf(t: TableElement, rows: List<Int>, cols: List<Int>): TableElement {
+        val (cells, merges) = Tables.rearranged(t, rows, cols)
+        return copy(cells = cells, merges = merges)
     }
 
     /** Moved [by] points along the box's own horizontal axis. */

@@ -13,6 +13,7 @@ import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableCell
 import io.github.parthkinkar.openink.model.TableElement
+import io.github.parthkinkar.openink.model.TableMerge
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.isLayerId
@@ -93,12 +94,21 @@ object ElementCodec {
                     JSONObject().put("t", c.text).put("fill", c.fillArgb ?: JSONObject.NULL).put("color", c.textArgb ?: JSONObject.NULL)
                         .put("bold", c.bold).put("align", c.align)
                         .put("size", c.fontSize?.toDouble() ?: JSONObject.NULL).put("font", c.font ?: JSONObject.NULL)
-                        .put("italic", c.italic).put("underline", c.underline).put("strike", c.strike)
+                        .put("italic", c.italic).put("underline", c.underline).put("strike", c.strike).apply {
+                            c.borderArgb?.let { put("lineColor", it) }
+                            c.borderWidth?.let { put("line", it.toDouble()) }
+                        }
                 }))
                 .put("headerRow", e.headerRow).put("headerColumn", e.headerColumn)
+                .apply { if (e.headerBottom) put("headerBottom", true); if (e.headerRight) put("headerRight", true) }
                 .put("border", e.borderWidth.toDouble()).put("borderColor", e.borderArgb).put("outer", e.outerBorderWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb)
                 .put("font", e.font)
+                .apply {
+                    if (e.rowIds.size == e.rows) put("rowIds", JSONArray(e.rowIds))
+                    if (e.colIds.size == e.cols) put("colIds", JSONArray(e.colIds))
+                    if (e.merges.isNotEmpty()) put("merges", JSONArray(e.merges.map { JSONArray(listOf(it.row, it.col, it.rows, it.cols)) }))
+                }
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> o.put("type", "taskMark").put("task", e.taskId).put("mark", e.markSize.toDouble())
             is io.github.parthkinkar.openink.model.LinkMarkElement -> o.put("type", LINK_MARK).put("target", e.targetNotebookId).put("targetPage", e.targetPageId).put("mark", e.markSize.toDouble()).apply {
@@ -113,6 +123,23 @@ object ElementCodec {
         // Default membership needs no new JSON field; old object records keep their exact form.
         if (e.layerId != NOTES_LAYER_ID && isLayerId(e.layerId)) o.put("layerId", e.layerId)
         return o
+    }
+
+    /** [count] different names, or none if that's not what [a] holds. */
+    private fun names(a: JSONArray?, count: Int): List<String> {
+        if (a == null || a.length() != count) return emptyList()
+        return List(count) { a.optString(it) }.takeIf { it.distinct().size == count && "" !in it }.orEmpty()
+    }
+
+    /** Joined cells; damaged or overlapping ones are left out. */
+    private fun merges(a: JSONArray?, rows: Int, cols: Int): List<TableMerge> {
+        val out = ArrayList<TableMerge>()
+        for (i in 0 until (a?.length() ?: 0)) {
+            val m = a!!.optJSONArray(i)?.let { TableMerge(it.optInt(0), it.optInt(1), it.optInt(2), it.optInt(3)) } ?: continue
+            if (m.row < 0 || m.col < 0 || m.rows !in 1..rows - m.row || m.cols !in 1..cols - m.col || m.rows * m.cols < 2) continue
+            if (out.none { it.row < m.row + m.rows && m.row < it.row + it.rows && it.col < m.col + m.cols && m.col < it.col + it.cols }) out += m
+        }
+        return out
     }
 
     private fun passage(o: JSONObject): PassageLink? {
@@ -192,17 +219,22 @@ object ElementCodec {
                         fontSize = if (c.isNull("size") || !c.has("size")) null else c.optDouble("size").toFloat(),
                         font = if (c.isNull("font") || !c.has("font")) null else c.optString("font"),
                         italic = c.optBoolean("italic"), underline = c.optBoolean("underline"), strike = c.optBoolean("strike"),
+                        borderArgb = if (c.has("lineColor")) c.optInt("lineColor") else null,
+                        borderWidth = if (c.has("line")) c.optDouble("line").toFloat() else null,
                     )
                 }
                 TableElement(
                     id, cx, cy, w, h, rot, cols, rows,
                     cells = List(rows.size * cols.size) { cells.getOrElse(it) { TableCell() } },
                     headerRow = o.optBoolean("headerRow", true), headerColumn = o.optBoolean("headerColumn"),
+                    headerBottom = o.optBoolean("headerBottom"), headerRight = o.optBoolean("headerRight"),
                     borderWidth = o.optDouble("border", 1.0).toFloat(), borderArgb = o.optInt("borderColor", 0xFF5C6370.toInt()),
                     outerBorderWidth = o.optDouble("outer", 1.5).toFloat(),
                     fillArgb = if (o.isNull("fill")) null else o.optInt("fill"),
                     fontSize = o.optDouble("fontSize", 12.0).toFloat(), textArgb = o.optInt("color", 0xFF1B1B1F.toInt()),
                     font = o.optString("font", "SANS"),
+                    rowIds = names(o.optJSONArray("rowIds"), rows.size), colIds = names(o.optJSONArray("colIds"), cols.size),
+                    merges = merges(o.optJSONArray("merges"), rows.size, cols.size),
                 )
             }
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))

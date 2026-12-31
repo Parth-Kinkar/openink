@@ -88,7 +88,7 @@ object Features {
         Feature("Select on touch", Topic.SELECT, "The hand in the lasso's bar: the lasso picks everything it touches, even a little.", "touch select, crossing, partly selected, select whole shape, select object", tool(ToolId.LASSO)),
         Feature("Change the colour or pen of writing", Topic.SELECT, "Circle it with the lasso, then use Colour, Thickness or Style in the bar.", "recolor, recolour, change ink color later, restyle", tool(ToolId.LASSO)),
         Feature("Rotate", Topic.SELECT, "Pick something with the lasso, then Turn → Rotate in the bar.", "turn, tilt, angle, spin", tool(ToolId.LASSO)),
-        Feature("Flip", Topic.SELECT, "Pick something with the lasso, then Turn in the bar: flip horizontally or vertically. Typed text stays readable.", "mirror, mirror image, reflect, reverse, invert, upside down, symmetric, symmetry", tool(ToolId.LASSO)),
+        Feature("Flip", Topic.SELECT, "Pick something with the lasso, then Turn in the bar: flip horizontally or vertically. Typed text stays readable, and a table's columns or rows change places.", "mirror, mirror image, reflect, reverse, invert, upside down, symmetric, symmetry", tool(ToolId.LASSO)),
         Feature("Duplicate", Topic.SELECT, "Pick something with the lasso, then Duplicate in the bar.", "copy selection, clone, repeat", tool(ToolId.LASSO)),
         Feature("Copy and paste", Topic.SELECT, "Circle it with the lasso and tap Copy. Hold a finger on empty paper to paste there.", "paste image, long press, cut, copy between notebooks", tool(ToolId.LASSO)),
         Feature("Clipboard", Topic.SELECT, "The last 20 things you copied, in every notebook.", "clipboard history, copied, paste again, stickers, reuse, elements", tool(ToolId.CLIPBOARD)),
@@ -117,8 +117,11 @@ object Features {
         Feature("Fold sticky notes", Topic.OBJECTS, "The button in a note's corner folds it into a small marker. The ⋯ menu folds all.", "collapse notes, minimize, hide sticky, shrink", at(Spot.FOLD)),
         Feature("Move or delete a sticky note", Topic.OBJECTS, "Drag a folded note to move it, or hold it to select it. With the sticky note tool you can drag open notes too. Delete is on the bar of a selected note.", "drag note, remove sticky, delete memo, move marker, reposition"),
         Feature("Underline or strike through text", Topic.SELECT, "Hold a finger on a word, drag the handles, and tap Underline or Strikethrough. The line has your pen's colour.", "underline pdf, cross out, strikeout, strike out, line under words, mark text"),
+        Feature("Handwriting that moves with its cell", Topic.OBJECTS, "What you write in a table's cell moves and resizes with the table. For older writing: lasso it, then Table → Attach to cell.", "write in table, attach, detach, ink in cells", tool(ToolId.TABLE)),
         Feature("Notes linked to a passage", Topic.OBJECTS, "Select text, or circle part of a page, and tap Add linked note.", "comment on text, annotate, linked note, margin note, footnote, remark"),
-        Feature("Tables", Topic.OBJECTS, "Tap or drag to place one. Tap a cell to type.", "grid, spreadsheet, rows, columns, cells", tool(ToolId.TABLE)),
+        Feature("Tables", Topic.OBJECTS, "Tap or drag to place one. Tap a cell to pick it, and again to type.", "grid, spreadsheet, rows, columns, cells", tool(ToolId.TABLE)),
+        Feature("Pick and merge cells", Topic.OBJECTS, "Drag over cells to pick them, or tap the bars along the top and left for a column or row. The bar can merge, split, colour or delete them.", "join cells, combine, unmerge, split cell, cell border, select row, select column", tool(ToolId.TABLE)),
+        Feature("More rows and columns", Topic.OBJECTS, "Drag the + at a table's corner to add or remove them, or tap it for one more.", "add row, add column, remove row, grow table, plus button", tool(ToolId.TABLE)),
 
         // ---- Pages and paper
         Feature("Paper colour", Topic.PAGES, "In the page template: white, black or any colour.", "black paper, dark paper, change paper, black background, page color, background colour, night paper, black page, yellow paper, cream", at(Spot.TEMPLATE)),

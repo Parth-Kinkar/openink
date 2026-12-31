@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.canvas.CellInk
 import io.github.parthkinkar.openink.canvas.Flip
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
@@ -7,6 +8,8 @@ import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.StickyElement
+import io.github.parthkinkar.openink.model.TableCell
+import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.TaskMarkElement
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.storage.ElementCodec
@@ -90,6 +93,30 @@ class FlipTest {
         // A badge on its own has no ink beside it.
         val alone = LinkMarkElement("l", 100f, 50f, 10f, 10f, 0f, "note", null, 10f)
         assertEquals(200f, flip(alone, true).cx, 0.01f)
+    }
+
+    @Test fun aTablesColumnsOrRowsChangePlaces() {
+        val cells = List(6) { TableCell(text = "$it") }
+        val t = TableElement("t", 150f, 150f, 90f, 40f, 0f, listOf(0.2f, 0.3f, 0.5f), listOf(0.25f, 0.75f), cells, headerRow = false)
+        fun text(e: TableElement) = e.cells.map { it.text }.joinToString("")
+        val h = flip(t, true) as TableElement
+        assertEquals("210543", text(h)); assertEquals(listOf(0.5f, 0.3f, 0.2f), h.colWidths); assertEquals(t.colKeys.reversed(), h.colKeys)
+        assertEquals(t.rowHeights, h.rowHeights)
+        val v = flip(t, false) as TableElement
+        assertEquals("345012", text(v)); assertEquals(listOf(0.75f, 0.25f), v.rowHeights); assertEquals(t.rowKeys.reversed(), v.rowKeys)
+        assertEquals("a header goes along", "210543", text(flip(t.copy(headerColumn = true), true) as TableElement))
+        assertEquals("345012", text(flip(t.copy(headerRow = true), false) as TableElement))
+        for (horizontal in listOf(true, false)) assertEquals("012345", text(flip(flip(t, horizontal), horizontal) as TableElement))
+    }
+
+    @Test fun inkInACellIsFlippedWithIt() {
+        // Columns from 105, 123 and 150 to 195; rows from 130 and 140 to 170.
+        val t = TableElement("t", 150f, 150f, 90f, 40f, 0f, listOf(0.2f, 0.3f, 0.5f), listOf(0.25f, 0.75f), List(6) { TableCell() }, headerRow = false)
+        val (from, to) = CellInk.flipped(t, flip(t, true) as TableElement, CellInk.anchor(t, 1, 0))!!
+        assertAt(114f, 155f, from)
+        assertAt(186f, 155f, to)
+        val (_, down) = CellInk.flipped(t, flip(t, false) as TableElement, CellInk.anchor(t, 1, 0))!!
+        assertAt(114f, 145f, down)
     }
 
     @Test fun mirroredPicturesAreSaved() {

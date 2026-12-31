@@ -5,7 +5,7 @@ import java.io.DataOutputStream
 import java.io.IOException
 
 /**
- * Which strokes are locked: the last part of an `.ink` file, only there if any are. Older versions of
+ * Which strokes are locked: the part of an `.ink` file after the layers, only there if any are. Older versions of
  * the app don't read this far, so there the ink isn't locked.
  *
  * ```

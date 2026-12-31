@@ -196,8 +196,8 @@ object NightMode {
             e.copy(
                 borderArgb = on(e.borderArgb, e.fillArgb), textArgb = on(e.textArgb, e.fillArgb), fillArgb = e.fillArgb?.let(::fill),
                 cells = e.cells.map { c ->
-                    if (c.fillArgb == null && c.textArgb == null) c
-                    else c.copy(fillArgb = c.fillArgb?.let(::fill), textArgb = on(c.textArgb ?: e.textArgb, c.fillArgb ?: e.fillArgb))
+                    if (c.fillArgb == null && c.textArgb == null && c.borderArgb == null) c
+                    else c.copy(fillArgb = c.fillArgb?.let(::fill), textArgb = on(c.textArgb ?: e.textArgb, c.fillArgb ?: e.fillArgb), borderArgb = c.borderArgb?.let { on(it, e.fillArgb) })
                 },
             )
         }

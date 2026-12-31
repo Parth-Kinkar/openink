@@ -129,11 +129,13 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Colour picker** for ink, shapes and tables: a grid, a spectrum or palettes, hex and RGB values, the last colours you
   picked and a dropper that takes one from the page. Lines and fills of shapes and tables also have an opacity
 - **Tables**: tap or drag with the table tool; header row and column, border width and colour, fill.
-  Tap a cell to type in it (rows grow with the text); press and hold, then drag, to pick cells and
-  colour them, make them bold, align them, insert or delete rows and columns. Add rows and columns
-  with the + at the corner, give every row or column the same size, resize from the corners, or
+  Tap a cell to pick it and again to type in it (rows grow with the text). Drag over cells, or tap the bars
+  along the top and left, to pick several, a row or a column: give them borders and colours, make them bold, align them,
+  merge or split them, insert or delete rows and columns. Drag the + at the corner to add or remove rows and columns,
+  give every row or column the same size, resize from the corners, or
   select the table with the lasso to turn it, duplicate it or change its outer border; a text card
-  sets size, font, style, alignment and colour for the table or picked cells
+  sets size, font, style, alignment and colour for the table or picked cells. What you write in a cell by hand moves
+  and resizes with it
 - **Open links**: press and hold a web or email address in your notes (typed, handwritten or PDF
   text) and tap the link button; the address is shown before your browser or mail app opens it.
   **Links inside imported PDFs** open with a quick tap of the pen or a finger: web and email links,

@@ -37,12 +37,22 @@ object InkMarks {
         if (at != 0L) synchronized(dates) { dates[stroke] = at }
     }
 
+    private val cells = WeakHashMap<Stroke, CellAnchor>()
+
+    /** The table cell the stroke belongs to, if any. */
+    fun cellOf(stroke: Stroke): CellAnchor? = synchronized(cells) { cells[stroke] }
+
+    /** For a stroke not on the page yet: undo keeps strokes, not this. */
+    fun setCell(stroke: Stroke, cell: CellAnchor?) {
+        synchronized(cells) { if (cell != null) cells[stroke] = cell else cells.remove(stroke) }
+    }
+
     private val links = WeakHashMap<Stroke, String>()
 
     /** The id of the link badge the stroke belongs to, if any (see [LinkRegions]). */
     fun linkOf(stroke: Stroke): String? = synchronized(links) { links[stroke] }
 
-    /** For a stroke not on the page yet: undo keeps strokes, not this. */
+    /** For a stroke not on the page yet, like [setCell]. */
     fun setLink(stroke: Stroke, badgeId: String?) {
         synchronized(links) { if (badgeId != null) links[stroke] = badgeId else links.remove(stroke) }
     }
@@ -72,10 +82,11 @@ object InkMarks {
         if (on) { synchronized(locks) { locks[stroke] = true }; anyLocks = true } else if (anyLocks) synchronized(locks) { locks.remove(stroke) }
     }
 
-    /** [to] is [from] in another form: it keeps its moment, date, link, layer and lock. Returns [to]. */
+    /** [to] is [from] in another form: it keeps its moment, date, table cell, link, layer and lock. Returns [to]. */
     fun carry(from: Stroke, to: Stroke): Stroke = to.also {
         set(it, of(from))
         setDate(it, dateOf(from))
+        setCell(it, cellOf(from))
         setLink(it, linkOf(from))
         setLayer(it, layerOf(from))
         setLocked(it, isLocked(from))
