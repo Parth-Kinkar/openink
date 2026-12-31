@@ -68,7 +68,11 @@ class Aim(targets: List<ShapePoint>) {
  * One drag at a placed shape: the whole of it ([handle] null) or one of its dots. Every step starts
  * from how the shape was at first ([start]), so nothing adds up. [grab] as in [ShapeHandles.of].
  */
-class ShapeDrag(val start: ShapeElement, private val handle: ShapeHandle?, targets: List<ShapePoint>, private val grab: Float) {
+class ShapeDrag(
+    val start: ShapeElement, private val handle: ShapeHandle?, targets: List<ShapePoint>, private val grab: Float,
+    /** The dots round the box keep it as wide for its height as it is. */
+    private val evenly: Boolean = false,
+) {
     private val aim = Aim(targets)
     private val anchors = ShapeHandles.anchors(start)
     private val upright = start.rotation % 90f == 0f
@@ -79,6 +83,7 @@ class ShapeDrag(val start: ShapeElement, private val handle: ShapeHandle?, targe
     /** The pointer went ([dx], [dy]) from where it took hold. */
     fun by(dx: Float, dy: Float, tolerance: Float): Now {
         val h = handle ?: return aim.move(anchors, dx, dy, tolerance).let { Now(start.copy(cx = start.cx + it.x, cy = start.cy + it.y), it) }
+        if (evenly && h.id >= ShapeHandles.TOP_LEFT) return even(h, h.x + dx, h.y + dy)
         val axis = h.axis
         if (axis != null) return along(h, axis, dx * axis.x + dy * axis.y, tolerance)
         val x = h.x + dx
@@ -91,6 +96,15 @@ class ShapeDrag(val start: ShapeElement, private val handle: ShapeHandle?, targe
             else -> aim.point(x, y, tolerance)
         }
         return Now(ShapeHandles.drag(start, h.id, aimed.x, aimed.y, grab), aimed)
+    }
+
+    /** The box as large as it has to be for its dot to be next to the pointer, the dot across from it staying where it is. */
+    private fun even(h: ShapeHandle, x: Float, y: Float): Now {
+        val still = ShapeHandles.box(start).first { it.id == ShapeHandles.opposite(h.id) }
+        val wx = h.x - still.x
+        val wy = h.y - still.y
+        val s = (((x - still.x) * wx + (y - still.y) * wy) / (wx * wx + wy * wy).coerceAtLeast(0.01f)).coerceAtLeast(SMALLEST)
+        return Now(start.copy(cx = still.x + wx * s / 2, cy = still.y + wy * s / 2, width = start.width * s, height = start.height * s), Aimed(x, y))
     }
 
     /** A dot that only goes one way. */
@@ -137,6 +151,7 @@ class ShapeDrag(val start: ShapeElement, private val handle: ShapeHandle?, targe
     }
 
     companion object {
+        private const val SMALLEST = 0.05f
         /** Their dots go round or in and out: lining those up with anything would only make them stick. */
         private val FOLLOWS_LOOSELY = setOf(ShapeKind.PIE, ShapeKind.ARC, ShapeKind.STAR, ShapeKind.RECTANGLE)
     }

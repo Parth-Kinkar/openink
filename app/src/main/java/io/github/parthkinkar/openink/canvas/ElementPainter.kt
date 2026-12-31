@@ -438,7 +438,7 @@ object ElementGeometry {
     }
 
     /**
-     * Applies a move/uniform-scale/rotate [transform] (document → document) and re-expresses the
+     * Applies a move/scale/rotate [transform] (document → document) and re-expresses the
      * result relative to a new region origin. A transform that mirrors (left to right or top to
      * bottom, no scaling) follows the rules in [Flip].
      */
@@ -448,6 +448,7 @@ object ElementGeometry {
         val angle = Math.toDegrees(atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]).toDouble()).toFloat()
         val center = floatArrayOf(e.cx + fromX, e.cy + fromY)
         transform.mapPoints(center)
+        Stretch.of(transform)?.let { (sx, sy) -> return Stretch.element(e, sx, sy, center[0] - toX, center[1] - toY) }
         if (SelectionMath.mirrors(transform)) return Flip.element(e, v[Matrix.MSCALE_X] < 0f, center[0] - toX, center[1] - toY)
         return e.placed(center[0] - toX, center[1] - toY, e.width * scale, e.height * scale, e.rotation + angle)
     }

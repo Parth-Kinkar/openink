@@ -142,6 +142,8 @@ fun SelectionActionBar(
     /** Changes with the selection, so the buttons offered match what's selected now. */
     revision: Int,
     colors: List<Color>,
+    /** The corners keep the selection's proportions (More → Keep aspect ratio). */
+    aspect: Boolean, onAspect: (Boolean) -> Unit,
     /** Swatches show night-mode colours; picking one still stores the real colour. */
     night: Boolean,
     onScreenshot: () -> Unit,
@@ -179,6 +181,10 @@ fun SelectionActionBar(
             surface.endTidyPreview(commit = true)
             surface.endImagePreview(commit = true)
         }
+    }
+    fun copy() {
+        surface.copySelection()
+        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }
     val onlyImages = surface.selectionOnlyImages()
     fun closeSlider() {
@@ -346,20 +352,16 @@ fun SelectionActionBar(
                 GroupAction("Flip horizontally", Sym.SwapHoriz) { closeSlider(); surface.flipSelection(horizontal = true) },
                 GroupAction("Flip vertically", Sym.SwapVert) { closeSlider(); surface.flipSelection(horizontal = false) },
             ))
-            ContextSymButton(Sym.ContentCopy, "Copy") {
-                closeSlider()
-                surface.copySelection()
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-            }
+            ContextSymButton(Sym.ContentCopy, "Copy") { closeSlider(); copy() }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
 
             ContextDivider()
 
-            ContextMenuButton("More", "More", width = 200.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
-                OiMenuItem("Cut", Sym.ContentCut, onClick = { surface.cutSelection(); close() })
-                OiMenuItem("Screenshot", Sym.Screenshot, onClick = { close(); onScreenshot() })
-            }
+            MoreButton(
+                surface, MoreActions(aspect, onAspect, link?.onEdit ?: onLink, linked = link != null, onScreenshot, ::copy),
+                aligns = revision >= 0 && surface.selectionAligns(), layers = revision >= 0 && surface.selectionLayers(), before = ::closeSlider,
+            )
         }
     }
 }
