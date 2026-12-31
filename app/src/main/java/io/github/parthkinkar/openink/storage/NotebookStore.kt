@@ -378,8 +378,9 @@ object StrokeCodec {
         }
         InkMarkBlock.write(out, strokes.map(InkMarks::of))
         InkDateBlock.write(out, strokes.map(InkMarks::dateOf))
-        InkCellBlock.write(out, strokes.map(InkMarks::cellOf))
         InkLinkBlock.write(out, strokes.map(InkMarks::linkOf))
+        // Newer parts only ever after the older ones: a version that doesn't know a part stops reading there.
+        InkCellBlock.write(out, strokes.map(InkMarks::cellOf))
         out.flush()
     }
 
@@ -409,8 +410,9 @@ object StrokeCodec {
         }
         for ((i, mark) in InkMarkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.set(it, mark) }
         for ((i, at) in InkDateBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setDate(it, at) }
-        for ((i, cell) in InkCellBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setCell(it, cell) }
-        for ((i, link) in InkLinkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setLink(it, link) }
+        val (links, cells) = InkCellBlock.readWithLinks(data)
+        for ((i, link) in links) strokes.getOrNull(i)?.let { InkMarks.setLink(it, link) }
+        for ((i, cell) in cells) strokes.getOrNull(i)?.let { InkMarks.setCell(it, cell) }
         return strokes
     }
 }

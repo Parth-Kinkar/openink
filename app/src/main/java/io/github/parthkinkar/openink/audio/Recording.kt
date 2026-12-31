@@ -151,7 +151,7 @@ object InkDateBlock {
     /** The dates by stroke index; empty for files without them ([data] must support mark/reset). */
     fun read(data: DataInputStream): Map<Int, Long> = try {
         data.mark(4)
-        // Something else follows (InkCellBlock): left for its own reader.
+        // Something else follows (InkLinkBlock): left for its own reader.
         if (data.readInt() != MAGIC) { data.reset(); emptyMap() }
         else HashMap<Int, Long>().also { out -> repeat(data.readInt()) { out[data.readInt()] = data.readLong() } }
     } catch (_: java.io.IOException) {

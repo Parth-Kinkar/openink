@@ -6,6 +6,7 @@ import io.github.parthkinkar.openink.audio.InkMarkBlock
 import io.github.parthkinkar.openink.canvas.CellAnchor
 import io.github.parthkinkar.openink.canvas.CellInk
 import io.github.parthkinkar.openink.canvas.InkCellBlock
+import io.github.parthkinkar.openink.canvas.InkLinkBlock
 import io.github.parthkinkar.openink.canvas.Tables
 import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.storage.ElementCodec
@@ -151,6 +152,18 @@ class CellInkTest {
             assertEquals(marks.count { it != null }, InkMarkBlock.read(data).size)
             assertEquals(dates.count { it != 0L }, InkDateBlock.read(data).size)
             assertEquals(mapOf(0 to a, 2 to b, 3 to a), InkCellBlock.read(data))
+        }
+        // Links come first, where versions that don't know tables look for them. Test versions wrote them last.
+        val links = listOf(null, "l", "l", null)
+        for (cellsFirst in listOf(false, true)) {
+            val out = ByteArrayOutputStream(); val to = DataOutputStream(out)
+            if (cellsFirst) InkCellBlock.write(to, cells)
+            InkLinkBlock.write(to, links)
+            if (!cellsFirst) InkCellBlock.write(to, cells)
+            to.write(7)
+            val data = DataInputStream(ByteArrayInputStream(out.toByteArray()))
+            assertEquals(mapOf(1 to "l", 2 to "l") to mapOf(0 to a, 2 to b, 3 to a), InkCellBlock.readWithLinks(data))
+            assertEquals("the next part is still there", 7, data.read())
         }
         // Nothing to save, nothing written: files without tables stay as they were. A cut-off block is no error.
         assertEquals(0, file(List(2) { null }, List(2) { 0L }, List(2) { null }).size)
