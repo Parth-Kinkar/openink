@@ -5,13 +5,10 @@ import io.github.parthkinkar.openink.model.TapeStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -916,7 +912,6 @@ private fun RulerOptions(state: ToolbarState, vertical: Boolean) = with(state) {
 }
 
 /** Settings of the current tool (colours, sizes, modes), in their own bar next to the toolbar, which can be [room] long. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp) = with(state) {
     // The colour wheel edits the pen colour, or the text colour for the text tool.
@@ -1064,16 +1059,6 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     val shapes = shapesInBar(recentShape)
                     shapes.forEach { k ->
                         BarChoice(k.label, selected = k == shapeKind, onClick = { onShapeKind(k) }) { tint -> ShapeKindIcon(k, tint) }
-                    }
-                    var more by remember { mutableStateOf(false) }
-                    // On a phone the shapes push this button out of the bar.
-                    val inView = remember { BringIntoViewRequester() }
-                    LaunchedEffect(recentShape, LocalConfiguration.current.orientation) { inView.bringIntoView() }
-                    Box(Modifier.bringIntoViewRequester(inView)) {
-                        BarSymChoice(Sym.MoreHoriz, "More shapes", selected = more, onClick = { more = !more })
-                        if (more) ToolSettingsPopup("More shapes", Sym.Category, vertical, onDismiss = { more = false }) {
-                            ShapeGrid(shapeKind) { more = false; onShapeKind(it) }
-                        }
                     }
                     BarDivider(vertical)
                     colours(limit = coloursInShapeBar(room, shapes.size))
@@ -1223,8 +1208,8 @@ private fun textWidth(text: String): Dp {
     return with(LocalDensity.current) { width.toDp() }
 }
 
-/** The shape bar without its shapes and colours: More shapes, wheel, pencil, widths, ⚙ and what's between them. */
-private val ShapeBarRest = 281.dp
+/** The shape bar without its shapes and colours: wheel, pencil, widths, ⚙ and what's between them. */
+private val ShapeBarRest = 245.dp
 private const val FEWEST_COLOURS = 3
 
 /** How many colours the bar shows beside this many [shapes], so that it fits in [room] where that's possible. */

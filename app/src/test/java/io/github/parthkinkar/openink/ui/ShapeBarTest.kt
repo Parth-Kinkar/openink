@@ -10,8 +10,8 @@ import org.junit.Test
 /** Which shapes and how many colours are in the shape tool's bar. */
 class ShapeBarTest {
     @Test fun aPortraitTabletDropsJustEnoughColours() {
-        assertEquals(5, coloursInShapeBar(605.dp, shapes = 4))
-        assertEquals(4, coloursInShapeBar(605.dp, shapes = 5))
+        assertEquals(6, coloursInShapeBar(605.dp, shapes = 4))
+        assertEquals(5, coloursInShapeBar(605.dp, shapes = 5))
     }
 
     @Test fun aWideBarShowsTheWholePalette() {

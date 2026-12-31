@@ -720,7 +720,7 @@ internal fun shapesInBar(recent: ShapeKind?): List<ShapeKind> = (QuickShapes + l
 /** The shape that stays in the bar after [picked]: one of the usual four doesn't push out the last other one. */
 internal fun recentShape(picked: ShapeKind, before: ShapeKind?): ShapeKind? = if (picked in QuickShapes) before else picked
 
-/** All shape kinds as the card and More shapes show them: flat ones, lines, solids, graphs, bubbles. */
+/** All shape kinds as the card shows them: flat ones, lines, solids, graphs, bubbles. */
 internal val AllShapes = listOf(
     ShapeKind.ELLIPSE, ShapeKind.TRIANGLE, ShapeKind.RECTANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
     ShapeKind.BLOCK_ARROW, ShapeKind.POLYGON, ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.STAR, ShapeKind.HEART, ShapeKind.SEMICIRCLE,
@@ -732,7 +732,7 @@ internal val AllShapes = listOf(
 
 /** The name of the picked shape and all kinds to pick from. */
 @Composable
-internal fun ShapeGrid(kind: ShapeKind, onKind: (ShapeKind) -> Unit) {
+private fun ShapeGrid(kind: ShapeKind, onKind: (ShapeKind) -> Unit) {
     CardLabel(kind.label)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AllShapes.chunked(6).forEach { row ->
@@ -757,7 +757,6 @@ internal fun ShapesCardContent(
     fill: Int?, onFill: (Int?) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    var fillWheel by remember { mutableStateOf(false) }
     val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
     val shownFill = ShapeOutlines.fillFor(kind, fill)?.let { Color(it).fillAt(night) }
     PreviewWell {
@@ -798,15 +797,9 @@ internal fun ShapesCardContent(
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (ShapeOutlines.fillable(kind)) {
-        CardLabel("Fill")
-        CardColours(
-            LocalPalettes.current.colors(PaletteId.TABLE_FILL), fill?.let { Color(it) },
-            onPick = { onFill(argbOf(it)) }, onWheel = { fillWheel = true }, edit = PaletteId.TABLE_FILL,
-            leading = { NoColourDot(selected = fill == null, label = "No fill") { onFill(null) } },
-        )
+        CardColourBlock("Fill", fill?.let { Color(it) }, PaletteId.TABLE_FILL, none = true) { onFill(it?.toArgb()) }
     }
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
-    if (fillWheel) ColorPickerDialog(fill?.let { Color(it) } ?: TableFills.first(), onPick = { onFill(argbOf(it)) }, onDismiss = { fillWheel = false }, title = "Fill colour")
 }
 
 // ---- Text box -----------------------------------------------------------------------------------
@@ -937,14 +930,14 @@ private fun argbOf(c: Color): Int = android.graphics.Color.argb((c.alpha * 255).
 
 /** "No colour": an empty ring crossed out (text background, table and shape fill). */
 @Composable
-internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, label: String = "No colour", onClick: () -> Unit) {
+internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, onClick: () -> Unit) {
     val c = Oi.colors
     val shape = CircleShape
     Box(
         Modifier.size(size).clip(shape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, shape) else Modifier)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = "No colour" },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(size * 0.78f)) {
