@@ -63,6 +63,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         tiles.clear()
         for ((key, c) in content) tiles[key] = Tile(key, c.strokes.toMutableList(), c.elements.toMutableList())
         contentBoundsValid = false
+        visibleBoundsValid = false
         passages = null
         clearHistory()
         resetViewport()
@@ -111,16 +112,19 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot {
         val ordered = tiles.toSortedMap().values // the search index's order
-        return RegionSnapshot(CANVAS_REGION, ordered.flatMap { t -> t.strokes.map { PlacedStroke(it) } }, ordered.flatMap { it.elements }, null, 0f)
+        return RegionSnapshot(CANVAS_REGION,
+            visibleReadOrder(layerPolicy, ordered.flatMap { it.strokes }, InkMarks::layerOf).map { PlacedStroke(it) },
+            visibleLayerElements(ordered.flatMap { it.elements }), null, 0f)
     }
 
     fun zoomToFit() {
-        val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
+        val area = visibleContentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
         showRect(area)
     }
 
     /** Puts something sent from [target] in view, under what's there. One undo step. */
     fun addSent(note: SentNote, target: PageSource, targetY: Float?) {
+        val layer = activeLayerId ?: run { onLayerEditBlocked(); return }
         val (cx, cy, vw, vh) = visibleCenterAndSize().toList()
         val fit = fitSent(note, minOf(vw * 0.8f, 440f), maxOf(vh, 200f))
         val left = cx - (fit.width + SentNote.BADGE) / 2
@@ -136,7 +140,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val changes = ChangeSet()
         for (e in elements) {
             val to = regionForNewStroke(e.cx, e.cy) ?: continue
-            val placed = e.placed(e.cx - to.originX, e.cy - to.originY, e.width, e.height, e.rotation)
+            val placed = e.placed(e.cx - to.originX, e.cy - to.originY, e.width, e.height, e.rotation).withLayer(layer)
             to.elements.add(placed)
             changes.addElement(to.key, placed)
         }
@@ -144,6 +148,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             if (!SelectionMath.bounds(s, 0f, 0f, r)) continue
             val to = regionForNewStroke(r.centerX(), r.centerY()) ?: continue
             val placed = SelectionMath.transformed(s, 0f, 0f, android.graphics.Matrix(), 1f, to.originX, to.originY) ?: continue
+            InkMarks.setLayer(placed, layer)
             to.strokes.add(placed)
             changes.add(to.key, placed)
         }
@@ -155,13 +160,25 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     /** Removes all ink. Undoable. */
     fun clearAll() {
         clearSelection()
-        val changes = tiles.filterValues { it.strokes.isNotEmpty() || it.elements.isNotEmpty() }.map { (key, tile) ->
-            RegionChange(key, tile.strokes.toList(), emptyList(), tile.elements.toList(), emptyList()).also {
-                tile.strokes.clear()
-                tile.elements.clear()
+        val changes = tiles.mapNotNull { (key, tile) ->
+            val strokes = if (layerPolicy.notesOnly) tile.strokes.toList() else tile.strokes.filter { isLayerWritable(it) }
+            val elements = if (layerPolicy.notesOnly) tile.elements.toList() else tile.elements.filter { isLayerWritable(it) }
+            if (strokes.isEmpty() && elements.isEmpty()) return@mapNotNull null
+            val removedIds = elements.mapTo(HashSet()) { it.id }
+            val positions = tile.elements.withIndex().filter { (_, e) -> e.id in removedIds }.associate { it.value.id to it.index }
+            val removedSet = strokes.toSet()
+            val strokePositions = if (strokes.size == tile.strokes.size) emptyMap() else
+                tile.strokes.withIndex().filter { (_, s) -> s in removedSet }.associate { it.value to it.index }
+            RegionChange(key, strokes, emptyList(), elements, emptyList(), removedAt = positions,
+                removedStrokesAt = strokePositions).also {
+                if (strokes.size == tile.strokes.size) tile.strokes.clear() else tile.strokes.removeAll(removedSet)
+                if (elements.size == tile.elements.size) tile.elements.clear() else tile.elements.removeAll(elements.toSet())
             }
         }
-        if (changes.isEmpty()) return
+        if (changes.isEmpty()) {
+            if (!isEmpty()) onLayerEditBlocked()
+            return
+        }
         record(changes)
         changes.forEach { markModified(it.key) }
         redraw()
@@ -170,10 +187,10 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     /** Snapshot of the whole canvas, rendered later on a background thread. */
     fun thumbnailJob(): (CanvasStrokeRenderer, Int, Int) -> Bitmap {
         val style = style
-        val strokes = tiles.values.flatMap { it.strokes }
-        val elements = tiles.values.flatMap { it.elements }
+        val strokes = LayerDrawing.strokes(layerPolicy, tiles.values.flatMap { it.strokes })
+        val elements = visibleLayerElements(tiles.values.flatMap { it.elements })
         val pictures = assets?.blocking
-        val area = contentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
+        val area = visibleContentBounds()?.let { RectF(it).apply { inset(-FIT_PADDING, -FIT_PADDING) } } ?: initialArea()
         return { renderer, w, h -> PagePainter.renderCanvas(style, strokes, elements, pictures, area, renderer, w, h) }
     }
 
@@ -215,6 +232,38 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             contentBoundsValid = true
         }
         return contentBoundsCache
+    }
+
+    private var visibleBoundsCache: RectF? = null
+    private var visibleBoundsValid = false
+
+    /** Visual previews and fit-to-ink must not expose the extent of a hidden layer. Keep the
+     * full structural bounds above for scrolling, so a hide action never jumps the viewport. */
+    private fun visibleContentBounds(): RectF? {
+        if (layerPolicy.notesOnly) return contentBounds()
+        if (!visibleBoundsValid) {
+            var union: RectF? = null
+            fun add(r: RectF) {
+                val old = union
+                if (old == null) union = RectF(r) else old.union(r)
+            }
+            for (tile in tiles.values) {
+                for (stroke in tile.strokes) {
+                    if (!isLayerVisible(stroke)) continue
+                    val b = stroke.shape.computeBoundingBox() ?: continue
+                    add(RectF(b.xMin, b.yMin, b.xMax, b.yMax))
+                }
+                for (e in tile.elements) {
+                    if (!isLayerVisible(e)) continue
+                    val r = ElementGeometry.bounds(e, 0f, 0f, RectF())
+                    if (e is io.github.parthkinkar.openink.model.LinkMarkElement) r.inset(-e.markSize / 2, -e.markSize / 2)
+                    add(r)
+                }
+            }
+            visibleBoundsCache = union
+            visibleBoundsValid = true
+        }
+        return visibleBoundsCache
     }
 
     /** The starting canvas: exactly one screen at the default zoom. */
@@ -277,6 +326,16 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         // Strokes stay in the tile they started in (eraser fragments too); only the cached bounds change.
         tiles[key]?.boundsValid = false
         contentBoundsValid = false
+        visibleBoundsValid = false
+        rebuildMinimapSoon()
+    }
+
+    override fun onLayersChanged() {
+        visibleBoundsValid = false
+        // A queued bitmap can still contain ink just hidden; discard it and any old displayed map.
+        ++minimapGeneration
+        minimap?.recycle()
+        minimap = null
         rebuildMinimapSoon()
     }
 
@@ -315,9 +374,11 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         if (line != null || shown.any { it.strokes.isNotEmpty() }) {
             // All ink of a tile, also the part off screen: what's drawn from the cache mustn't change while panning.
             val inks = shown.filter { it.strokes.isNotEmpty() }.map { tile ->
-                val dim = TaskMarks.dimmer(tile.elements)
-                val strokes = tile.strokes.filter { !isHidden(it) }
-                RegionInk(tile.key, strokes, if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } })
+                if (layerPolicy.notesOnly) {
+                    val dim = TaskMarks.dimmer(tile.elements)
+                    val strokes = tile.strokes.filter { !isHidden(it) }
+                    RegionInk(tile.key, strokes, if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } })
+                } else layeredRegion(tile.key, tile.strokes, tile.elements, night)
             }
             drawFinished(canvas, inks, line, night, night || NightMode.isDarkPaper(style.paperArgb), docToScreen)
         }
@@ -369,7 +430,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
 
     private fun startMinimapRender() {
         if (width == 0) return
-        val area = RectF(contentBounds() ?: initialArea()).apply {
+        val area = RectF(visibleContentBounds() ?: initialArea()).apply {
             union(initialArea())
             // The visible area too, so the "you are here" frame is never cut off (e.g. in the
             // empty margin above or left of the ink).
@@ -380,8 +441,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val ratio = area.width() / area.height()
         val w = if (ratio >= 1) maxPx else (maxPx * ratio).roundToInt().coerceAtLeast(1)
         val h = if (ratio >= 1) (maxPx / ratio).roundToInt().coerceAtLeast(1) else maxPx
-        val strokes = tiles.values.flatMap { it.strokes }
-        val elements = tiles.values.flatMap { it.elements }
+        val strokes = LayerDrawing.strokes(layerPolicy, tiles.values.flatMap { it.strokes })
+        val elements = visibleLayerElements(tiles.values.flatMap { it.elements })
         val pictures = assets?.blocking
         val style = style
         val night = nightOn(style.paperArgb)

@@ -114,6 +114,7 @@ internal class InkTiles(private val renderer: CanvasStrokeRenderer) {
     }
 
     private var strokes: List<Stroke> = emptyList()
+    private var immutableInput: List<Stroke>? = null
     private var groups: List<Group> = emptyList()
     private var level: Level? = null
     /** The level before, stretched where [level] has no tiles yet. */
@@ -131,8 +132,8 @@ internal class InkTiles(private val renderer: CanvasStrokeRenderer) {
     private val values = FloatArray(9)
 
     /** Draws [now] in order; [canvas] and the rest as in [InkCache.draw]. */
-    fun draw(canvas: Canvas, now: List<Stroke>, scale: Float, toScreen: Matrix, frame: Frame) {
-        update(now)
+    fun draw(canvas: Canvas, now: List<Stroke>, scale: Float, toScreen: Matrix, frame: Frame, immutable: Boolean = false) {
+        update(now, immutable)
         if (groups.isEmpty() || !toScreen.invert(inverse) || !canvas.getClipBounds(clip)) return
         seen.set(clip)
         toScreen.mapRect(seen)
@@ -223,9 +224,13 @@ internal class InkTiles(private val renderer: CanvasStrokeRenderer) {
     }
 
     /** Takes over [now]: only what differs is grouped again, only the tiles it touches are made again. */
-    private fun update(now: List<Stroke>) {
+    private fun update(now: List<Stroke>, immutable: Boolean) {
+        // A memoized layer band cannot mutate. In that opt-in path an unchanged identity
+        // skips the full prefix scan; ordinary mutable callers retain their old behavior.
+        if (immutable && immutableInput === now) return
+        immutableInput = now.takeIf { immutable }
         val change = InkChange.of(strokes, now) ?: return
-        strokes = now.toList()
+        strokes = if (immutable) now else now.toList()
         before = null
         val kept = InkChange.regroup(groups.map { it.strokes.size }, change, InkCache.GROUP)
         val middle = strokes.subList(kept.from, kept.to).chunked(InkCache.GROUP) { Group(it.toList()) }

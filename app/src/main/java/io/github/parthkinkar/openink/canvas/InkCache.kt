@@ -101,7 +101,12 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
      * per point; [toScreen] is its whole transform. [key] names the region (and kind of ink).
      * [total] = how many strokes are drawn with these, in all regions.
      */
-    fun draw(canvas: Canvas, key: String, strokes: List<Stroke>, scale: Float, toScreen: Matrix, total: Int = strokes.size) {
+    fun draw(
+        canvas: Canvas, key: String, strokes: List<Stroke>, scale: Float, toScreen: Matrix,
+        total: Int = strokes.size,
+        /** True only for a projection snapshot never changed after construction. */
+        immutableInput: Boolean = false,
+    ) {
         if (strokes.isEmpty()) return
         if (total >= TILES_FROM && canvas.isHardwareAccelerated) {
             used += key
@@ -110,7 +115,7 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
             region.groups.clear()
             region.shown = emptyList()
             region.picture.discardDisplayList()
-            (region.tiles ?: InkTiles(renderer).also { region.tiles = it }).draw(canvas, strokes, scale, toScreen, frame)
+            (region.tiles ?: InkTiles(renderer).also { region.tiles = it }).draw(canvas, strokes, scale, toScreen, frame, immutableInput)
             return
         }
         regions[key]?.tiles = null

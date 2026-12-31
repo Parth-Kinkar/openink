@@ -33,6 +33,8 @@ internal class MoreActions(
     val onScreenshot: (() -> Unit)? = null,
     /** Null when the bar itself has copy, duplicate, delete, flip and the link: More then leaves them out. */
     val onCopy: (() -> Unit)? = null,
+    /** Temporary manual Part 2 test action. Null in the normal build. */
+    val onMoveToLayerQa: (() -> Unit)? = null,
 )
 
 private enum class MoreRow { ALIGN, ORDER, FLIP }
@@ -81,6 +83,7 @@ internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: B
         OiMenuItem("Cut", Sym.ContentCut, onClick = { run { surface.cutSelection() } })
         actions.onLink?.let { link -> OiMenuItem(if (actions.linked) "Edit link" else "Create a link", Sym.AddLink, onClick = { run(link) }) }
         actions.onScreenshot?.let { shot -> OiMenuItem("Screenshot", Sym.Screenshot, onClick = { run(shot) }) }
+        actions.onMoveToLayerQa?.let { move -> OiMenuItem("Move to layer", Sym.Layers, onClick = { run(move) }) }
     }
 }
 
