@@ -521,6 +521,8 @@ internal fun EraserCardContent(
     backToPen: Boolean, onBackToPen: (Boolean) -> Unit,
     filter: TargetFilter, onFilter: (TargetFilter) -> Unit,
     clearLabel: String, onClear: () -> Unit,
+    layerScopeQa: io.github.parthkinkar.openink.model.LayerScope? = null,
+    onLayerScopeQa: (io.github.parthkinkar.openink.model.LayerScope) -> Unit = {},
 ) {
     var confirm by remember { mutableStateOf(false) }
     val blue = Color(0xFF3B5BDB)
@@ -543,6 +545,10 @@ internal fun EraserCardContent(
     }
     CardDivider()
     TargetFilterBlock("What it erases", filter, onFilter, TargetFilter.ERASER_START, TargetFilter.ERASER_PRESETS, off = TargetFilter.ERASER_DEFAULT)
+    if (layerScopeQa != null) {
+        CardDivider()
+        LayerScopeQa(layerScopeQa, onLayerScopeQa)
+    }
     CardHint(
         when {
             filter.mask and TargetFilter.PROTECTED.mask != 0 -> "Pictures, tables and sticky notes that are switched on go whole as soon as the eraser touches them. You can undo this."
@@ -563,7 +569,8 @@ internal fun EraserCardContent(
     if (confirm) {
         ConfirmDialog(
             title = "$clearLabel?",
-            message = "All ink and objects on it will be removed. You can undo this.",
+            message = if (layerScopeQa != null) "Hidden and locked layers are protected. Editable ink and objects will be removed. You can undo this."
+                else "All ink and objects on it will be removed. You can undo this.",
             confirmLabel = "Clear",
             onConfirm = { onClear(); confirm = false },
             onDismiss = { confirm = false },
@@ -581,6 +588,8 @@ internal fun LassoCardContent(
     filter: TargetFilter, onFilter: (TargetFilter) -> Unit,
     canPaste: Boolean, onPaste: () -> Unit,
     onOpenClipboard: () -> Unit,
+    layerScopeQa: io.github.parthkinkar.openink.model.LayerScope? = null,
+    onLayerScopeQa: (io.github.parthkinkar.openink.model.LayerScope) -> Unit = {},
 ) {
     val c = Oi.colors
     PreviewWell {
@@ -614,8 +623,13 @@ internal fun LassoCardContent(
         TitleTile("Rectangle", "Drag a box", mode == SelectMode.RECTANGLE, Modifier.weight(1f)) { onMode(SelectMode.RECTANGLE) }
     }
     SwitchRow("Select on touch", "Picks up everything the loop touches, even a little", on = touch, onChange = onTouch)
-    SwitchRow("Pick up locked things", "So you can change or unlock them", on = locked, onChange = onLocked)
+    SwitchRow("Pick up locked things", if (layerScopeQa == null) "So you can change or unlock them"
+        else "Individual objects only; hidden or locked layers stay protected", on = locked, onChange = onLocked)
     TargetFilterBlock("What it picks up", filter, onFilter, TargetFilter.LASSO_DEFAULT, TargetFilter.LASSO_PRESETS)
+    if (layerScopeQa != null) {
+        CardDivider()
+        LayerScopeQa(layerScopeQa, onLayerScopeQa)
+    }
     CardButton("Paste at centre", Sym.ContentPaste, CardButtonKind.Secondary, enabled = canPaste, onClick = onPaste)
     CardButton("Open clipboard history", Sym.ContentPaste, CardButtonKind.Link, onClick = onOpenClipboard)
     CardHint("Tip: long-press empty paper to paste at a spot, or long-press a picture or sticky note to select it.")

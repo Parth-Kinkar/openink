@@ -76,7 +76,10 @@ object ObjectErasing {
                     ))
                 }
             }
-            runCatching { Stroke(brushes.getValue(line), batch) }.getOrNull()?.also { InkMarks.set(it, e.moment) }
+            runCatching { Stroke(brushes.getValue(line), batch) }.getOrNull()?.also {
+                InkMarks.set(it, e.moment)
+                InkMarks.setLayer(it, e.layerId)
+            }
         }
     }
 

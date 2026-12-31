@@ -317,6 +317,7 @@ internal fun RightCluster(
     onNotesHidden: ((Boolean) -> Unit)? = null,
     /** "Find a feature": the list of what Openink can do. */
     onFeatures: () -> Unit = {},
+    onLayersQa: (() -> Unit)? = null,
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
@@ -379,6 +380,7 @@ internal fun RightCluster(
                 if (onRelated != null) PanelRow(Sym.Hub, "Related notes", "Links & shared terms", chevron = true, dot = relatedOpen) { panel = false; onRelated() }
                 // The page actions change the notebook, so view-only has none.
                 if (!viewOnly) {
+                    if (onLayersQa != null) PanelRow(Sym.Layers, "Layers (QA)", "Part 2 runtime tests only", chevron = true) { panel = false; onLayersQa() }
                     PanelRow(Sym.IosShare, "Export", "PDF or pictures", chevron = true) { panel = false; onExport() }
                     if (original != null) PanelRow(Sym.PictureAsPdf, "Original PDF", original, chevron = true) { panel = false; onOriginal() }
                     CardDivider()
@@ -608,6 +610,9 @@ internal class ToolbarState(
     val lassoFilter: TargetFilter, val onLassoFilter: (TargetFilter) -> Unit,
     /** The lasso picks everything it touches. */
     val lassoTouch: Boolean, val onLassoTouch: (Boolean) -> Unit,
+    /** Shared Part 2 QA-only controls, not part of the production toolbar. */
+    val layerScopeQa: io.github.parthkinkar.openink.model.LayerScope? = null,
+    val onLayerScopeQa: (io.github.parthkinkar.openink.model.LayerScope) -> Unit = {},
     /** The lasso's next loop takes a picture. */
     val shotMode: Boolean, val onShotMode: (Boolean) -> Unit,
     /** The lasso picks up locked things too. */
@@ -1025,7 +1030,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     TargetIcons("Eraser", eraserFilter, onEraserFilter, TargetFilter.ERASER_DEFAULT, places)
                     BarDivider(vertical)
                     tune("Eraser", Sym.InkEraser) {
-                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, eraserFilter, onEraserFilter, clearLabel, onClear)
+                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, eraserFilter, onEraserFilter, clearLabel, onClear, layerScopeQa, onLayerScopeQa)
                     }
                 }
                 Tool.LASSO -> {
@@ -1056,7 +1061,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                                 }
                             } else {
                                 ToolSettingsPopup("Lasso select", Sym.LassoSelect, vertical, onDismiss = { card = false }, near = near) {
-                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoLocked, onLassoLocked, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true })
+                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoLocked, onLassoLocked, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true }, layerScopeQa = layerScopeQa, onLayerScopeQa = onLayerScopeQa)
                                 }
                             }
                         }

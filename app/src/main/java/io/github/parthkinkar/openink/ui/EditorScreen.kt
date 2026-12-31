@@ -117,6 +117,8 @@ import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.LayerPolicy
+import io.github.parthkinkar.openink.model.LayerScope
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.LinkTarget
 import io.github.parthkinkar.openink.model.NotebookKind
@@ -461,6 +463,11 @@ fun EditorScreen(
         kept?.session ?: EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
     }
     var loaded by remember(notebookId) { mutableStateOf(kept != null) }
+    // The Part 2 editor controls are deliberately in the isolated QA build only.
+    val layersQa = layerQaEnabled(context.packageName)
+    var layerRevision by remember(notebookId) { mutableIntStateOf(0) }
+    var showLayersQa by remember(notebookId) { mutableStateOf(false) }
+    var moveLayersQa by remember(notebookId) { mutableStateOf(false) }
 
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
     val tools = pane.tools
@@ -641,6 +648,32 @@ fun EditorScreen(
                 if (this is PagedCanvasView) refreshRailPages(this)
                 if (!pane.second) split.pagesChanged()
             }
+            // Registry-only edits (hide/lock/reorder/rename as well as layer changes from undo)
+            // save and invalidate previews for the whole notebook, not just the current page.
+            onLayerRegistryChanged = {
+                session.layersChanged()
+                if (loaded) {
+                    marksTick++
+                    textTick++
+                    if (railTracking[0] && this is PagedCanvasView) {
+                        railThumbnailVersions = railPages.associate { it.id to ++railVersion[0] }
+                    }
+                    searching = false
+                    setSearchHighlights(emptyList(), 0, scroll = false)
+                    marksPanel = false
+                    aiPanel = null
+                    shot = null
+                    showConvert = false
+                    makeTaskInk = null
+                    linkAnchor = null
+                    linkChange = null
+                    linkTap = null
+                    linkPlacing = null
+                }
+            }
+            onLayerStateChanged = { layerRevision++ }
+            onLayerEditBlocked = { Toast.makeText(context, "There is no editable layer for this action", Toast.LENGTH_SHORT).show() }
+            if (kept == null) this.viewOnly = true
             onViewportChanged = { viewportTick++; if (!pane.second) split.follow() }
             onTouched = { stylus -> split.touched(pane.second, stylus) }
             onSelectionChanged = { selectionTick++ }
@@ -661,11 +694,19 @@ fun EditorScreen(
             session.surface = this
         }
     }
+    val layerPolicyNow = remember(surface, layerRevision) { LayerPolicy(surface.layerRegistry, surface.activeLayerId, surface.layerScope) }
     // The canvas sits in the editor's view group, in this pane's part of the screen.
     DisposableEffect(surface) {
+        session.onLayerSaveFailed = { retry ->
+            val message = if (retry) "Couldn't save layer changes. Retrying."
+                else "Couldn't save layer changes. Your latest edits may not be saved."
+            Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+        }
+        session.attach()
         pane.host.addView(surface, android.widget.FrameLayout.LayoutParams(area.rect.width, area.rect.height).apply { leftMargin = area.rect.left; topMargin = area.rect.top })
         if (kept != null) surface.notifyHistory()
         onDispose {
+            session.detach()
             railTracking[0] = false
             (surface as? PagedCanvasView)?.onTransientPageListChanged = {}
             pane.host.removeView(surface)
@@ -701,10 +742,14 @@ fun EditorScreen(
         surface.onTextSelectionChanged = { textTick++ }
         surface.onLongPressText = { snapshot, x, y, slack ->
             val offerPasteNow = offerPasteHook.get()
+            val atRevision = layerRevision
             scope.launch {
                 val found = runCatching { textFinder.find(notebookId, snapshot, x, y, slack) }
                     .onFailure { if (it is CancellationException) throw it; Log.w("OpeninkAi", "Couldn't find text", it) }
                     .getOrNull()
+                // OCR is asynchronous; an old result must not reopen content from a layer
+                // which has been hidden, locked or otherwise changed while recognition ran.
+                if (atRevision != layerRevision) return@launch
                 if (found != null) {
                     surface.showTextSelection(found.first, found.second)
                 } else if (!viewOnly && offerPasteNow()) {
@@ -760,12 +805,13 @@ fun EditorScreen(
     }
 
     fun startNewText(tapLeft: Float, top: Float, width: Float?) {
+        val layer = surface.activeLayerId ?: return
         val w = width ?: TextMeasure.DEFAULT_WIDTH
         // A tapped box (default width) near the right edge moves left so it starts fully on screen.
         val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
         val visibleRight = cx + visibleW / 2 - 8f
         val left = if (width == null && tapLeft + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else tapLeft
-        val blank = textStyle.applyTo(TextElement(newId(), 0f, 0f, w, 0f, 0f, "", DEFAULT_TEXT_SIZE.toFloat(), textColor.toArgb()))
+        val blank = textStyle.applyTo(TextElement(newId(), 0f, 0f, w, 0f, 0f, "", DEFAULT_TEXT_SIZE.toFloat(), textColor.toArgb(), layerId = layer))
         val h = TextMeasure.height(blank)
         textValue = TextFieldValue("")
         typedBefore = null
@@ -773,6 +819,7 @@ fun EditorScreen(
     }
 
     fun editExistingText(key: String, e: TextElement) {
+        if (!surface.canEditLayerOf(e) || surface.isHeld(e)) return
         val (ox, oy) = surface.regionOrigin(key) ?: return
         textValue = TextFieldValue(e.text, TextRange(e.text.length))
         textStyle = TextStyleChoice.of(e)
@@ -823,18 +870,20 @@ fun EditorScreen(
     }
 
     fun startNewSticky(tapLeft: Float, top: Float, width: Float?, height: Float?) {
+        val layer = surface.activeLayerId ?: return
         val w = width ?: StickyMeasure.DEFAULT_SIZE
         val h = height ?: StickyMeasure.DEFAULT_SIZE
         // A tapped note near the right edge moves left so it starts fully on screen.
         val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
         val visibleRight = cx + visibleW / 2 - 8f
         val left = if (width == null && tapLeft + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else tapLeft
-        val blank = sticky.applyTo(StickyElement(newId(), left + w / 2, top + h / 2, w, h, 0f, "", 0f, 0, 0, baseHeight = h, createdAt = System.currentTimeMillis()))
+        val blank = sticky.applyTo(StickyElement(newId(), left + w / 2, top + h / 2, w, h, 0f, "", 0f, 0, 0, baseHeight = h, createdAt = System.currentTimeMillis(), layerId = layer))
         stickyValue = TextFieldValue("")
         stickyEditing = StickyEditing(blank, null, null)
     }
 
     fun editExistingSticky(key: String, e: StickyElement) {
+        if (!surface.canEditLayerOf(e) || surface.isHeld(e)) return
         val (ox, oy) = surface.regionOrigin(key) ?: return
         stickyValue = TextFieldValue(e.text, TextRange(e.text.length))
         sticky = sticky.from(e)
@@ -854,13 +903,14 @@ fun EditorScreen(
 
     /** Puts a new note beside a passage, linked to it, and starts typing in it. */
     fun startLinkedNote(link: PassageLink, before: Tool) {
+        val layer = surface.activeLayerId ?: return
         commitSticky()
         val side = StickyMeasure.DEFAULT_SIZE
         val (left, top) = surface.placeForNote(link, side, side)
         surface.clearTextSelection()
         surface.clearSelection()
         surface.clearPrintedArea()
-        val blank = sticky.applyTo(StickyElement(newId(), left + side / 2, top + side / 2, side, side, 0f, "", 0f, 0, 0, baseHeight = side, createdAt = System.currentTimeMillis(), link = link))
+        val blank = sticky.applyTo(StickyElement(newId(), left + side / 2, top + side / 2, side, side, 0f, "", 0f, 0, 0, baseHeight = side, createdAt = System.currentTimeMillis(), link = link, layerId = layer))
         stickyValue = TextFieldValue("")
         stickyEditing = StickyEditing(blank, null, null)
         stickyReturn = before.takeIf { it != Tool.STICKY }
@@ -943,9 +993,11 @@ fun EditorScreen(
         surface.onTableCreate = { l, t, w, h -> createTable(l, t, w, h) }
         surface.onTableCellTap = { key, t, r, c ->
             commitTableTyping()
-            val text = t.cell(r, c).text
-            tableValue = TextFieldValue(text, TextRange(text.length))
-            tableTyping = TableTyping(key, t.id, r, c)
+            if (surface.canEditLayerOf(t) && !surface.isHeld(t)) {
+                val text = t.cell(r, c).text
+                tableValue = TextFieldValue(text, TextRange(text.length))
+                tableTyping = TableTyping(key, t.id, r, c)
+            }
         }
         surface.onTablePlus = { commitTableTyping(); tablePlusMenu = true }
     }
@@ -957,6 +1009,45 @@ fun EditorScreen(
 
     /** Finishes typing in a text box, a sticky note or a table cell. */
     fun commitTyping() { commitText(); commitSticky(); commitTableTyping() }
+    // Never commit a typed draft to a newly chosen layer: finish typing and land the pen
+    // before changing the active layer or the shared eraser/lasso scope.
+    fun changeLayerScope(scope: LayerScope) {
+        commitTyping()
+        surface.landInk()
+        surface.layerScope = scope
+    }
+    fun openLayerQa() {
+        commitTyping()
+        surface.landInk()
+        showLayersQa = true
+    }
+    LaunchedEffect(active, viewOnly) {
+        if (!active || viewOnly) {
+            showLayersQa = false
+            moveLayersQa = false
+        }
+    }
+    // A changed registry may also arrive through undo/redo. Don't leave a typed overlay
+    // open for content that is no longer writable.
+    LaunchedEffect(layerRevision) {
+        val text = textEditing
+        val sticky = stickyEditing
+        if (text != null && (!surface.canEditLayerOf(text.element) || surface.isHeld(text.element) || text.original == null && text.element.layerId != surface.activeLayerId)) {
+            textEditing = null
+            typedBefore = null
+            surface.editingElementId = null
+            keyboard?.hide()
+        }
+        if (sticky != null && (!surface.canEditLayerOf(sticky.element) || surface.isHeld(sticky.element) || sticky.original == null && sticky.element.layerId != surface.activeLayerId)) {
+            stickyEditing = null
+            surface.editingElementId = null
+            keyboard?.hide()
+        }
+        if (surface.selectedTable()?.second?.let { !surface.canEditLayerOf(it) || surface.isHeld(it) } != false) {
+            tableTyping = null
+            tablePlusMenu = false
+        }
+    }
     fun hideNotes(hide: Boolean) { commitTyping(); notesHidden = hide }
     val hideNotesNow by rememberUpdatedState(::hideNotes)
     // Fingers that scroll: a tap on a note types in it (its tool is borrowed), a tap away finishes.
@@ -1160,8 +1251,11 @@ fun EditorScreen(
 
     /** Opens a link, or its card when what it leads to is gone. */
     fun tapLink(key: String, mark: LinkMarkElement, x: Float, y: Float) {
+        val atRevision = layerRevision
         scope.launch {
-            if (linkTarget(app, mark, notebookId, ownPages()).targetMissing) linkTap = LinkTap(key, mark, x, y) else openLink(mark)
+            val missing = linkTarget(app, mark, notebookId, ownPages()).targetMissing
+            if (atRevision != layerRevision) return@launch
+            if (missing) linkTap = LinkTap(key, mark, x, y) else openLink(mark)
         }
     }
 
@@ -1357,7 +1451,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, loaded, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1406,7 +1500,7 @@ fun EditorScreen(
         surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
-        surface.viewOnly = viewOnly
+        surface.viewOnly = viewOnly || !loaded
         surface.tapeStyle = tape
         surface.shapeKind = shapeKind
         surface.shapeLineStyle = shapeLineStyle
@@ -1638,7 +1732,9 @@ fun EditorScreen(
 
     // Insert image: Android's photo picker (no storage permission needed).
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || surface.activeLayerId == null) return@rememberLauncherForActivityResult
+        val destination = surface.activeLayerId
+        val revision = layerRevision
         scope.launch {
             val imported = withContext(DiskDispatcher) {
                 runCatching {
@@ -1649,6 +1745,7 @@ fun EditorScreen(
                 Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            if (revision != layerRevision || destination != surface.activeLayerId) return@launch
             val (cx, cy) = surface.visibleCenterAndSize().toList()
             tool = Tool.LASSO // so the new picture is selected and can be moved/resized right away
             surface.insertElement(pictureElement(imported), cx, cy)
@@ -1690,9 +1787,12 @@ fun EditorScreen(
 
     /** Pastes a clipboard-panel entry in the middle of the screen, selected. */
     fun pasteEntry(entry: ClipEntry, at: Pair<Float, Float>?) {
+        val destination = surface.activeLayerId ?: return
+        val revision = layerRevision
         scope.launch {
             val content = withContext(DiskDispatcher) { app.clipboard.read(entry.id) }
             if (content == null) { Toast.makeText(context, "Couldn't read that copy", Toast.LENGTH_SHORT).show(); return@launch }
+            if (revision != layerRevision || destination != surface.activeLayerId) return@launch
             InkClipboard.set(content.strokes, content.elements, content.assetDir, content.width, content.height, copiedAt = entry.time)
             withLasso { if (at != null) surface.pasteAt(at.first, at.second) else surface.paste() }
         }
@@ -1700,12 +1800,16 @@ fun EditorScreen(
 
     // The "Paste" bubble after a long press on empty paper: where, and what it would paste.
     var pasteOffer by remember { mutableStateOf<Pair<FloatArray, PasteSource>?>(null) }
+    LaunchedEffect(layerRevision) { pasteOffer = null }
     fun offerPaste(): Boolean {
+        if (surface.activeLayerId == null) return false
         val source = findPasteSource(context, clipEntries) ?: return false
         pasteOffer = surface.lastLongPress.copyOf() to source
         return true
     }
     fun doPaste(where: FloatArray, source: PasteSource) {
+        val destination = surface.activeLayerId ?: return
+        val revision = layerRevision
         val docX = where[2]
         val docY = where[3]
         when (source) {
@@ -1719,6 +1823,7 @@ fun EditorScreen(
                     }
                 }
                 if (imported == null) { Toast.makeText(context, "Couldn't paste that picture", Toast.LENGTH_SHORT).show(); return@launch }
+                if (revision != layerRevision || destination != surface.activeLayerId) return@launch
                 withLasso { surface.insertElement(pictureElement(imported), docX, docY) }
             }
             PasteSource.Text -> {
@@ -1785,6 +1890,8 @@ fun EditorScreen(
         eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
         lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
         lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
+        layerScopeQa = layerPolicyNow.scope.takeIf { layersQa && !layerPolicyNow.notesOnly },
+        onLayerScopeQa = ::changeLayerScope,
         shotMode = tools.shotMode, onShotMode = { on ->
             tools.shotMode = on
             if (on) Toast.makeText(context, "Draw around what you want a picture of", Toast.LENGTH_SHORT).show()
@@ -1828,15 +1935,15 @@ fun EditorScreen(
         onSticky = { s -> sticky = s; stickyEditing = stickyEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextColor = { c -> textColor = c; textEditing = textEditing?.let { it.copy(element = it.element.copy(colorArgb = c.toArgb())) } },
         optionsOpen = optionsOpen, onToggleOptions = { optionsOpen = !optionsOpen },
-        canPaste = selectionTick.let { !InkClipboard.isEmpty() },
+        canPaste = selectionTick.let { surface.activeLayerId != null && !InkClipboard.isEmpty() },
         onPaste = surface::paste,
         canUndo = canUndo, canRedo = canRedo,
         onUndo = { commitTyping(); surface.undo() }, onRedo = { commitTyping(); surface.redo() },
-        onInsertImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onInsertImage = { if (surface.activeLayerId != null) pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         canPasteImage = {
             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
             val desc = runCatching { if (cm.hasPrimaryClip()) cm.primaryClipDescription else null }.getOrNull()
-            desc != null && (0 until desc.mimeTypeCount).any { desc.getMimeType(it).startsWith("image/") }
+            surface.activeLayerId != null && desc != null && (0 until desc.mimeTypeCount).any { desc.getMimeType(it).startsWith("image/") }
         },
         onPasteImage = {
             val (cx, cy) = surface.visibleCenterAndSize().toList()
@@ -1855,6 +1962,23 @@ fun EditorScreen(
                 if (peeked != null) { tool = peeked; rulerBar = false }
             }),
         ) { ToolOptionsBar(if (peeked == null) toolbarState else toolbarStateFor(peeked, rulerBar = false), vertical) }
+    }
+    if (layersQa && loaded && active && !viewOnly) {
+        if (showLayersQa) LayersQaDialog(
+            surface = surface,
+            policy = layerPolicyNow,
+            hasSelection = selectionTick.let { surface.canMoveLayerSelection() },
+            onMoveSelection = { showLayersQa = false; moveLayersQa = true },
+            onDismiss = { showLayersQa = false },
+        )
+        if (moveLayersQa) MoveToLayerQaDialog(
+            policy = layerPolicyNow,
+            onMove = { destination ->
+                if (surface.canMoveLayerSelection() && surface.moveSelectionToLayer(destination)) moveLayersQa = false
+                else Toast.makeText(context, "That selection or layer is no longer available", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { moveLayersQa = false },
+        )
     }
     var pageConfirm by remember(notebookId) { mutableStateOf<PageConfirm?>(null) }
     pageConfirm?.let { PageConfirmDialog(surface, it) { pageConfirm = null } }
@@ -1896,6 +2020,7 @@ fun EditorScreen(
             onNotesHidden = if (hasPdf) ::hideNotes else split.pdfSide?.hideNotes,
             onFocus = { commitTyping(); focusCard = !focusCard },
             onFeatures = { commitTyping(); featurePanel = true },
+            onLayersQa = if (layersQa && loaded && !viewOnly) ::openLayerQa else null,
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
         RecordingsCard(recordings, notebookId, viewOnly)
@@ -2096,6 +2221,7 @@ fun EditorScreen(
                         }
                     },
                     onShape = surface.selectionShape()?.let { (key, e) -> { surface.editShape(key, e.id) } },
+                    onMoveToLayerQa = if (layersQa && !layerPolicyNow.notesOnly && layerPolicyNow.registry.layers.count { it.visible && !it.locked } > 1 && surface.canMoveLayerSelection()) ({ moveLayersQa = true }) else null,
                 )
             }
         }

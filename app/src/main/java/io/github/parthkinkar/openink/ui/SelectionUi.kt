@@ -169,6 +169,8 @@ fun SelectionActionBar(
     onTable: (() -> Unit)? = null,
     /** Set when the selection is one shape: switch to changing it by its dots. */
     onShape: (() -> Unit)? = null,
+    /** Test-build action; the final layer UI arrives separately. */
+    onMoveToLayerQa: (() -> Unit)? = null,
 ) {
     // One slider pill at a time, just above the bar; the selection changes live while sliding and
     // the whole slide is one undo step.
@@ -360,7 +362,7 @@ fun SelectionActionBar(
             ContextDivider()
 
             MoreButton(
-                surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot),
+                surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot, onMoveToLayerQa = onMoveToLayerQa),
                 aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), locked = revision >= 0 && surface.selectionLocked(), before = ::closeSlider,
             )
         }

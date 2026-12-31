@@ -31,6 +31,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     class PageState(var page: Page, val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf())
 
+    private fun unlockedContent(state: PageState): Boolean =
+        layerPolicy.notesOnly || state.strokes.all { isLayerUnlocked(it) } && state.elements.all { isLayerUnlocked(it) }
+
     private val pages = mutableListOf<PageState>()
 
     // Layout, recomputed by relayout(): where each page sits in the document.
@@ -184,6 +187,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
      * on screen), on a further page when that one is full. One undo step. Shows it.
      */
     fun addSent(note: SentNote, target: PageSource, targetY: Float?, sideNotes: Boolean, order: (String) -> Int) {
+        val layer = activeLayerId ?: run { onLayerEditBlocked(); return }
         if (sideNotes) ensureNotesOf(target.takeIf { it.pageId.isNotEmpty() }, order)
         var index = if (sideNotes) pages.indexOfFirst { it.page.source?.pageId == target.pageId.ifEmpty { null } } else currentPageIndex()
         if (index !in pages.indices) return
@@ -201,7 +205,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         }
         fun make(state: PageState, top: Float) = fitOn(state, top).let { fit ->
             val style = state.page.style
-            makeSent(note, fit, SentNote.MARGIN, top, style.width - SentNote.MARGIN + 2f - SentNote.BADGE / 2, style.paperArgb, target, targetY)
+            val (elements, strokes) = makeSent(note, fit, SentNote.MARGIN, top, style.width - SentNote.MARGIN + 2f - SentNote.BADGE / 2, style.paperArgb, target, targetY)
+            elements.map { it.withLayer(layer) } to strokes.onEach { InkMarks.setLayer(it, layer) }
         }
         // The first page of these notes with room for it at (nearly) its full size.
         while (true) {
@@ -266,8 +271,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun pageThumbnailJob(index: Int, memo: PagePainter.PdfMemo? = null): ((CanvasStrokeRenderer, Int) -> Bitmap)? {
         val state = pages.getOrNull(index)?.takeIf { it !== draft } ?: return null
         val style = state.page.style
-        val strokes = state.strokes.toList()
-        val elements = state.elements.toList()
+        val strokes = LayerDrawing.strokes(layerPolicy, state.strokes.toList())
+        val elements = visibleLayerElements(state.elements.toList())
         val pictures = assets?.blocking
         val pdf = state.page.pdf?.let { bg -> assetsDir?.let { it to bg } }
         return { renderer, widthPx -> PagePainter.renderThumbnail(style, strokes, elements, pictures, renderer, widthPx, pdf, memo) }
@@ -377,6 +382,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         put()
         // The view stays where it is: the page being worked on doesn't move.
         return object : StructureUndo {
+            override fun canApply(reverse: Boolean) = unlockedContent(state)
             override fun undo() { if (pages.size > 1 && pages.remove(state)) structureChanged() }
             override fun redo() = put()
         }
@@ -389,7 +395,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     override fun markSources(): List<MarkSource> = pages.mapIndexedNotNull { i, state ->
-        val snapshot = RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
+        val snapshot = RegionSnapshot(state.page.id,
+            visibleReadOrder(layerPolicy, state.strokes, InkMarks::layerOf).map { PlacedStroke(it) },
+            visibleLayerElements(state.elements).toList(), state.page.pdf, state.page.style.width)
         markSource(snapshot, state.page, i + 1)
     }
 
@@ -400,7 +408,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         } ?: return null
         val state = pages[i]
         return if (notesHidden) RegionSnapshot(state.page.id, emptyList(), emptyList(), state.page.pdf, state.page.style.width)
-        else RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
+        else RegionSnapshot(state.page.id,
+            visibleReadOrder(layerPolicy, state.strokes, InkMarks::layerOf).map { PlacedStroke(it) },
+            visibleLayerElements(state.elements).toList(), state.page.pdf, state.page.style.width)
     }
 
     override fun pdfLinksAt(docX: Float, docY: Float): Triple<List<PdfLink>, Float, Float>? {
@@ -485,6 +495,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun deletePages(indices: Collection<Int>) {
         val sorted = indices.filter { it in pages.indices }.distinct().sorted()
         if (sorted.isEmpty() || sorted.size >= pages.size) return
+        // Deleting an entire page is an explicit structural action, not an edit of its individual
+        // contents. The complete PageState (including hidden/locked layers and locked items) is
+        // held by the same undo step, just like an ordinary page.
         clearSelection()
         val removed = sorted.map { it to pages[it] }
         keepingCurrentPage { for ((i, _) in removed.asReversed()) pages.removeAt(i) }
@@ -560,6 +573,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
      * copied (A4 instead). Each page is one undo step. Returns how many pages were added.
      */
     fun addTextPages(after: Int, text: String): Int {
+        val layer = activeLayerId ?: run { onLayerEditBlocked(); return 0 }
         val model = pages.getOrNull(after)?.page ?: return 0
         val look = model.style.plain() // not on top of a planner's headings
         val style = if (model.pdf != null || look.hasPdfSize) {
@@ -568,7 +582,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val margin = 48f
         val width = style.width - 2 * margin
         val color = textColorOn(style.paperArgb)
-        fun box(t: String) = io.github.parthkinkar.openink.model.TextElement(newId(), 0f, 0f, width, 0f, 0f, t, SUMMARY_FONT_SIZE, color)
+        fun box(t: String) = io.github.parthkinkar.openink.model.TextElement(newId(), 0f, 0f, width, 0f, 0f, t, SUMMARY_FONT_SIZE, color, layerId = layer)
         // Fill each page with as many lines as fit.
         val chunks = ArrayList<String>()
         var current = ""
@@ -607,6 +621,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         keepingCurrentPage { pages.add(at, state) }
         markModified(state.page.id)
         recordStructure(object : StructureUndo {
+            override fun canApply(reverse: Boolean) = unlockedContent(state)
             override fun undo() {
                 if (pages.size > 1 && pages.remove(state)) structureChanged()
                 goToPage(at.coerceAtMost(pages.lastIndex))
@@ -721,11 +736,18 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val state = pages.getOrNull(currentPageIndex()) ?: return
         if (state.strokes.isEmpty() && state.elements.isEmpty()) return
         clearSelection()
-        val removed = state.strokes.toList()
-        val removedElements = state.elements.toList()
-        state.strokes.clear()
-        state.elements.clear()
-        record(listOf(RegionChange(state.page.id, removed, emptyList(), removedElements, emptyList())))
+        val removed = if (layerPolicy.notesOnly) state.strokes.toList() else state.strokes.filter { isLayerWritable(it) }
+        val removedElements = if (layerPolicy.notesOnly) state.elements.toList() else state.elements.filter { isLayerWritable(it) }
+        if (removed.isEmpty() && removedElements.isEmpty()) { onLayerEditBlocked(); return }
+        val removedIds = removedElements.mapTo(HashSet()) { it.id }
+        val positions = state.elements.withIndex().filter { (_, e) -> e.id in removedIds }.associate { it.value.id to it.index }
+        val removedSet = removed.toSet()
+        val strokePositions = if (removed.size == state.strokes.size) emptyMap() else
+            state.strokes.withIndex().filter { (_, s) -> s in removedSet }.associate { it.value to it.index }
+        if (removed.size == state.strokes.size) state.strokes.clear() else state.strokes.removeAll(removedSet)
+        if (removedElements.size == state.elements.size) state.elements.clear() else state.elements.removeAll(removedElements.toSet())
+        record(listOf(RegionChange(state.page.id, removed, emptyList(), removedElements, emptyList(),
+            removedAt = positions, removedStrokesAt = strokePositions)))
         markModified(state.page.id)
         redraw()
     }
@@ -863,6 +885,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         structureChanged()
         goToPage(pages.lastIndex)
         recordStructure(object : StructureUndo {
+            override fun canApply(reverse: Boolean) = unlockedContent(state)
             override fun undo() {
                 if (pages.size > 1 && pages.remove(state)) structureChanged()
             }
@@ -1080,10 +1103,13 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             drawElements(canvas, state.elements, night, pageToScreen)
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {
-                val dim = TaskMarks.dimmer(state.elements)
-                val strokes = state.strokes.filter { !isHidden(it) }
-                val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
-                drawFinished(canvas, listOf(RegionInk(state.page.id, strokes, shown)), line, night, paperDark(state.page) != night, pageToScreen)
+                val ink = if (layerPolicy.notesOnly) {
+                    val dim = TaskMarks.dimmer(state.elements)
+                    val strokes = state.strokes.filter { !isHidden(it) }
+                    val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
+                    RegionInk(state.page.id, strokes, shown)
+                } else layeredRegion(state.page.id, state.strokes, state.elements, night)
+                drawFinished(canvas, listOf(ink), line, night, paperDark(state.page) != night, pageToScreen)
             }
             drawTapes(canvas, state.elements, night)
             canvas.restoreToCount(save)
