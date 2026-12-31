@@ -1,3 +1,6 @@
+# 2.28.1
+- Huawei pencils: a double tap on the M-Pencil switches to the eraser and back. Thanks to the user on Reddit who tested it!
+
 # 2.28.0
 - Focus stats: tap Stats beside Focus in the library to see your focus time per day, week, month and notebook, with a streak and a calendar. You can set a daily goal, add time by hand and copy a summary
 - Text boxes: pull a side to make them wider or narrower, set the space between lines, words and letters, and let the text stand on the paper's lines. Tap a box with a finger to go on typing, whatever tool you hold
