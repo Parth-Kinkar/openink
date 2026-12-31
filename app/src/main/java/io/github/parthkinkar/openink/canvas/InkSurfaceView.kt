@@ -7333,7 +7333,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val cx = (shapeStartX + shapeEndX) / 2
         val cy = (shapeStartY + shapeEndY) / 2
         return when (shapeKind) {
-            ShapeKind.LINE, ShapeKind.ARROW -> ShapeElement(
+            in ShapeHandles.STRAIGHT -> ShapeElement(
                 newId(), cx, cy, hypot(dx, dy), maxOf(shapeWidthPt * 8, 12f),
                 Math.toDegrees(atan2(dy, dx).toDouble()).toFloat(),
                 shapeKind, shapeColorArgb, shapeWidthPt, null, lineStyle = shapeLineStyle.name,

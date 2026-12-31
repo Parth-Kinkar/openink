@@ -48,6 +48,8 @@ class LassoTouchTest {
         }
         assertTrue("inside a filled triangle", touches(shape(ShapeKind.TRIANGLE, fill = 1), 98f, 205f, 102f, 210f))
         assertFalse("inside an empty one", touches(shape(ShapeKind.TRIANGLE), 98f, 205f, 102f, 210f))
+        assertTrue("inside a filled semicircle", touches(shape(ShapeKind.SEMICIRCLE, fill = 1), 98f, 205f, 102f, 210f))
+        assertFalse("in the corner of its box", touches(shape(ShapeKind.SEMICIRCLE, fill = 1), 55f, 175f, 64f, 184f))
     }
 
     @Test fun aLoopInsideATableIsAboutWhatIsWrittenThere() {

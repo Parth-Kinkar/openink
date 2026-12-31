@@ -403,7 +403,10 @@ object ElementPainter {
                 if (fill != null) for (o in outlines) if (o.closed) canvas.drawPath(pathOf(o), fill)
                 val style = stroke.pathEffect
                 val back = DashPathEffect(floatArrayOf(e.strokeWidth * 1.5f, e.strokeWidth * 2.5f), 0f)
-                for (o in outlines) canvas.drawPath(pathOf(o), stroke.apply { pathEffect = if (o.hidden) back else style })
+                outlines.forEachIndexed { i, o ->
+                    val head = e.shape == ShapeKind.DOUBLE_ARROW && i > 0
+                    canvas.drawPath(pathOf(o), stroke.apply { pathEffect = if (o.hidden) back else style.takeIf { !head } })
+                }
             }
         }
     }

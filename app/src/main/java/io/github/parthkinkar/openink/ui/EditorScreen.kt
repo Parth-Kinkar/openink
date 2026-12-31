@@ -173,6 +173,7 @@ private object ToolMemory {
     var selectMode = SelectMode.FREEHAND
     var tape = TapeStyle()
     var shapeKind = ShapeKind.LINE
+    var recentShape: ShapeKind? = null
     var lineStyle = LineStyle.SOLID
     var shapeLineStyle = LineStyle.SOLID
     var penType = PenType.BALLPOINT
@@ -231,6 +232,7 @@ private object ToolMemory {
             pick("tapePattern", TapePattern.entries.toTypedArray(), tape.pattern),
         )
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
+        recentShape = recentShape(shapeKind, ShapeKind.entries.firstOrNull { it.name == o.optString("recentShape") })
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
         shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
@@ -318,7 +320,7 @@ private object ToolMemory {
         .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("shotBackground", shotBackground).put("keepAspect", keepAspect).put("shapeAspect", shapeAspect)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
-        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
+        .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -376,6 +378,7 @@ class EditorTools(saved: String) {
     var settingsAt by mutableStateOf<androidx.compose.ui.unit.IntRect?>(null)
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
+    var recentShape by mutableStateOf(ToolMemory.recentShape)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
     var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
     var penType by mutableStateOf(ToolMemory.penType)
@@ -471,6 +474,7 @@ fun EditorScreen(
     var selectMode by tools::selectMode
     var tape by tools::tape
     var shapeKind by tools::shapeKind
+    var recentShape by tools::recentShape
     var lineStyle by tools::lineStyle
     var shapeLineStyle by tools::shapeLineStyle
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
@@ -1354,6 +1358,7 @@ fun EditorScreen(
             ToolMemory.selectMode = selectMode
             ToolMemory.tape = tape
             ToolMemory.shapeKind = shapeKind
+            ToolMemory.recentShape = recentShape
             ToolMemory.lineStyle = lineStyle
             ToolMemory.shapeLineStyle = shapeLineStyle
             ToolMemory.penType = penType
@@ -1767,7 +1772,7 @@ fun EditorScreen(
             tools.settingsAt = at
             tools.settingsFor = id
         },
-        shapeKind = shapeKind, onShapeKind = { shapeKind = it },
+        shapeKind = shapeKind, onShapeKind = { shapeKind = it; recentShape = recentShape(it, recentShape) }, recentShape = recentShape,
         shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
         textStyle = textStyle,
         onTextStyle = ::changeTextStyle,

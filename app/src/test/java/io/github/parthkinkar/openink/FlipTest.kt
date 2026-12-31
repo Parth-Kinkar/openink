@@ -47,8 +47,8 @@ class FlipTest {
     }
 
     @Test fun arrowsPointTheOtherWay() {
-        for (turn in listOf(0f, 25f, 90f, -160f)) for (horizontal in listOf(true, false)) {
-            val start = shape(ShapeKind.ARROW, turn)
+        for (kind in listOf(ShapeKind.ARROW, ShapeKind.DOUBLE_ARROW)) for (turn in listOf(0f, 25f, 90f, -160f)) for (horizontal in listOf(true, false)) {
+            val start = shape(kind, turn)
             val (px, py) = place(start, 40f, 0f)
             assertAt(if (horizontal) 300f - px else px, if (horizontal) py else 300f - py, place(flip(start, horizontal), 40f, 0f))
         }
@@ -66,7 +66,7 @@ class FlipTest {
 
     @Test fun flippingTwiceGivesTheSameThing() {
         val sticky = StickyElement("n", 100f, 200f, 180f, 180f, 10f, "Hi", 16f, 0, 0)
-        for (e in listOf(picture(30f), picture(), shape(ShapeKind.LINE, 25f), shape(ShapeKind.RECTANGLE, 25f), text(20f), sticky, sticky.fold()))
+        for (e in listOf(picture(30f), picture(), shape(ShapeKind.LINE, 25f), shape(ShapeKind.DOUBLE_ARROW, 25f), shape(ShapeKind.RECTANGLE, 25f), shape(ShapeKind.SEMICIRCLE, 25f), text(20f), sticky, sticky.fold()))
             for (horizontal in listOf(true, false)) {
                 val twice = flip(flip(e, horizontal), horizontal)
                 assertEquals(e.rotation, twice.rotation, 0.01f)

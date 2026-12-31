@@ -45,8 +45,8 @@ class ShapeDragTest {
         assertEquals(170f, now.shape.cy - now.shape.height / 2, 0.01f)
     }
 
-    @Test fun linesLockToAnAngle() {
-        val e = shape(ShapeKind.ARROW, 100f, 2f)
+    @Test fun linesLockToAnAngle() = ShapeHandles.STRAIGHT.forEach { kind ->
+        val e = shape(kind, 100f, 2f)
         val end = ShapeHandles.of(e, grab).maxBy { it.x }
         val now = ShapeDrag(e, end, emptyList(), grab).by(0f, -97f, 4f) // up to nearly 45°
         assertTrue(now.aimed.angle!!.locked); assertEquals("45.0°", now.aimed.angle!!.label)

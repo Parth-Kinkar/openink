@@ -147,6 +147,21 @@ class ShapeHandlesTest {
         near("start", ShapePoint(10f, 10f), ShapeHandles.end(wide, 0)); near("end", ShapePoint(210f, 60f), ShapeHandles.end(wide, 1))
     }
 
+    @Test fun aDoubleArrowIsPulledByItsEnds() {
+        val e = shape(ShapeKind.DOUBLE_ARROW)
+        assertEquals(listOf(0, 1), dots(e).keys.toList())
+        val now = drag(e, 1, 10f, 40f)
+        near("the other end stays", ShapeHandles.end(e, 0), ShapeHandles.end(now, 0))
+        near("the end", ShapePoint(ShapeHandles.end(e, 1).x + 10f, ShapeHandles.end(e, 1).y + 40f), ShapeHandles.end(now, 1))
+    }
+
+    @Test fun aSemicirclesDotsAreOnItsLines() {
+        val e = shape(ShapeKind.SEMICIRCLE)
+        for (h in dots(e).values) assertTrue("${h.id}", lines(e).any { hypot(it.x - h.x, it.y - h.y) < 0.1f } || h.id == ShapeHandles.BOTTOM && h.y == e.cy + e.height / 2)
+        val wide = drag(e, ShapeHandles.RIGHT, 30f, 50f)
+        assertEquals(e.width + 30f, wide.width, 0.01f); assertEquals(e.height, wide.height, 0f)
+    }
+
     @Test fun roundedCorners() {
         val e = shape(ShapeKind.RECTANGLE)
         val round = drag(e, ShapeHandles.CORNER_RADIUS, 12f, 12f)

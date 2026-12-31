@@ -125,11 +125,11 @@ enum class ShapeKind(val label: String) {
     CUBOID("Box"), PYRAMID("Pyramid"), PRISM("Prism"), HEMISPHERES("Half spheres"),
     SINE("Sine curve"), COSINE("Cosine curve"), AXES("3D axes"), PARABOLA("Parabola"), CUBIC("Cubic curve"),
     BRACE("Brace"), ARC("Arc"), HEART("Heart"), SPEECH_BOX("Speech box"), SPEECH_BUBBLE("Speech bubble"), THOUGHT("Thought bubble"),
-    AXES_2D("2D axes"),
+    AXES_2D("2D axes"), DOUBLE_ARROW("Double arrow"), SEMICIRCLE("Semicircle"),
 }
 
 /**
- * A clean geometric shape. LINE and ARROW run from the left-middle to the right-middle of the box
+ * A clean geometric shape. LINE, ARROW and DOUBLE_ARROW run from the left-middle to the right-middle of the box
  * (rotate the box to angle them). [lineStyle] is a LineStyle name (SOLID, DASHED, LONG_DASH, DOTTED).
  * [points] are what the user can pull a shape by: for most kinds its corners, x, y, x, y… as fractions
  * of the box (0 = centre, ±0.5 = edge), for some a few numbers of their own (see ShapeOutlines). Empty

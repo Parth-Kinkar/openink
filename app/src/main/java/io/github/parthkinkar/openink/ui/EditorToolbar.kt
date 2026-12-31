@@ -5,10 +5,13 @@ import io.github.parthkinkar.openink.model.TapeStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -613,6 +617,8 @@ internal class ToolbarState(
     /** Where that tool's button is in the window: its card opens right there. */
     val settingsAt: IntRect?,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
+    /** The last one picked that isn't among [QuickShapes]; it stays in the bar. */
+    val recentShape: ShapeKind?,
     val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
     /** Checkbox lines for the text box being typed in (null when none is open). */
@@ -909,6 +915,7 @@ private fun RulerOptions(state: ToolbarState, vertical: Boolean) = with(state) {
 }
 
 /** Settings of the current tool (colours, sizes, modes), in their own bar next to the toolbar, which can be [room] long. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp) = with(state) {
     // The colour wheel edits the pen colour, or the text colour for the text tool.
@@ -928,7 +935,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
     fun colours(limit: Int = Int.MAX_VALUE) {
         // While editing, every colour shows (the text bar normally shows the first 3).
         PaletteItems(inkEdit, current, pick, size = 30.dp, dot = 18.dp, night = night, limit = limit) {
-            ColorWheelButton(current.inkAt(night), custom = current !in palette) { pickingColor = true }
+            ColorWheelButton(current.inkAt(night), custom = current !in palette.take(limit)) { pickingColor = true }
         }
     }
 
@@ -959,7 +966,17 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                 }
             }
         }
-        BarLine(vertical, end = penSettings) {
+        val shapeSettings: (@Composable () -> Unit)? = if (tool != Tool.SHAPE) null else {
+            {
+                tune("Shapes", Sym.Category) {
+                    ShapesCardContent(
+                        shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE), { onWidths(WidthKind.SHAPE, it) },
+                        shapeLineStyle, onShapeLineStyle,
+                    )
+                }
+            }
+        }
+        BarLine(vertical, end = penSettings ?: shapeSettings) {
             when (tool) {
                 Tool.PEN -> {
                     val kind = penType.kind
@@ -1043,21 +1060,25 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     }
                 }
                 Tool.SHAPE -> {
-                    // The usual four, and the picked one if it came from the card with all shapes.
-                    (QuickShapes + shapeKind).distinct().forEach { k ->
+                    val shapes = shapesInBar(recentShape)
+                    shapes.forEach { k ->
                         BarChoice(k.label, selected = k == shapeKind, onClick = { onShapeKind(k) }) { tint -> ShapeKindIcon(k, tint) }
                     }
+                    var more by remember { mutableStateOf(false) }
+                    // On a phone the shapes push this button out of the bar.
+                    val inView = remember { BringIntoViewRequester() }
+                    LaunchedEffect(recentShape, LocalConfiguration.current.orientation) { inView.bringIntoView() }
+                    Box(Modifier.bringIntoViewRequester(inView)) {
+                        BarSymChoice(Sym.MoreHoriz, "More shapes", selected = more, onClick = { more = !more })
+                        if (more) ToolSettingsPopup("More shapes", Sym.Category, vertical, onDismiss = { more = false }) {
+                            ShapeGrid(shapeKind) { more = false; onShapeKind(it) }
+                        }
+                    }
                     BarDivider(vertical)
-                    colours()
+                    colours(limit = coloursInShapeBar(room, shapes.size))
                     BarDivider(vertical)
                     WidthDots(WidthKind.SHAPE, widths.getValue(WidthKind.SHAPE), vertical) { onWidths(WidthKind.SHAPE, it) }
                     BarDivider(vertical)
-                    tune("Shapes", Sym.Category) {
-                        ShapesCardContent(
-                            shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE), { onWidths(WidthKind.SHAPE, it) },
-                            shapeLineStyle, onShapeLineStyle,
-                        )
-                    }
                 }
                 Tool.TEXT -> {
                     TextOptions(textStyle, onTextStyle, colours = { colours(limit = 3) }, vertical = vertical, onChecklist = onTextChecklist, checklist = textChecklist, onLinkToNote = onTextLink)
@@ -1200,6 +1221,14 @@ private fun textWidth(text: String): Dp {
     val width = rememberTextMeasurer().measure(text, BarTextStrong).size.width
     return with(LocalDensity.current) { width.toDp() }
 }
+
+/** The shape bar without its shapes and colours: More shapes, wheel, pencil, widths, ⚙ and what's between them. */
+private val ShapeBarRest = 281.dp
+private const val FEWEST_COLOURS = 3
+
+/** How many colours the bar shows beside this many [shapes], so that it fits in [room] where that's possible. */
+internal fun coloursInShapeBar(room: Dp, shapes: Int): Int =
+    ((room - ShapeBarRest - 36.dp * shapes) / 34.dp).toInt().coerceAtLeast(FEWEST_COLOURS)
 
 /** The pen's line style: "— Solid" pill (just the sample in a vertical bar); tap for the four styles. */
 @Composable

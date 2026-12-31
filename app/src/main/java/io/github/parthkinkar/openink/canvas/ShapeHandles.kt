@@ -46,7 +46,7 @@ object ShapeHandles {
     private val GRAPHS = setOf(ShapeKind.PARABOLA, ShapeKind.CUBIC)
     private val BUBBLES = setOf(ShapeKind.SPEECH_BOX, ShapeKind.SPEECH_BUBBLE, ShapeKind.THOUGHT)
     /** Lines from one end to the other: their box is only as high as their arrow. */
-    val STRAIGHT = setOf(ShapeKind.LINE, ShapeKind.ARROW)
+    val STRAIGHT = setOf(ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.DOUBLE_ARROW)
     /** Kinds that snap to be as wide as high. */
     val SQUARABLE = setOf(
         ShapeKind.RECTANGLE, ShapeKind.ELLIPSE, ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.ARC,
@@ -122,7 +122,7 @@ object ShapeHandles {
         val own = ShapeOutlines.numbers(e.shape, hw, hh, e.points)
         val nodes = ShapeOutlines.nodes(e)
         return when (e.shape) {
-            ShapeKind.LINE, ShapeKind.ARROW -> listOf(dot(0, -hw, 0f), dot(1, hw, 0f))
+            in STRAIGHT -> listOf(dot(0, -hw, 0f), dot(1, hw, 0f))
             ShapeKind.RECTANGLE -> {
                 val at = (radiusInset(grab) + e.cornerRadius.coerceIn(0f, minOf(hw, hh))).coerceAtMost(minOf(hw, hh))
                 box(e) + dot(CORNER_RADIUS, -hw + at, -hh + at)
@@ -153,6 +153,7 @@ object ShapeHandles {
             ShapeKind.CUBOID -> listOf(dot(0, hw - own[0] * hw, -hh + own[1] * hh), side(LEFT), side(RIGHT), side(BOTTOM), side(TOP))
             ShapeKind.PRISM -> listOf(dot(0, own[0] * hw, -hh), dot(1, -hw, own[1] * hh, 0f, 1f), side(RIGHT), side(BOTTOM))
             ShapeKind.BRACE -> listOf(dot(0, -hw, own[0] * hh), dot(TOP, hw, -hh, 0f, 1f), dot(BOTTOM, hw, hh, 0f, 1f))
+            ShapeKind.SEMICIRCLE -> listOf(dot(LEFT, -hw, hh, 1f, 0f), side(TOP), dot(RIGHT, hw, hh, 1f, 0f), side(BOTTOM))
             ShapeKind.ELLIPSE, ShapeKind.HEART -> sides.map(::side)
             else -> nodes.mapIndexed { i, q -> dot(i, q.x, q.y) }
         }

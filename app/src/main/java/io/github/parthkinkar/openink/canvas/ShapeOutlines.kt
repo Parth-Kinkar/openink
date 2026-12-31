@@ -86,6 +86,7 @@ object ShapeOutlines {
     private val OPEN_KINDS = setOf(
         ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.SINE, ShapeKind.COSINE,
         ShapeKind.AXES, ShapeKind.AXES_2D, ShapeKind.PARABOLA, ShapeKind.CUBIC, ShapeKind.BRACE, ShapeKind.ARC,
+        ShapeKind.DOUBLE_ARROW,
     )
 
     fun of(e: ShapeElement): List<ShapeOutline> = of(e.shape, e.width / 2, e.height / 2, e.strokeWidth, e.points, e.mirrored, e.cornerRadius)
@@ -157,6 +158,7 @@ object ShapeOutlines {
             ShapeKind.ELLIPSE -> listOf(curve(arc(0f, 0f, hw, hh, 0f, 360f), closed = true))
             ShapeKind.LINE -> listOf(line(p(-1f, 0f), p(1f, 0f)))
             ShapeKind.ARROW -> arrow(p(-1f, 0f), p(1f, 0f))
+            ShapeKind.DOUBLE_ARROW -> arrow(p(-1f, 0f), p(1f, 0f)) + arrow(p(1f, 0f), p(-1f, 0f)).last()
 
             ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID, ShapeKind.HEXAGON ->
                 listOf(polygon(*nodes.toTypedArray()))
@@ -176,6 +178,9 @@ object ShapeOutlines {
                 listOf(ShapeOutline(listOf(round) + straight(listOf(round.last(), p(0f, 0f), round.first())), closed = true))
             }
             ShapeKind.ARC -> listOf(curve(arc(0f, 0f, hw, hh, own[0], own[1])))
+            ShapeKind.SEMICIRCLE -> arc(0f, hh, hw, 2 * hh, 180f, 360f).let { round ->
+                listOf(ShapeOutline(listOf(round, listOf(round.last(), round.first())), closed = true))
+            }
             ShapeKind.HEART -> {
                 val half = (0..36).map { i ->
                     val t = i * PI / 36

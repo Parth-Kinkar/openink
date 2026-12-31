@@ -31,7 +31,7 @@ internal object Flip {
             is ImageElement -> (at(turned) as ImageElement).copy(mirrored = !e.mirrored)
             is ShapeElement -> when (e.shape) {
                 // A line runs left to right in its box: pointing the other way is half a turn.
-                ShapeKind.LINE, ShapeKind.ARROW -> at(if (horizontal) 180f - e.rotation else -e.rotation)
+                in ShapeHandles.STRAIGHT -> at(if (horizontal) 180f - e.rotation else -e.rotation)
                 ShapeKind.RECTANGLE, ShapeKind.ELLIPSE -> at(-e.rotation)
                 else -> (at(turned) as ShapeElement).copy(mirrored = !e.mirrored)
             }

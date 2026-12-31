@@ -658,6 +658,15 @@ internal fun ShapeKindIcon(kind: ShapeKind, tint: Color, size: Dp = 20.dp) {
             ShapeKind.LINE -> drawLine(tint, Offset(s * 0.2f, s * 0.25f), Offset(s * 0.8f, s * 0.75f), line, cap = StrokeCap.Round)
             ShapeKind.RECTANGLE -> drawRoundRect(tint, Offset(s * 0.14f, s * 0.2f), Size(s * 0.72f, s * 0.6f), CornerRadius(1.5.dp.toPx()), style = Stroke(line))
             ShapeKind.ELLIPSE -> drawCircle(tint, s * 0.34f, style = Stroke(line))
+            // Smaller heads than on the page: those would meet in the middle.
+            ShapeKind.DOUBLE_ARROW -> {
+                val head = s * 0.17f
+                drawLine(tint, Offset(s * 0.12f, s / 2), Offset(s * 0.88f, s / 2), line, cap = StrokeCap.Round)
+                for (side in listOf(-head, head)) {
+                    drawLine(tint, Offset(s * 0.12f, s / 2), Offset(s * 0.12f + head, s / 2 + side), line, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(s * 0.88f, s / 2), Offset(s * 0.88f - head, s / 2 + side), line, cap = StrokeCap.Round)
+                }
+            }
             // Heads on two ends only: with four this small it looks like "move".
             ShapeKind.AXES_2D -> {
                 val x = s * 0.36f
@@ -698,21 +707,45 @@ private fun DrawScope.drawShapeKind(kind: ShapeKind, color: Color, hw: Float, hh
 /** Kinds that look right wider than high. */
 private val WideIcons = setOf(
     ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
-    ShapeKind.BLOCK_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE,
+    ShapeKind.BLOCK_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.SEMICIRCLE,
 )
 
 /** The shape kinds in the toolbar itself. */
 internal val QuickShapes = listOf(ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.RECTANGLE, ShapeKind.ELLIPSE)
 
-/** All shape kinds as the card shows them: flat ones, lines, solids, graphs, bubbles. */
-private val AllShapes = listOf(
+/** The toolbar's shapes: the usual four, then the one picked last from [AllShapes], if any. */
+internal fun shapesInBar(recent: ShapeKind?): List<ShapeKind> = (QuickShapes + listOfNotNull(recent)).distinct()
+
+/** The shape that stays in the bar after [picked]: one of the usual four doesn't push out the last other one. */
+internal fun recentShape(picked: ShapeKind, before: ShapeKind?): ShapeKind? = if (picked in QuickShapes) before else picked
+
+/** All shape kinds as the card and More shapes show them: flat ones, lines, solids, graphs, bubbles. */
+internal val AllShapes = listOf(
     ShapeKind.ELLIPSE, ShapeKind.TRIANGLE, ShapeKind.RECTANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
-    ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.BLOCK_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.POLYGON,
-    ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.STAR, ShapeKind.SPHERE, ShapeKind.CONE, ShapeKind.CYLINDER,
-    ShapeKind.CUBOID, ShapeKind.PYRAMID, ShapeKind.PRISM, ShapeKind.HEMISPHERES, ShapeKind.SINE, ShapeKind.COSINE,
-    ShapeKind.AXES_2D, ShapeKind.AXES, ShapeKind.PARABOLA, ShapeKind.CUBIC, ShapeKind.BRACE, ShapeKind.ARC, ShapeKind.HEART,
+    ShapeKind.BLOCK_ARROW, ShapeKind.POLYGON, ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.STAR, ShapeKind.HEART, ShapeKind.SEMICIRCLE,
+    ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.DOUBLE_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.BRACE, ShapeKind.ARC,
+    ShapeKind.SPHERE, ShapeKind.CONE, ShapeKind.CYLINDER, ShapeKind.CUBOID, ShapeKind.PYRAMID, ShapeKind.PRISM, ShapeKind.HEMISPHERES,
+    ShapeKind.SINE, ShapeKind.COSINE, ShapeKind.AXES_2D, ShapeKind.AXES, ShapeKind.PARABOLA, ShapeKind.CUBIC,
     ShapeKind.SPEECH_BOX, ShapeKind.SPEECH_BUBBLE, ShapeKind.THOUGHT,
 )
+
+/** The name of the picked shape and all kinds to pick from. */
+@Composable
+internal fun ShapeGrid(kind: ShapeKind, onKind: (ShapeKind) -> Unit) {
+    CardLabel(kind.label)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AllShapes.chunked(6).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { k ->
+                    CardTile(k == kind, Modifier.weight(1f).hoverName(k.label).semantics { contentDescription = k.label }, height = 44.dp, radius = 12.dp, onClick = { onKind(k) }) {
+                        ShapeKindIcon(k, if (k == kind) Oi.colors.onPrimarySoft else Oi.colors.text, 24.dp)
+                    }
+                }
+                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ShapesCardContent(
@@ -730,11 +763,15 @@ internal fun ShapesCardContent(
             val s = Stroke(w, cap = StrokeCap.Round, pathEffect = dashes)
             when (kind) {
                 ShapeKind.LINE -> drawLine(shown, Offset(w, size.height - w), Offset(size.width - w, w), w, cap = StrokeCap.Round, pathEffect = dashes)
-                ShapeKind.ARROW -> {
+                ShapeKind.ARROW, ShapeKind.DOUBLE_ARROW -> {
                     val y = size.height / 2
                     drawLine(shown, Offset(w, y), Offset(size.width - w, y), w, cap = StrokeCap.Round, pathEffect = dashes)
                     drawLine(shown, Offset(size.width - w, y), Offset(size.width - 22.dp.toPx(), y - 14.dp.toPx()), w, cap = StrokeCap.Round)
                     drawLine(shown, Offset(size.width - w, y), Offset(size.width - 22.dp.toPx(), y + 14.dp.toPx()), w, cap = StrokeCap.Round)
+                    if (kind == ShapeKind.DOUBLE_ARROW) {
+                        drawLine(shown, Offset(w, y), Offset(22.dp.toPx(), y - 14.dp.toPx()), w, cap = StrokeCap.Round)
+                        drawLine(shown, Offset(w, y), Offset(22.dp.toPx(), y + 14.dp.toPx()), w, cap = StrokeCap.Round)
+                    }
                 }
                 ShapeKind.RECTANGLE -> drawRoundRect(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(6.dp.toPx()), style = s)
                 ShapeKind.ELLIPSE -> drawOval(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = s)
@@ -742,19 +779,7 @@ internal fun ShapesCardContent(
             }
         }
     }
-    CardLabel(kind.label)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AllShapes.chunked(6).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { k ->
-                    CardTile(k == kind, Modifier.weight(1f).hoverName(k.label).semantics { contentDescription = k.label }, height = 44.dp, radius = 12.dp, onClick = { onKind(k) }) {
-                        ShapeKindIcon(k, if (k == kind) Oi.colors.onPrimarySoft else Oi.colors.text, 24.dp)
-                    }
-                }
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
+    ShapeGrid(kind, onKind)
     if (kind in ShapeOutlines.POINT_KINDS) {
         CardHint("Drag to draw the first line, then tap where each next point goes. Tap the last point again to finish.")
     }

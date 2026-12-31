@@ -69,7 +69,7 @@ is about 47 MB; AI models are separate, optional downloads.
   turns into a neat shape. Keep the pen down to size it; afterwards it can be changed like any other shape
 - **Insert space**: drag down to push everything below down, or up to close a gap, on pages and on the
   canvas. What no longer fits on a page goes to a new page right after it
-- **Shapes**: 34 of them in the shape tool's card: lines and arrows, flat shapes from triangle to heart, solids with their
+- **Shapes**: 36 of them under More shapes in the shape tool's bar: lines and arrows, flat shapes from triangle to heart, solids with their
   hidden edges dashed, sine, cosine, parabola and cubic curves, 2D and 3D axes, braces and speech bubbles. Curves, connected
   lines and polygons are drawn point by point: drag the first line, tap the next points, tap the last one again to finish.
   Any placed shape can be changed later: tap it and pull its dots (each ray of the axes, the ends, height and period of a
