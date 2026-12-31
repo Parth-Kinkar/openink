@@ -182,10 +182,6 @@ fun SelectionActionBar(
             surface.endImagePreview(commit = true)
         }
     }
-    fun copy() {
-        surface.copySelection()
-        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-    }
     val onlyImages = surface.selectionOnlyImages()
     fun closeSlider() {
         when (slider ?: return) {
@@ -352,14 +348,18 @@ fun SelectionActionBar(
                 GroupAction("Flip horizontally", Sym.SwapHoriz) { closeSlider(); surface.flipSelection(horizontal = true) },
                 GroupAction("Flip vertically", Sym.SwapVert) { closeSlider(); surface.flipSelection(horizontal = false) },
             ))
-            ContextSymButton(Sym.ContentCopy, "Copy") { closeSlider(); copy() }
+            ContextSymButton(Sym.ContentCopy, "Copy") {
+                closeSlider()
+                surface.copySelection()
+                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+            }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
 
             ContextDivider()
 
             MoreButton(
-                surface, MoreActions(aspect, onAspect, link?.onEdit ?: onLink, linked = link != null, onScreenshot, ::copy),
+                surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot),
                 aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), before = ::closeSlider,
             )
         }

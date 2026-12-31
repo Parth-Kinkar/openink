@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,14 +29,16 @@ import io.github.parthkinkar.openink.canvas.InkSurfaceView
 internal class MoreActions(
     val aspect: Boolean, val onAspect: (Boolean) -> Unit,
     /** Null hides it. */
-    val onLink: (() -> Unit)?, val linked: Boolean,
-    val onScreenshot: (() -> Unit)?, val onCopy: () -> Unit,
+    val onLink: (() -> Unit)? = null, val linked: Boolean = false,
+    val onScreenshot: (() -> Unit)? = null,
+    /** Null when the bar itself has copy, duplicate, delete, flip and the link: More then leaves them out. */
+    val onCopy: (() -> Unit)? = null,
 )
 
 private enum class MoreRow { ALIGN, ORDER, FLIP }
 
 /**
- * More: lining up, order, flipping, duplicating and deleting as a row of icons, the rest below. What
+ * More: lining up, order, flipping, duplicating and deleting as rows of icons, the rest below. What
  * it does is done to the selection; [act] makes that whatever this bar belongs to.
  */
 @Composable
@@ -44,40 +47,47 @@ internal fun MoreButton(surface: InkSurfaceView, actions: MoreActions, aligns: B
         var row by remember { mutableStateOf<MoreRow?>(null) }
         fun toggle(which: MoreRow) { row = if (row == which) null else which }
         fun run(action: () -> Unit) { close(); before(); act(action) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            MoreIcon("Align", row == MoreRow.ALIGN, aligns, { toggle(MoreRow.ALIGN) }) { AlignIcon(AlignTo.LEFT, it) }
-            MoreIcon("Order", row == MoreRow.ORDER, reorders, { toggle(MoreRow.ORDER) }) { OrderIcon(true, it) }
-            MoreIcon("Flip", row == MoreRow.FLIP, true, { toggle(MoreRow.FLIP) }) { FlipIcon(true, it) }
-            MoreIcon("Duplicate", onClick = { run { surface.duplicateSelection() } }) { SymIcon(Sym.ControlPointDuplicate, size = 20.dp, tint = it) }
-            MoreIcon("Delete", onClick = { run { surface.deleteSelection() } }) { SymIcon(Sym.Delete, size = 20.dp, tint = Oi.colors.danger) }
+        @Composable fun alignIcons() = MoreIcons { AlignTo.entries.forEach { to -> MoreIcon(to.label, size = 36, onClick = { run { surface.alignSelection(to) } }) { AlignIcon(to, it) } } }
+        @Composable fun orderIcons() = MoreIcons {
+            MoreIcon("Bring to front", onClick = { run { surface.reorderSelection(front = true) } }) { OrderIcon(true, it) }
+            MoreIcon("Send to back", onClick = { run { surface.reorderSelection(front = false) } }) { OrderIcon(false, it) }
         }
-        row?.let { open ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp)).background(Oi.colors.field),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                when (open) {
-                    MoreRow.ALIGN -> AlignTo.entries.forEach { to -> MoreIcon(to.label, size = 36, onClick = { run { surface.alignSelection(to) } }) { AlignIcon(to, it) } }
-                    MoreRow.ORDER -> {
-                        MoreIcon("Bring to front", onClick = { run { surface.reorderSelection(front = true) } }) { OrderIcon(true, it) }
-                        MoreIcon("Send to back", onClick = { run { surface.reorderSelection(front = false) } }) { OrderIcon(false, it) }
-                    }
-                    MoreRow.FLIP -> {
-                        MoreIcon("Flip horizontally", onClick = { run { surface.flipSelection(horizontal = true) } }) { FlipIcon(true, it) }
-                        MoreIcon("Flip vertically", onClick = { run { surface.flipSelection(horizontal = false) } }) { FlipIcon(false, it) }
-                    }
+        if (actions.onCopy == null) {
+            if (aligns) { OiMenuLabel("Align"); alignIcons() }
+            if (reorders) { OiMenuLabel("Order"); orderIcons() }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                MoreIcon("Align", row == MoreRow.ALIGN, aligns, { toggle(MoreRow.ALIGN) }) { AlignIcon(AlignTo.LEFT, it) }
+                MoreIcon("Order", row == MoreRow.ORDER, reorders, { toggle(MoreRow.ORDER) }) { OrderIcon(true, it) }
+                MoreIcon("Flip", row == MoreRow.FLIP, true, { toggle(MoreRow.FLIP) }) { FlipIcon(true, it) }
+                MoreIcon("Duplicate", onClick = { run { surface.duplicateSelection() } }) { SymIcon(Sym.ControlPointDuplicate, size = 20.dp, tint = it) }
+                MoreIcon("Delete", onClick = { run { surface.deleteSelection() } }) { SymIcon(Sym.Delete, size = 20.dp, tint = Oi.colors.danger) }
+            }
+            when (row) {
+                MoreRow.ALIGN -> alignIcons()
+                MoreRow.ORDER -> orderIcons()
+                MoreRow.FLIP -> MoreIcons {
+                    MoreIcon("Flip horizontally", onClick = { run { surface.flipSelection(horizontal = true) } }) { FlipIcon(true, it) }
+                    MoreIcon("Flip vertically", onClick = { run { surface.flipSelection(horizontal = false) } }) { FlipIcon(false, it) }
                 }
+                null -> {}
             }
         }
-        OiMenuDivider()
+        if (actions.onCopy != null || aligns || reorders) OiMenuDivider()
         OiMenuRow("Keep aspect ratio", selected = actions.aspect, onClick = { actions.onAspect(!actions.aspect) }) { AspectIcon(it) }
         OiMenuDivider()
-        OiMenuItem("Copy", Sym.ContentCopy, onClick = { run(actions.onCopy) })
+        actions.onCopy?.let { copy -> OiMenuItem("Copy", Sym.ContentCopy, onClick = { run(copy) }) }
         OiMenuItem("Cut", Sym.ContentCut, onClick = { run { surface.cutSelection() } })
         actions.onLink?.let { link -> OiMenuItem(if (actions.linked) "Edit link" else "Create a link", Sym.AddLink, onClick = { run(link) }) }
         actions.onScreenshot?.let { shot -> OiMenuItem("Screenshot", Sym.Screenshot, onClick = { run(shot) }) }
     }
 }
+
+@Composable
+private fun MoreIcons(icons: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp)).background(Oi.colors.field),
+    horizontalArrangement = Arrangement.SpaceEvenly, content = icons,
+)
 
 @Composable
 private fun MoreIcon(label: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit, size: Int = 42, icon: @Composable (Color) -> Unit) {
