@@ -14,6 +14,8 @@ data class TreeItem(val id: String, val name: String, val folder: Boolean, val s
  */
 interface FolderTree {
     val rootId: String
+    /** Android's gallery shows the pictures in this storage. */
+    val inGallery: Boolean get() = false
     /** Throws [FolderHidden] instead of an empty list when the storage hides what's in [folder]. */
     fun list(folder: String): List<TreeItem>
     /** Asks for one item by its name, without a list: this still works when the storage hides [parent]. */

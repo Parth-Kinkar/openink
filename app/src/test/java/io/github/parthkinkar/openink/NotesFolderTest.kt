@@ -37,7 +37,7 @@ class NotesFolderTest {
     private val base = Files.createTempDirectory("notes").toFile()
     @After fun clean() { base.deleteRecursively() }
 
-    private class DiskTree(val root: File, val canMove: Boolean = true) : FolderTree {
+    private class DiskTree(val root: File, val canMove: Boolean = true, override val inGallery: Boolean = false) : FolderTree {
         var writes = 0
         var failAfter = Int.MAX_VALUE
         var beforeRename: ((String) -> Unit)? = null
@@ -488,6 +488,42 @@ class NotesFolderTest {
         st.pdfCopies = true
         a.save(tree, st)
         assertTrue("School/Maths/Algebra.pdf" in tree.files())
+    }
+
+    @Test fun picturesStayOutOfTheGallery() {
+        val a = filled().apply { asset(two, "cat.jpg", "a cat") }
+        val st = state()
+        // A folder from before: its pictures are in the gallery.
+        a.save(newFolder(), st)
+        val tree = DiskTree(File(base, "picked"), inGallery = true)
+        val marks = { tree.files().filter { it.endsWith(".nomedia") }.map { File(it).parentFile!!.invariantSeparatorsPath } }
+        assertEquals(emptyList<String>(), marks())
+        a.save(tree, st)
+        assertEquals("not the PDF copies", listOf(data), marks())
+        val writes = tree.writes
+        a.save(tree, st)
+        assertEquals("only once", listOf(data), marks())
+        assertTrue("and nothing else for it", tree.writes - writes <= 1)
+        // Deleted notebooks take their pictures along, until the folder goes.
+        a.lib = a.lib.copy(notebooks = a.lib.notebooks.filter { it.id != two })
+        a.save(tree, st)
+        assertEquals(setOf(data, NotesFolderNames.DELETED), marks().toSet())
+        assertEquals(1, runBlocking { a.engine(tree).deleted() }.size)
+        a.time += 40 * 86_400_000L
+        a.save(tree, st)
+        assertFalse(File(tree.root, NotesFolderNames.DELETED).exists())
+        assertEquals(listOf(data), marks())
+    }
+
+    @Test fun notesAreSavedWhereTheMarkIsRefused() {
+        val disk = DiskTree(File(base, "picked").apply { mkdirs() }, inGallery = true)
+        val picky = object : FolderTree by disk {
+            override fun createFile(parent: String, name: String, write: (OutputStream) -> Unit) = if (name == ".nomedia") throw IOException("refused") else disk.createFile(parent, name, write)
+        }
+        val st = state()
+        filled().save(picky, st)
+        assertEquals(null, st.error)
+        assertTrue(st.lastSaved > 0 && disk.files().any { it.endsWith("notebook.openink") })
     }
 
     @Test fun deletedNotebooksStayThirtyDays() {

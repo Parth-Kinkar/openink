@@ -127,6 +127,8 @@ class NotesFolderEngine(
         val live = lib.notebooks.map { it.id }.toSet()
         for (id in st.notebooks.keys - live) { putAway(st, home, notebooks, id); persist() }
         removeOld(home)
+        keepOutOfGallery(data)
+        walker.child(home, DELETED)?.takeIf { it.folder }?.let { keepOutOfGallery(it.id) }
 
         val elements = takeInElements(st, data)
         if (elements) saveElements(st, data, full)
@@ -159,6 +161,15 @@ class NotesFolderEngine(
         st.error = pdfWarning
         persist()
         return waiting
+    }
+
+    /**
+     * The gallery would show every picture of the notes and the elements library. Android skips folders
+     * with this file in them, and looks through a folder again when it's put there.
+     */
+    private fun keepOutOfGallery(folder: String) {
+        if (!walker.tree.inGallery || walker.child(folder, NO_GALLERY) != null) return
+        try { walker.tree.createFile(folder, NO_GALLERY) {} } catch (e: IOException) { /* the notes are saved all the same */ }
     }
 
     private fun checkOwner(data: String) {
@@ -522,7 +533,7 @@ class NotesFolderEngine(
             val day = item.name.takeIf { item.folder && it.length > 10 && it[10] == ' ' }?.let { n -> runCatching { LocalDate.parse(n.take(10)) }.getOrNull() } ?: continue
             if (day.plusDays(KEEP_DAYS) < today() && walker.child(item.id, INFO) != null) walker.delete(deleted.id, item)
         }
-        if (walker.list(deleted.id).isEmpty()) walker.delete(home, deleted)
+        if (walker.list(deleted.id).all { it.name == NO_GALLERY }) walker.delete(home, deleted)
     }
 
     class DeletedNotebook(val entryId: String, val notebookId: String, val title: String, val deletedAt: Long)
@@ -700,7 +711,8 @@ class NotesFolderEngine(
         private const val TAKEN_IN = "elements taken in"
         private val EXTRAS = listOf(TASKS, GRAPH, ELEMENTS)
         private val COPY = Regex(Regex.escape(DATA) + " \\(\\d+\\)")
-        private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH, ELEMENTS, ELEMENT_FILES)
+        private const val NO_GALLERY = ".nomedia"
+        private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH, ELEMENTS, ELEMENT_FILES, NO_GALLERY)
         private const val INFO = "deleted.json"
         const val FORMAT = 1
         private const val UNNAMED = "Notebook without a name"

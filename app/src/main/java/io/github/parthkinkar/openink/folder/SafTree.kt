@@ -19,6 +19,7 @@ import java.io.OutputStream
  */
 class SafTree(private val resolver: ContentResolver, private val tree: Uri) : FolderTree {
     override val rootId: String = DocumentsContract.getTreeDocumentId(tree)
+    override val inGallery: Boolean = tree.authority == TABLET
 
     private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
     private fun idOf(uri: Uri?): String = DocumentsContract.getDocumentId(uri ?: throw IOException("The folder's storage refused"))
