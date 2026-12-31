@@ -394,27 +394,34 @@ object Tables {
             }
         }
         if (t.merges.isNotEmpty() || t.cells.any { it.borderArgb != null || it.borderWidth != null }) {
-            for (e in edges(t)) {
-                line.color = e.argb
-                line.strokeWidth = e.width
-                canvas.drawLine(e.x0, e.y0, e.x1, e.y1, line)
+            for ((look, lines) in edges(t).groupBy { it.own to it.argb }) fadedLines(canvas, box, look.second, lines.maxOf { it.width }) {
+                for (e in lines) {
+                    line.strokeWidth = e.width
+                    canvas.drawLine(e.x0, e.y0, e.x1, e.y1, line)
+                }
             }
             return
         }
-        line.color = t.borderArgb
-        // See-through lines would be darker where they cross: they're drawn solid and faded together.
+        fadedLines(canvas, box, t.borderArgb, maxOf(t.borderWidth, t.outerBorderWidth)) {
+            if (t.borderWidth > 0f) {
+                line.strokeWidth = t.borderWidth
+                for (i in 1 until t.cols) canvas.drawLine(cs[i], rs[0], cs[i], rs[t.rows], line)
+                for (i in 1 until t.rows) canvas.drawLine(cs[0], rs[i], cs[t.cols], rs[i], line)
+            }
+            if (t.outerBorderWidth > 0f) {
+                line.strokeWidth = t.outerBorderWidth
+                canvas.drawRect(box, line)
+            }
+        }
+    }
+
+    /** See-through lines would be darker where they cross: those [draw] draws with [line] are drawn solid and faded together. */
+    private inline fun fadedLines(canvas: Canvas, box: RectF, argb: Int, widest: Float, draw: () -> Unit) {
+        line.color = argb
         val clear = line.alpha
-        val faded = if (clear < 255) maxOf(t.borderWidth, t.outerBorderWidth).let { canvas.saveLayerAlpha(box.left - it, box.top - it, box.right + it, box.bottom + it, clear) } else null
+        val faded = if (clear < 255) canvas.saveLayerAlpha(box.left - widest, box.top - widest, box.right + widest, box.bottom + widest, clear) else null
         line.alpha = 255
-        if (t.borderWidth > 0f) {
-            line.strokeWidth = t.borderWidth
-            for (i in 1 until t.cols) canvas.drawLine(cs[i], rs[0], cs[i], rs[t.rows], line)
-            for (i in 1 until t.rows) canvas.drawLine(cs[0], rs[i], cs[t.cols], rs[i], line)
-        }
-        if (t.outerBorderWidth > 0f) {
-            line.strokeWidth = t.outerBorderWidth
-            canvas.drawRect(box, line)
-        }
+        draw()
         faded?.let(canvas::restoreToCount)
     }
 }
