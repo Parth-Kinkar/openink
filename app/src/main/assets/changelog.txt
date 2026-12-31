@@ -1,3 +1,17 @@
+# 2.28.0
+- Focus stats: tap Stats beside Focus in the library to see your focus time per day, week, month and notebook, with a streak and a calendar. You can set a daily goal, add time by hand and copy a summary
+- Text boxes: pull a side to make them wider or narrower, set the space between lines, words and letters, and let the text stand on the paper's lines. Tap a box with a finger to go on typing, whatever tool you hold
+- Fonts: add your own (.ttf, .otf), or pick from almost 2,000 free Google Fonts in Settings -> Fonts. Downloaded ones work offline
+- Hold to draw shapes: keep the pen still at the end of a rough circle, box, triangle or arrow and it turns neat. Made by SixEyedVixen on GitHub, thank you!
+- One colour picker for ink, shapes and tables: a grid, hex and RGB values, your last colours, and a dropper that takes a colour from the page. Lines and fills of shapes and tables can be see-through. Also by SixEyedVixen
+- Screenshot any part of a page: tap the screenshot button in the lasso's bar and draw around it. Copy or share it, with the paper or on a transparent background. Also by SixEyedVixen
+- Lasso -> More: line things up, bring them to the front or back, and stretch them freely. Also by SixEyedVixen
+- Pure black night mode now looks like a notebook with black paper, also by SixEyedVixen. Pictures of your notes taken in night mode are dark too
+- The bars of the eraser and the lasso have an icon for each kind of thing: tap to switch it on or off, hold for only that kind. Made by HarryPotter12 on GitHub, thank you!
+- Very full notes need less memory when you scroll through many pages
+- Fixed: links made in older versions no longer cover the writing at the edge of a page
+- If you sync, update all your devices: Openink 2.27.0 and older show text without your own fonts and spacing, and the 3D axes in their old form. They keep it that way if you edit the page there
+
 # 2.27.0
 - Shapes: 34 of them now, and you can change any shape after drawing it. Tap it and pull its dots, or change its colours, fill and lines. Dashed red lines show when it lines up with something. Made by SixEyedVixen on GitHub, thank you!
 - Link anything: pick ink, a shape or a picture with the lasso and link it to a page, a place, another notebook or a web address. Also by SixEyedVixen
