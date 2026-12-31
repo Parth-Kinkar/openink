@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import io.github.parthkinkar.openink.canvas.ShapeColours
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.LineStyle
@@ -754,10 +755,13 @@ internal fun ShapesCardContent(
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
-    fill: Int?, onFill: (Int?) -> Unit,
+    fill: Int?, border: Boolean, onColours: (ShapeColours) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
+    val closed = ShapeOutlines.fillable(kind)
+    val noBorder = closed && !border
+    val colours = ShapeColours(ShapeOutlines.strokeFor(kind, color.toArgb(), border), fill)
+    val shown = if (noBorder) Color.Transparent else color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
     val shownFill = ShapeOutlines.fillFor(kind, fill)?.let { Color(it).fillAt(night) }
     PreviewWell {
         Canvas(Modifier.size(104.dp, 64.dp)) {
@@ -795,9 +799,12 @@ internal fun ShapesCardContent(
     WidthBlock("Stroke width", WidthKind.SHAPE, presets, showPresets = false, onChange = onWidths)
     LineStyleTiles("Line type", lineStyle, onLineStyle)
     CardLabel("Colour")
-    CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
-    if (ShapeOutlines.fillable(kind)) {
-        CardColourBlock("Fill", fill?.let { Color(it) }, PaletteId.TABLE_FILL, none = true) { onFill(it?.toArgb()) }
+    CardColours(
+        palette, color.takeIf { !noBorder }, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId,
+        leading = if (closed) { { NoColourDot(selected = noBorder, label = "No border") { onColours(colours.withStroke(null)) } } } else null,
+    )
+    if (closed) {
+        CardColourBlock("Fill", fill?.let { Color(it) }, PaletteId.TABLE_FILL, none = true) { onColours(colours.withFill(it?.toArgb())) }
     }
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
 }
@@ -930,21 +937,24 @@ private fun argbOf(c: Color): Int = android.graphics.Color.argb((c.alpha * 255).
 
 /** "No colour": an empty ring crossed out (text background, table and shape fill). */
 @Composable
-internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, onClick: () -> Unit) {
+internal fun NoColourDot(selected: Boolean, size: Dp = 28.dp, label: String = "No colour", onClick: () -> Unit) {
     val c = Oi.colors
     val shape = CircleShape
     Box(
         Modifier.size(size).clip(shape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.5.dp, c.primary, shape) else Modifier)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "No colour" },
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(size * 0.78f)) {
-            val r = this.size.minDimension / 2 - 1.dp.toPx()
-            drawCircle(c.textMuted, r, style = Stroke(1.5.dp.toPx()))
-            drawLine(c.textMuted, Offset(center.x - r * 0.7f, center.y + r * 0.7f), Offset(center.x + r * 0.7f, center.y - r * 0.7f), 1.5.dp.toPx())
-        }
+    ) { NoColourIcon(c.textMuted, size * 0.78f) }
+}
+
+@Composable
+internal fun NoColourIcon(tint: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2 - 1.dp.toPx()
+        drawCircle(tint, r, style = Stroke(1.5.dp.toPx()))
+        drawLine(tint, Offset(center.x - r * 0.7f, center.y + r * 0.7f), Offset(center.x + r * 0.7f, center.y - r * 0.7f), 1.5.dp.toPx())
     }
 }
 

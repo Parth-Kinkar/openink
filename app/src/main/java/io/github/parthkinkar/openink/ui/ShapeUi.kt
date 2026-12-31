@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import io.github.parthkinkar.openink.canvas.ShapeColours
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.LineStyle
 import io.github.parthkinkar.openink.canvas.ShapeOutlines
@@ -34,22 +35,25 @@ internal fun LineStyle.dashes(width: Float): PathEffect? = when (this) {
 @Composable
 internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List<Color>, night: Boolean, more: MoreActions, onLasso: () -> Unit) {
     val style = LineStyle.entries.firstOrNull { it.name == shape.lineStyle } ?: LineStyle.SOLID
+    val closed = ShapeOutlines.fillable(shape.shape)
+    val noBorder = ShapeOutlines.borderless(shape)
+    fun ShapeElement.with(change: ShapeColours.() -> ShapeColours) = ShapeColours(strokeArgb, fillArgb).change().let { copy(strokeArgb = it.stroke, fillArgb = it.fill) }
     // Out of the way while a dot is being pulled.
     Box(Modifier.alpha(if (surface.draggingShape) 0.35f else 1f)) {
         ContextBar {
             ContextButton("Lasso the shape", onClick = onLasso) { tint -> SymIcon(Sym.LassoSelect, size = 20.dp, tint = tint) }
             ContextDivider()
-            ColourButton("Line colour", colors, current = shape.strokeArgb, night = night, onOpacity = { c, done ->
+            ColourButton("Line colour", colors, current = shape.strokeArgb.takeIf { !noBorder }, none = closed, night = night, onOpacity = { c, done ->
                 surface.previewEditedShape { it.copy(strokeArgb = c) }
                 if (done) surface.endShapePreview(commit = true)
-            }, onPick = { c -> if (c != null) surface.updateEditedShape { it.copy(strokeArgb = c) } }) {
-                Box(Modifier.size(20.dp).border(4.dp, Color(shape.strokeArgb).inkAt(night), CircleShape))
+            }, onPick = { c -> surface.updateEditedShape { it.with { withStroke(c) } } }) { tint ->
+                if (noBorder) NoColourIcon(tint, 20.dp) else Box(Modifier.size(20.dp).border(4.dp, Color(shape.strokeArgb).inkAt(night), CircleShape))
             }
-            if (ShapeOutlines.fillable(shape.shape)) {
+            if (closed) {
                 ColourButton("Fill colour", TableFills, current = shape.fillArgb, none = true, edit = PaletteId.TABLE_FILL, onOpacity = { c, done ->
-                    surface.previewEditedShape { it.copy(fillArgb = c) }
+                    surface.previewEditedShape { it.with { withFill(c) } }
                     if (done) surface.endShapePreview(commit = true)
-                }, onPick = { c -> surface.updateEditedShape { it.copy(fillArgb = c) } }) { tint ->
+                }, onPick = { c -> surface.updateEditedShape { it.with { withFill(c) } } }) { tint ->
                     val fill = shape.fillArgb
                     if (fill == null) SymIcon(Sym.FormatColorFill, size = 20.dp, tint = tint)
                     else Box(Modifier.size(20.dp).clip(CircleShape).background(Color(fill).fillAt(night)).border(1.dp, Oi.colors.outline, CircleShape))

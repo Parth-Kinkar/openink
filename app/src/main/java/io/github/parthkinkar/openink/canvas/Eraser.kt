@@ -152,7 +152,8 @@ object ObjectEraser {
             is io.github.parthkinkar.openink.model.StickyElement -> segmentNearBox(p, hw + r, hh + r)
             is io.github.parthkinkar.openink.model.ShapeElement -> {
                 val reach = r + e.strokeWidth / 2
-                when (e.shape) {
+                // Without a border, all there is to touch is the fill.
+                if (ShapeOutlines.borderless(e) && (ShapeOutlines.inside(e, p[0], p[1]) || ShapeOutlines.inside(e, p[2], p[3]))) true else when (e.shape) {
                     io.github.parthkinkar.openink.model.ShapeKind.LINE,
                     io.github.parthkinkar.openink.model.ShapeKind.ARROW -> segDist(p, -hw, 0f, hw, 0f) <= reach
                     io.github.parthkinkar.openink.model.ShapeKind.RECTANGLE -> if (e.cornerRadius > 0f) onOutline(e, p, reach) else

@@ -24,6 +24,8 @@ object ObjectErasing {
 
     /** The shape's outline as ink strokes (an arrow is two: the line and its head), of the moment it was drawn. */
     fun shapeAsInk(e: ShapeElement): List<Stroke> {
+        // Only a fill: it has no line that could stay.
+        if (ShapeOutlines.borderless(e)) return emptyList()
         val hw = e.width / 2
         val hh = e.height / 2
         val rounded = e.shape == ShapeKind.RECTANGLE && e.cornerRadius > 0f

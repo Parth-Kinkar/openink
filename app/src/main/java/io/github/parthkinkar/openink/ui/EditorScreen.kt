@@ -108,6 +108,7 @@ import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.InkClipboard
 import io.github.parthkinkar.openink.canvas.FastScroll
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.canvas.ShapeOutlines
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.PdfPageRenderer
 import io.github.parthkinkar.openink.canvas.NightMode
@@ -178,6 +179,8 @@ private object ToolMemory {
     var shapeLineStyle = LineStyle.SOLID
     /** The fill new shapes start with; null = none. */
     var shapeFill: Int? = null
+    /** Whether new closed shapes get a border. */
+    var shapeBorder = true
     var penType = PenType.BALLPOINT
     var nibAngle = NibAngle.DEFAULT
     /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
@@ -238,6 +241,7 @@ private object ToolMemory {
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
         shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
         shapeFill = if (o.has("shapeFill")) o.getInt("shapeFill") else null
+        shapeBorder = shapeFill == null || o.optBoolean("shapeBorder", true)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
         nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
         o.optJSONObject("penPressures")?.let { p ->
@@ -324,7 +328,7 @@ private object ToolMemory {
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
-        .apply { shapeFill?.let { put("shapeFill", it) } }
+        .put("shapeBorder", shapeBorder).apply { shapeFill?.let { put("shapeFill", it) } }
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -386,6 +390,7 @@ class EditorTools(saved: String) {
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
     var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
     var shapeFill by mutableStateOf(ToolMemory.shapeFill)
+    var shapeBorder by mutableStateOf(ToolMemory.shapeBorder)
     var penType by mutableStateOf(ToolMemory.penType)
     var nibAngle by mutableStateOf(ToolMemory.nibAngle)
     var penPressures by mutableStateOf(ToolMemory.penPressures)
@@ -483,6 +488,7 @@ fun EditorScreen(
     var lineStyle by tools::lineStyle
     var shapeLineStyle by tools::shapeLineStyle
     var shapeFill by tools::shapeFill
+    var shapeBorder by tools::shapeBorder
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
     fun penSpec(type: PenType) = PenSpec(
         type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
@@ -1348,7 +1354,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1368,6 +1374,7 @@ fun EditorScreen(
             ToolMemory.lineStyle = lineStyle
             ToolMemory.shapeLineStyle = shapeLineStyle
             ToolMemory.shapeFill = shapeFill
+            ToolMemory.shapeBorder = shapeBorder
             ToolMemory.penType = penType
             ToolMemory.nibAngle = nibAngle
             ToolMemory.penPressures = penPressures
@@ -1399,6 +1406,7 @@ fun EditorScreen(
         surface.shapeKind = shapeKind
         surface.shapeLineStyle = shapeLineStyle
         surface.shapeFillArgb = shapeFill
+        surface.shapeBorder = shapeBorder
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
@@ -1729,7 +1737,11 @@ fun EditorScreen(
     /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
     fun toolbarStateFor(shown: Tool, rulerBar: Boolean) = ToolbarState(
         tool = shown, onTool = { if (it == Tool.TEXT) textReturn = null; tool = it }, penErasing = penErasing,
-        color = colors.getValue(colorKindOf(shown)), onColor = { colors = colors + (colorKindOf(shown) to it) }, palette = palette, paletteId = paletteId,
+        color = colors.getValue(colorKindOf(shown)), onColor = {
+            colors = colors + (colorKindOf(shown) to it)
+            // Picking a colour for the border is asking for one.
+            if (colorKindOf(shown) == WidthKind.SHAPE && ShapeOutlines.fillable(shapeKind)) shapeBorder = true
+        }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
         nibAngle = nibAngle, onNibAngle = { nibAngle = it },
@@ -1782,7 +1794,7 @@ fun EditorScreen(
         },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it; recentShape = recentShape(it, recentShape) }, recentShape = recentShape,
         shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
-        shapeFill = shapeFill, onShapeFill = { shapeFill = it },
+        shapeFill = shapeFill, shapeBorder = shapeBorder, onShapeColours = { shapeFill = it.fill; shapeBorder = it.border },
         textStyle = textStyle,
         onTextStyle = ::changeTextStyle,
         onTextChecklist = if (textEditing == null) null else ({

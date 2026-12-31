@@ -76,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.parthkinkar.openink.canvas.ShapeOutlines
+import io.github.parthkinkar.openink.canvas.ShapeColours
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
@@ -616,7 +618,7 @@ internal class ToolbarState(
     /** The last one picked that isn't among [QuickShapes]; it stays in the bar. */
     val recentShape: ShapeKind?,
     val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
-    val shapeFill: Int?, val onShapeFill: (Int?) -> Unit,
+    val shapeFill: Int?, val shapeBorder: Boolean, val onShapeColours: (ShapeColours) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
     /** Checkbox lines for the text box being typed in (null when none is open). */
     val onTextChecklist: (() -> Unit)? = null, val textChecklist: Boolean = false,
@@ -930,8 +932,10 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
     @Composable
     fun colours(limit: Int = Int.MAX_VALUE) {
         // While editing, every colour shows (the text bar normally shows the first 3).
-        PaletteItems(inkEdit, current, pick, size = 30.dp, dot = 18.dp, night = night, limit = limit) {
-            ColorWheelButton(current.inkAt(night), custom = current !in palette.take(limit)) { pickingColor = true }
+        // No colour is picked while new shapes have no border.
+        val picked = current.takeIf { tool != Tool.SHAPE || shapeBorder || !ShapeOutlines.fillable(shapeKind) }
+        PaletteItems(inkEdit, picked, pick, size = 30.dp, dot = 18.dp, night = night, limit = limit) {
+            ColorWheelButton(current.inkAt(night), custom = picked != null && picked !in palette.take(limit)) { pickingColor = true }
         }
     }
 
@@ -967,7 +971,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                 tune("Shapes", Sym.Category) {
                     ShapesCardContent(
                         shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE), { onWidths(WidthKind.SHAPE, it) },
-                        shapeLineStyle, onShapeLineStyle, shapeFill, onShapeFill,
+                        shapeLineStyle, onShapeLineStyle, shapeFill, shapeBorder, onShapeColours,
                     )
                 }
             }

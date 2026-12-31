@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.canvas.ObjectErasing
+import io.github.parthkinkar.openink.canvas.ShapeColours
 import io.github.parthkinkar.openink.canvas.Flip
 import io.github.parthkinkar.openink.canvas.ObjectEraser
 import io.github.parthkinkar.openink.canvas.ShapeHandles
@@ -156,5 +158,36 @@ class ShapesTest {
         val arrow = shape(ShapeKind.DOUBLE_ARROW).copy(strokeWidth = 5f) // heads 20 long, 12 to each side
         for (x in listOf(80f, 120f)) assertTrue("the head at $x", ObjectEraser.touches(arrow, x, 188f, x + 1f, 188f, 1f))
         assertFalse("beside the shaft", ObjectEraser.touches(arrow, 100f, 188f, 101f, 188f, 1f))
+    }
+
+    @Test fun borderOrFillAlwaysStays() {
+        val red = 0xFFE03131.toInt()
+        val yellow = 0xFFFFF3BF.toInt()
+        val lines = ShapeColours(red, null)
+        assertEquals("the fill takes the border's colour", ShapeColours(red and 0xFFFFFF, red), lines.withStroke(null))
+        assertEquals("a fill that's there is kept", yellow, ShapeColours(red, yellow).withStroke(null).fill)
+        val bare = ShapeColours(red, yellow).withStroke(null)
+        assertFalse(bare.border)
+        assertEquals("without the fill the border is back", lines, bare.withFill(null))
+        assertTrue("also with one nobody can see", bare.withFill(yellow and 0xFFFFFF).border)
+        assertFalse(bare.withFill(red).border)
+        assertEquals(lines, lines.withFill(yellow).withFill(null))
+    }
+
+    @Test fun onlyClosedShapesGoWithoutABorder() {
+        for (kind in ShapeKind.entries) {
+            val e = shape(kind).copy(strokeArgb = ShapeOutlines.strokeFor(kind, 0xFFE03131.toInt(), border = false), fillArgb = 0xFFFFF3BF.toInt())
+            assertEquals("$kind", ShapeOutlines.fillable(kind), ShapeOutlines.borderless(e))
+            assertFalse("$kind", ShapeOutlines.borderless(e.copy(strokeArgb = 0xFFE03131.toInt())))
+        }
+    }
+
+    @Test fun aShapeWithoutABorderIsTouchedAnywhereInside() {
+        val e = shape(ShapeKind.ELLIPSE).copy(cx = 50f, cy = 50f, width = 80f, height = 40f, strokeArgb = 0x00E03131, fillArgb = 0xFFFFF3BF.toInt())
+        fun touched(e: ShapeElement, x: Float, y: Float) = ObjectEraser.touches(e, x, y, x, y, 1f)
+        assertTrue(touched(e, 50f, 50f))
+        assertFalse("the corner of its box", touched(e, 12f, 32f))
+        assertFalse("with a border only that counts", touched(e.copy(strokeArgb = 0xFFE03131.toInt()), 50f, 50f))
+        assertTrue("nothing is left as ink", ObjectErasing.shapeAsInk(e).isEmpty())
     }
 }

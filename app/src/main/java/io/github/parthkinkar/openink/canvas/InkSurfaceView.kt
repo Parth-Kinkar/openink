@@ -6730,6 +6730,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var shapeWidthPt = 2f
     var shapeLineStyle = LineStyle.SOLID
     var shapeFillArgb: Int? = null
+    var shapeBorder = true
 
     /**
      * Text tool: a tap or a drag on the page. [docLeft]/[docTop] = where the box starts,
@@ -6787,7 +6788,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val box = ShapeOutlines.fit(shapeKind, all)
         return ShapeElement(
             old?.id ?: newId(), box.cx, box.cy, box.width, box.height, 0f, shapeKind,
-            old?.strokeArgb ?: shapeColorArgb, old?.strokeWidth ?: shapeWidthPt,
+            old?.strokeArgb ?: ShapeOutlines.strokeFor(shapeKind, shapeColorArgb, shapeBorder), old?.strokeWidth ?: shapeWidthPt,
             if (old != null) old.fillArgb else ShapeOutlines.fillFor(shapeKind, shapeFillArgb),
             old?.lineStyle ?: shapeLineStyle.name, points = box.points,
         )
@@ -7343,7 +7344,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             )
             else -> ShapeElement(
                 newId(), cx, cy, abs(dx).coerceAtLeast(1f), abs(dy).coerceAtLeast(1f), 0f,
-                shapeKind, shapeColorArgb, shapeWidthPt, ShapeOutlines.fillFor(shapeKind, shapeFillArgb), lineStyle = shapeLineStyle.name,
+                shapeKind, ShapeOutlines.strokeFor(shapeKind, shapeColorArgb, shapeBorder), shapeWidthPt, ShapeOutlines.fillFor(shapeKind, shapeFillArgb), lineStyle = shapeLineStyle.name,
             )
         }
     }
