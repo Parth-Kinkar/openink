@@ -27,6 +27,10 @@ object LayerStore {
         return runCatching { decode(file.readText()) }.getOrDefault(default)
     }
 
+    /** Used by generated-PDF sync so an older, unfiltered copy isn't mistaken for a current one. */
+    fun hiddenLayerIds(notebookDir: File): Set<String> =
+        read(notebookDir).layers.filterNot { it.visible }.mapTo(HashSet()) { it.id }
+
     /** Omit metadata entirely for an ordinary Notes-only notebook (including new/legacy notes). */
     fun write(notebookDir: File, registry: LayerRegistry) {
         val file = File(notebookDir, FILE_NAME)

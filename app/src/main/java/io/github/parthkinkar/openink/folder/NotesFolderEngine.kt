@@ -1,10 +1,13 @@
 package io.github.parthkinkar.openink.folder
 
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.folder.NotesFolderNames.DATA
 import io.github.parthkinkar.openink.folder.NotesFolderNames.DELETED
 import io.github.parthkinkar.openink.folder.NotesFolderState.Saved
+import io.github.parthkinkar.openink.model.LayerRegistry
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.newId
+import io.github.parthkinkar.openink.storage.LayerStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.storage.NotebookZip
@@ -15,6 +18,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -27,7 +32,7 @@ interface NotesSource {
     /** Zips the notebook's own files, after any save that's under way. */
     suspend fun zip(id: String, to: File, about: String)
     /** Draws the PDF copy; false when the notebook can't be exported. */
-    suspend fun pdf(id: String, to: File): Boolean
+    suspend fun pdf(id: String, to: File, layers: LayerRegistry): Boolean
     /** Being written in right now: its PDF copy waits. */
     fun writing(meta: NotebookMeta): Boolean
     /** A recording is being made: its sound file isn't finished. */
@@ -72,6 +77,7 @@ class NotesFolderEngine(
 ) {
     private val walker = TreeWalker(tree)
     private val rootId = tree.rootId
+    private var pdfWarning: String? = null
 
     // ---- Finding our place -------------------------------------------------------------------
 
@@ -96,6 +102,7 @@ class NotesFolderEngine(
      * behind. Returns whether PDF copies wait for the user to stop writing.
      */
     suspend fun save(st: NotesFolderState, full: Boolean, persist: () -> Unit, progress: (done: Int, total: Int) -> Unit = { _, _ -> }): Boolean {
+        pdfWarning = null
         temp.mkdirs()
         temp.listFiles()?.forEach { it.delete() }
         val home = home(make = true)!!
@@ -127,7 +134,7 @@ class NotesFolderEngine(
         val places = NotesFolderNames.plan(lib)
         val byNewest = lib.notebooks.sortedByDescending { it.modifiedAt }
         val work = byNewest.filter { full || needsSaving(st, notebooks, it) }
-        val pdfWork = if (st.pdfCopies) byNewest.filter { m -> m in work || st.notebooks[m.id]?.let { it.pdfOf != it.modifiedAt } == true } else emptyList()
+        val pdfWork = if (st.pdfCopies) byNewest.filter { m -> m in work || st.notebooks[m.id]?.let { pdfBehind(m.id, it) } == true } else emptyList()
         val total = work.size + pdfWork.size
         var done = 0
         progress(0, total)
@@ -149,7 +156,7 @@ class NotesFolderEngine(
         // Only now: the folder in use has everything, so the copies aren't needed.
         if (full || st.copies < 0) try { st.copies = oldCopies()?.items?.size ?: 0 } catch (e: FolderHidden) { /* the next run */ }
         st.lastSaved = now()
-        st.error = null
+        st.error = pdfWarning
         persist()
         return waiting
     }
@@ -209,6 +216,10 @@ class NotesFolderEngine(
         LibraryRepository.toJson(LibraryRepository.State(lib.pathTo(meta.folderId), listOf(meta), tags = lib.tagsOf(meta.tags)))
             .apply { remove("rev") }.put("files", JSONArray(files.sorted())).toString()
 
+    /** An app-generated visual copy from an older version can't be trusted with hidden layers. */
+    private fun pdfBehind(id: String, known: Saved) = known.pdfOf != known.modifiedAt ||
+        known.pdfHiddenLayers != LayerStore.hiddenLayerIds(source.notebookDir(id))
+
     /** Draws, moves, renames or removes the PDF copy. True: it's behind, but has to wait. */
     private suspend fun placePdf(st: NotesFolderState, home: String, meta: NotebookMeta, place: List<String>, full: Boolean): Boolean {
         val known = st.notebooks[meta.id] ?: return false
@@ -217,13 +228,25 @@ class NotesFolderEngine(
         var old = oldParent?.let { walker.child(it, oldPath.last()) }
         if (!st.pdfCopies) {
             if (old != null) walker.delete(oldParent!!, old)
-            if (known.pdf != null || known.pdfOf != -1L) st.notebooks[meta.id] = known.copy(pdf = null, pdfWanted = null, pdfOf = -1)
+            if (known.pdf != null || known.pdfOf != -1L) st.notebooks[meta.id] = known.copy(pdf = null, pdfWanted = null, pdfOf = -1, pdfHiddenLayers = emptySet(), pdfFingerprint = null)
             return false
         }
         val wanted = place.joinToString("/")
-        val behind = known.pdfOf != known.modifiedAt || (known.pdf != null && old == null)
+        val layerVersion = PendingLayerReads.version(meta.id)
+        if (PendingLayerReads.pending(meta.id)) return true
+        val layers = LayerStore.read(source.notebookDir(meta.id))
+        fun layersStillCurrent() = !PendingLayerReads.pending(meta.id) &&
+            PendingLayerReads.version(meta.id) == layerVersion &&
+            LayerStore.read(source.notebookDir(meta.id)) == layers
+        val hidden = layers.layers.filterNot { it.visible }.mapTo(HashSet()) { it.id }
+        fun privacyFenceChanged() = PendingLayerReads.pending(meta.id) ||
+            PendingLayerReads.version(meta.id) != layerVersion ||
+            LayerStore.hiddenLayerIds(source.notebookDir(meta.id)) != hidden
+        val newlyHidden = !known.pdfHiddenLayers.containsAll(hidden)
+        val behind = known.pdfOf != known.modifiedAt || known.pdfHiddenLayers != hidden || (known.pdf != null && old == null)
         if (!behind && (known.pdf == null || known.pdfWanted == wanted)) return false
-        val wait = behind && !full && source.writing(meta)
+        // Don't leave a newly hidden layer in an outdated visual copy while the user writes.
+        val wait = behind && !newlyHidden && !full && source.writing(meta)
         if (old == null && wait) return true
 
         var parent = home
@@ -252,13 +275,74 @@ class NotesFolderEngine(
         if (!behind) return false
         if (wait) return true
         val pdf = File(temp, "${meta.id}.pdf")
-        if (source.pdf(meta.id, pdf)) {
-            val to = name ?: walker.freeName(parent, place.last().removeSuffix(".pdf"), ".pdf")
-            walker.write(parent, to, pdf.length()) { out -> pdf.inputStream().use { it.copyTo(out) } }
-            st.notebooks[meta.id] = known.copy(pdf = at(to), pdfWanted = wanted, pdfOf = known.modifiedAt)
-        } else st.notebooks[meta.id] = st.notebooks.getValue(meta.id).copy(pdfOf = known.modifiedAt) // not tried again until it changes
-        pdf.delete()
+        try {
+            val drawn = source.pdf(meta.id, pdf, layers)
+            // A newer hide/restore can be queued while the PDF is rendering. Never publish
+            // or mark a copy current under a different visibility decision.
+            if (!layersStillCurrent()) return true
+            if (drawn) {
+                val to = name ?: walker.freeName(parent, place.last().removeSuffix(".pdf"), ".pdf")
+                val fingerprint = pdf.inputStream().use(::pdfFingerprint)
+                if (!layersStillCurrent()) return true
+                val written = walker.write(parent, to, pdf.length()) { out -> pdf.inputStream().use { it.copyTo(out) } }
+                // SAF publication can take time too. Never claim an obsolete snapshot as
+                // current; remove only the exact generated bytes just written, then retry.
+                if (!layersStillCurrent()) {
+                    st.notebooks[meta.id] = if (privacyFenceChanged()) {
+                        removeMatchingPdf(parent, written, fingerprint)
+                        known.copy(pdf = null, pdfWanted = null, pdfOf = -1, pdfHiddenLayers = emptySet(), pdfFingerprint = null)
+                    } else {
+                        // A rename/lock/order-only change can simply wait for redraw.
+                        known.copy(pdf = at(to), pdfWanted = wanted, pdfOf = -1, pdfHiddenLayers = hidden, pdfFingerprint = fingerprint)
+                    }
+                    return true
+                }
+                st.notebooks[meta.id] = known.copy(pdf = at(to), pdfWanted = wanted, pdfOf = known.modifiedAt,
+                    pdfHiddenLayers = hidden, pdfFingerprint = fingerprint)
+            } else if (hidden.isNotEmpty() || LayerStore.hiddenLayerIds(source.notebookDir(meta.id)).isNotEmpty()) {
+                // Rendering failed. The editable ZIP is already saved, but the previous visual
+                // copy may display now-hidden ink. Remove only the tracked generated PDF, then
+                // retry (nothing under the data folder or in the original document is removed).
+                val current = st.notebooks.getValue(meta.id)
+                // If an old record doesn't carry a fingerprint or the file was changed,
+                // preserve those unverified bytes. A later export gets a different name.
+                current.pdf?.split('/')?.let { path ->
+                    val from = if (path.size == 1) home else walker.find(home, path.dropLast(1))?.id
+                    if (from != null) walker.child(from, path.last())?.takeIf { !it.folder }?.let {
+                        removeMatchingPdf(from, it, current.pdfFingerprint)
+                    }
+                }
+                st.notebooks[meta.id] = current.copy(pdf = null, pdfWanted = null, pdfOf = -1, pdfHiddenLayers = emptySet(), pdfFingerprint = null)
+                return true
+            } else {
+                st.notebooks[meta.id] = st.notebooks.getValue(meta.id).copy(pdfOf = known.modifiedAt) // not tried again until it changes
+            }
+        } finally {
+            pdf.delete()
+        }
         return false
+    }
+
+    private fun pdfFingerprint(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count > 0) digest.update(buffer, 0, count)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Never delete a user-replaced or legacy-unverified file in a failed export cleanup. */
+    private fun removeMatchingPdf(parent: String, item: TreeItem, expected: String?) {
+        val fingerprint = if (expected == null) null else try {
+            walker.tree.read(item.id).use(::pdfFingerprint)
+        } catch (_: IOException) {
+            null // unavailable/changed; preserve it
+        }
+        if (fingerprint != null && fingerprint == expected) walker.delete(parent, item)
+        else pdfWarning = "An earlier PDF copy couldn't be verified and was kept. It may show old annotations."
     }
 
     /** Removes folders made for PDF copies that are empty now. */

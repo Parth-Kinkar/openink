@@ -7,6 +7,8 @@ import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.LinkMarks
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
+import io.github.parthkinkar.openink.canvas.readVisibilityKey
 import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.PageTemplate
@@ -51,14 +53,19 @@ class EditorSession(
     /** A layer-related save failed. True when a retry was scheduled while this editor is open. */
     var onLayerSaveFailed: (Boolean) -> Unit = {}
     private var loadingLayers = false
+    private val readVisibility = LayerReadVisibilityRevision()
+    private var pendingReadToken: Long? = null
+    private var readDirty = false
     private var thumbnailDirty = false
     private var pending: Job? = null
 
     /** Loads the notebook from disk (on the disk thread) into [surface]. */
     suspend fun load() {
+        val pendingAtLoad = PendingLayerReads.token(notebookId)
         val (info, layers) = withContext(DiskDispatcher) { store.readInfo(notebookId) to store.readLayers(notebookId) }
         // Resolve layer membership before any content or input reaches the surface. Loading is not an edit.
         loadingLayers = true
+        readVisibility.reset(layers.readVisibilityKey())
         try {
             surface.setLayerState(layers, NOTES_LAYER_ID)
         } finally {
@@ -80,9 +87,19 @@ class EditorSession(
                 s.setContent(info.style, tiles)
             }
         }
+        PendingLayerReads.recoveredRegistry(notebookId, readVisibility.key, pendingAtLoad)
+    }
+
+    /** Layer membership can also change in a region-only save (e.g. Undo of Move). */
+    private fun protectReadOfEdits() {
+        if (readVisibility.key.isNotEmpty() && !readDirty) {
+            pendingReadToken = PendingLayerReads.begin(notebookId, readVisibility.key)
+            readDirty = true
+        }
     }
 
     fun regionModified(key: String) {
+        protectReadOfEdits()
         dirtyRegions += key
         // A page notebook's thumbnail shows its first page only.
         if ((surface as? PagedCanvasView)?.isCover(key) != false) thumbnailDirty = true
@@ -90,18 +107,27 @@ class EditorSession(
     }
 
     fun structureChanged() {
+        protectReadOfEdits()
         structureDirty = true
         thumbnailDirty = true
         schedule()
     }
 
-    /** The registry is notebook-wide; a change without any changed ink still needs saving. */
-    fun layersChanged() {
-        if (loadingLayers) return
+    /** The registry is notebook-wide; a change without any changed ink still needs saving.
+     * Return true only when the visible text projection changed, not for rename/lock/reorder. */
+    fun layersChanged(): Boolean {
+        if (loadingLayers) return false
+        val key = surface.layerRegistry.readVisibilityKey()
+        val visibilityChanged = readVisibility.update(key)
+        if (visibilityChanged) {
+            pendingReadToken = PendingLayerReads.begin(notebookId, key)
+            readDirty = true
+        }
         layerSaves.changed()
         layerRetryCount = 0
         thumbnailDirty = true
         schedule()
+        return visibilityChanged
     }
 
     /** A kept tab can resume a failed save when it is opened again. Don't replay a closed
@@ -136,9 +162,10 @@ class EditorSession(
         // Keep including the registry while an earlier registry write is unconfirmed. This
         // lets a newer queued region save recover even if the previous definition write failed.
         val layers = surface.layerRegistry.takeIf { layerRevision != null }
+        val readToken = pendingReadToken.takeIf { readDirty }
         val footprint = inFlight.current(
             LayerSaveFootprint(dirtyRegions.toSet(), structureDirty, thumbnailDirty),
-            registryUnconfirmed = layerRevision != null,
+            registryUnconfirmed = layerRevision != null || readToken != null,
         )
         val savedDirtyRegions = footprint.regions
         val savedStructureDirty = footprint.structure
@@ -176,6 +203,7 @@ class EditorSession(
         }
         val saveId = inFlight.queued(footprint)
         dirtyRegions.clear()
+        readDirty = false
         structureDirty = false
         thumbnailDirty = false
 
@@ -196,11 +224,13 @@ class EditorSession(
                     inFlight.done(saveId)
                     // An earlier ordinary region job can fail while a registry change is
                     // now pending. Treat that as part of the same outstanding layer save.
-                    if (layerRevision == null && layerSaves.capture() == null) return@withContext false
+                    if (layerRevision == null && layerSaves.capture() == null && readToken == null) return@withContext false
                     Log.e("OpeninkLayers", "Couldn't save layer changes", failure)
                     // Mark the *keys*, not the snapshots, dirty again; the next flush must
                     // capture current geometry and registry, never overwrite later edits.
                     dirtyRegions += savedDirtyRegions
+                    // Retry includes the newest outstanding read fence, not a stale snapshot.
+                    if (pendingReadToken != null) readDirty = true
                     structureDirty = structureDirty || savedStructureDirty
                     thumbnailDirty = thumbnailDirty || savedThumbnailDirty
                     // Revision remains unconfirmed. Retry once while this editor is open;
@@ -220,6 +250,10 @@ class EditorSession(
             withContext(Dispatchers.Main) {
                 inFlight.done(saveId)
                 layerSaves.persisted(layerRevision)
+                if (readToken != null) {
+                    PendingLayerReads.saved(notebookId, readToken)
+                    if (pendingReadToken == readToken) pendingReadToken = null
+                }
                 if (layerSaves.capture() == null) layerRetryCount = 0
                 notesOf?.let { library.addSideNotes(notebookId, it, nightMode) }
                 library.markModified(notebookId)

@@ -49,6 +49,7 @@ class SearchStore(private val dir: File) {
     /** Changes whenever the notebook's index does (0 = none yet). */
     fun stamp(id: String): Long = file(id).lastModified()
 
+    @Synchronized
     fun read(id: String): NotebookIndex {
         val file = file(id)
         if (!file.exists()) return emptyMap()
@@ -59,9 +60,19 @@ class SearchStore(private val dir: File) {
         return index
     }
 
+    @Synchronized
     fun write(id: String, index: NotebookIndex) {
         dir.mkdirs()
         writeAtomically(file(id)) { it.write(toJson(index).toString().toByteArray()) }
+        cache.remove(id)
+    }
+
+    /** A synced/imported replacement may reuse an existing notebook id. Do not keep its
+     * previous recognized text on disk or in the in-memory cache. */
+    @Synchronized
+    fun invalidate(id: String) {
+        val file = file(id)
+        check(!file.exists() || file.delete()) { "Could not invalidate old search index" }
         cache.remove(id)
     }
 

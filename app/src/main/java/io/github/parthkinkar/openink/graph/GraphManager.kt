@@ -5,6 +5,8 @@ import io.github.parthkinkar.openink.ai.AiManager
 import io.github.parthkinkar.openink.ai.CANVAS_REGION
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.LayerPolicy
+import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
@@ -15,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,11 +63,18 @@ class GraphManager(
         return pages
     }
 
+    init {
+        scope.launch {
+            PendingLayerReads.versions.collect { _snapshot.value = null }
+        }
+    }
+
     /** Reads what changed since the last time. */
     suspend fun refresh() = refreshing.withLock {
         val all = library.state.value.let { s -> s.notebooks.filterNot { s.isLocked(it.id) } }
         val ids = all.map { it.id }.toSet()
-        _snapshot.value = withContext(Dispatchers.IO) {
+        val generation = PendingLayerReads.versions.value
+        val built = withContext(Dispatchers.IO) {
             terms.keys.retainAll(ids)
             val pages = all.associate { it.id to pageIds(it.id) }
             val found = all.flatMap { coroutineContext.ensureActive(); links.of(it.id) }
@@ -78,6 +88,8 @@ class GraphManager(
             }
             Snapshot(found, pages, KeyTerms.shared(noteTerms))
         }
+        // The derived graph cannot be republished after a hide/import invalidated it.
+        _snapshot.value = built.takeIf { PendingLayerReads.versions.value == generation }
     }
 
     private fun readTerms(id: String, kind: NotebookKind, order: List<String>): NoteTerms {
@@ -90,16 +102,19 @@ class GraphManager(
     suspend fun addLinkTo(fromId: String, toId: String, toPageId: String?): Boolean {
         val ok = withContext(DiskDispatcher) {
             runCatching {
+                check(!PendingLayerReads.pending(fromId))
+                val policy = LayerPolicy(notebooks.readLayers(fromId))
+                val layer = checkNotNull(policy.activeWritable)
                 val info = notebooks.readInfo(fromId)
                 val first = info.pages.firstOrNull()
                 val size = 20f
                 val right = first?.style?.width?.minus(14f) ?: 120f
                 notebooks.editElements(fromId, first?.id, "0_0") { existing ->
                     // Below the badges already there.
-                    val taken = existing.filterIsInstance<LinkMarkElement>().map(LinkMarks::centre)
+                    val taken = existing.filterIsInstance<LinkMarkElement>().filter { policy.visible(it.layerId) }.map(LinkMarks::centre)
                     var top = 14f
                     while (taken.any { (x, y) -> kotlin.math.abs(x - (right - size / 2)) < size && kotlin.math.abs(y - (top + size / 2)) < size }) top += size * 1.3f
-                    existing + LinkMarkElement(newId(), right - size / 2, top + size / 2, size, size, 0f, toId, toPageId, size)
+                    existing + LinkMarkElement(newId(), right - size / 2, top + size / 2, size, size, 0f, toId, toPageId, size).withLayer(layer)
                 }
             }.isSuccess
         }

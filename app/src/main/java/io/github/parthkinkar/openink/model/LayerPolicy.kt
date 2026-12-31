@@ -66,6 +66,19 @@ class LayerPolicy(
     /** A deliberate selection/move/paste destination must exist, be visible and be unlocked. */
     fun isDestination(id: String?): Boolean = id != null && entries[id]?.writable == true
 
+    /** Offer only real changes, and never allow a move to override an individual or layer lock. */
+    internal fun moveDestinations(picked: List<Pair<String?, Boolean>>): List<String> {
+        if (picked.isEmpty() || picked.any { (id, locked) -> locked || !isWritable(id) }) return emptyList()
+        val sources = picked.mapTo(HashSet()) { (id, _) -> resolve(id) }
+        return registry.layers.mapNotNull { layer ->
+            layer.id.takeIf { isDestination(it) && (sources.size > 1 || it !in sources) }
+        }
+    }
+
+    /** An automatic table edit must not move or remove protected or other-layer handwriting. */
+    internal fun canCarryCellInk(tableLayer: String?, inkLayer: String?, individuallyLocked: Boolean): Boolean =
+        !individuallyLocked && isWritable(tableLayer) && isWritable(inkLayer) && resolve(tableLayer) == resolve(inkLayer)
+
     /**
      * Deliberate layer deletion is separate from the eraser scope. Never remove Notes, move to the
      * same layer, silently unlock a layer, or interpret an invalid destination as Notes.

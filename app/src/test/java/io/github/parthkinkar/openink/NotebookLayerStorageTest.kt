@@ -90,6 +90,56 @@ class NotebookLayerStorageTest {
         assertEquals(NOTES_LAYER_ID, tiles.getValue("0_0").elements.single().layerId)
     }
 
+    @Test fun wholeNotebookZipKeepsNativeLayersAndRegionsIndependentOfVisualProjection() {
+        val id = "source"
+        val style = PageStyle()
+        val pages = listOf(Page("p1", style), Page("p2", style))
+        val layers = LayerRegistry(listOf(
+            LayerDefinition(NOTES_LAYER_ID, "Notes"),
+            LayerDefinition("hidden", "Draft", visible = false),
+            LayerDefinition("locked", "Corrections", locked = true),
+        ))
+        store.writeInfo(id, NotebookStore.Info(NotebookKind.PAGES, style, pages))
+        store.writeLayers(id, layers)
+        store.writePageElements(id, "p1", listOf(note))
+        store.writePageElements(id, "p2", listOf(note.withLayer("hidden"), note.copy(id = "locked-text").withLayer("locked")))
+        val source = store.notebookDir(id)
+        val separate = listOf("assets/original.pdf", "${NotebookStore.RECORDINGS}/audio.m4a")
+        for (name in separate) File(source, name).apply { parentFile?.mkdirs(); writeText(name) }
+        val zip = File(base, "native.openink")
+        NotebookZip.zip(source, zip, "{}")
+        val target = store.notebookDir("conflict-copy")
+        for (name in separate) File(source, name).copyTo(File(target, name).apply { parentFile?.mkdirs() })
+        java.util.zip.ZipFile(zip).use { z ->
+            assertNotNull(z.getEntry(LayerStore.FILE_NAME))
+            for (name in separate) assertNull("separate native assets are not in this zip", z.getEntry(name))
+        }
+        NotebookZip.unzip(zip, target)
+        assertEquals(layers, store.readLayers("conflict-copy"))
+        for (name in listOf(LayerStore.FILE_NAME, "notebook.json", "pages/p1.objects.json", "pages/p2.objects.json") + separate) {
+            assertArrayEquals("unchanged native bytes: $name", File(source, name).readBytes(), File(target, name).readBytes())
+        }
+        assertEquals(setOf("hidden", "locked"), store.readPageElements("conflict-copy", "p2").map { it.layerId }.toSet())
+        store.writeLayers("conflict-copy", LayerRegistry())
+        assertEquals(layers, store.readLayers(id)) // resolving a conflict copy never changes its source
+    }
+
+    @Test fun replacingWithLegacyNativeZipDoesNotInheritPreviousLayerDefinitions() {
+        val id = "layered"
+        store.createNotebook(id, NotebookKind.PAGES, PageStyle())
+        store.writeLayers(id, registry)
+        val legacy = "legacy-remote"
+        store.createNotebook(legacy, NotebookKind.PAGES, PageStyle())
+        val p = store.readInfo(legacy).pages.single().id
+        store.writePageElements(legacy, p, listOf(note))
+        val zip = File(base, "legacy.openink")
+        NotebookZip.zip(store.notebookDir(legacy), zip)
+        NotebookZip.unzip(zip, store.notebookDir(id))
+        assertEquals(LayerRegistry(), store.readLayers(id))
+        assertFalse(File(store.notebookDir(id), LayerStore.FILE_NAME).exists())
+        assertEquals(listOf(note), store.readPageElements(id, p))
+    }
+
     @Test fun oldWriterRewritesARegionWithoutMetadataAndKeepsUntouchedRegion() {
         val id = "oldwriter"
         val style = PageStyle()

@@ -85,6 +85,11 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Lasso** (freehand or rectangle; with **Select on touch** it picks everything it so much as touches): move, resize, rotate (with a live slider), flip horizontally or
   vertically (typed text stays readable), duplicate, recolour, change thickness, pen or line style
   (dashed, dotted), line up, bring to front or back, **lock** (then it can't be moved or erased, and the lasso passes it by until you unlock it), copy, cut, paste, delete. It can pick only some kinds of things, such as only handwriting, with the same icons in its bar. A short bar beside what you picked, with similar actions grouped in small menus
+- **Annotation layers**: open Layers from the notebook menu to keep writing and corrections separate across a notebook.
+  Add, rename, reorder, show, hide or lock layers; choose the active editable layer for new writing. The eraser and
+  lasso can work on this layer or all visible layers, and the lasso can move a selection to another editable layer.
+  The highlighter stays below writing, and the PDF background stays underneath. Visual exports leave hidden layers out;
+  editable backups retain all layers.
 - **Screenshot**: draw around any part of a page, or pick something first, and copy or share it as a picture, with the
   paper or on a transparent background
 - **Tidy up handwriting**: lasso your writing and pick Writing → Tidy up. Sloping lines become level, words get

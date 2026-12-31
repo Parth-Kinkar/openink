@@ -23,6 +23,8 @@ import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.R
 import io.github.parthkinkar.openink.canvas.PdfLinkFile
 import io.github.parthkinkar.openink.export.PdfOriginal
+import io.github.parthkinkar.openink.export.ExportLayerGeneration
+import io.github.parthkinkar.openink.export.ExportLayersChangedException
 import io.github.parthkinkar.openink.export.PdfUpdate
 import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.storage.writeAtomically
@@ -253,6 +255,7 @@ class OriginalPdfs(private val app: OpeninkApp, private val scope: CoroutineScop
         val out = File(temp, "$id.pdf")
         try {
             afterSaves {
+                val generation = ExportLayerGeneration(id)
                 val uri = Uri.parse(link.uri)
                 if (!hasAccess(uri)) throw SecurityException("No permission any more")
                 val current = read(uri)
@@ -269,12 +272,20 @@ class OriginalPdfs(private val app: OpeninkApp, private val scope: CoroutineScop
                 val pages = app.notebookStore.readInfo(id).pages.size
                 check(pageCount(out) == pages) { "The new PDF has the wrong pages" }
                 val hash = hash(out)
+                generation.validate()
                 if (hash != current.hash) {
                     update(id) { it.copy(writing = true) }
                     // The original's bytes are in the file already: only what follows them is replaced.
                     if (!known || !writeEnd(uri, out, link.baseSize, current.size)) writeAll(uri, out)
                     if (read(uri).hash != hash) throw IOException("The file is different after writing")
+                    // We did write this version successfully, even if a new layer decision
+                    // has already made it stale. Record the actual hash without advancing
+                    // the notebook stamp so retry still detects unrelated external changes.
+                    update(id) { it.copy(hash = hash, seen = signature(uri), writing = false) }
                 }
+                // A concurrent hide/restore during the external write is not a completed update.
+                // Keep the editable source unchanged; the worker will render its latest state.
+                generation.validate()
                 update(id) { it.copy(name = displayName(app, uri) ?: it.name, hash = hash, seen = signature(uri), stamp = meta.modifiedAt, writing = false, savedAt = System.currentTimeMillis(), problem = null) }
                 true
             }
@@ -284,7 +295,7 @@ class OriginalPdfs(private val app: OpeninkApp, private val scope: CoroutineScop
             Log.w(TAG, "Saving into the original PDF failed", e)
             val lost = e is SecurityException || e is FileNotFoundException
             withContext(Dispatchers.IO) { update(id) { it.copy(problem = if (lost) Problem.NO_ACCESS else Problem.FAILED) } }
-            e !is IOException || lost
+            (e !is IOException && e !is ExportLayersChangedException) || lost
         } finally {
             out.delete()
             _saving.value = null
