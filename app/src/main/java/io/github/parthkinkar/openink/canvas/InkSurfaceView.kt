@@ -248,6 +248,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var lassoFilter = TargetFilter.LASSO_DEFAULT
     /** The lasso picks everything it touches, not only what's inside it ([LassoTouch]). */
     var lassoTouch = false
+    /** The corners of a selection keep it as wide for its height as it is; the same for a shape's frame. */
+    var keepAspect = true
+    var keepShapeAspect = false
     /** The lasso went around things its filter leaves out, and around nothing else. */
     var onLassoFiltered: () -> Unit = {}
     /** The editor sets it a moment after the page appears; until then the pen neither draws nor shows a dot. */
@@ -3369,9 +3372,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     live.setTranslate(now.x, now.y)
                 }
             }
-            Mode.SCALE -> {
+            Mode.SCALE -> if (keepAspect) {
                 liveSizeScale = (hypot(x - anchorX, y - anchorY) / startDistance).coerceIn(0.1f, 10f)
                 live.setScale(liveSizeScale, liveSizeScale, anchorX, anchorY)
+            } else {
+                // Each side follows the pointer by itself; a line that lies flat only gets longer.
+                fun by(now: Float, start: Float, still: Float) = if (abs(start - still) < 1f) 1f else ((now - still) / (start - still)).coerceIn(0.1f, 10f)
+                val sx = by(x, gestureStartX, anchorX)
+                val sy = by(y, gestureStartY, anchorY)
+                liveSizeScale = Stretch.even(sx, sy)
+                live.setScale(sx, sy, anchorX, anchorY)
             }
             Mode.ROTATE -> {
                 val start = Math.toDegrees(atan2(gestureStartY - anchorY, gestureStartX - anchorX).toDouble())
@@ -3593,6 +3603,73 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * One undo step.
      */
     private fun applyTransform(transform: Matrix, sizeScale: Float) = applyTransforms(sizeScale) { transform }
+
+    // ---- Layers, lining up -------------------------------------------------------------------------
+
+    /** Some selected object can be put in front of others or behind them (ink always lies on top). */
+    fun selectionLayers() = selection.any { it.element != null }
+
+    /** Puts the selected objects in front of all others on their page, or behind them. One undo step. */
+    fun layerSelection(front: Boolean) {
+        val changes = ChangeSet()
+        for ((key, items) in selection.filter { it.element != null }.groupBy { it.key }) {
+            val region = region(key, create = false) ?: continue
+            val ids = items.mapTo(HashSet()) { it.element!!.id }
+            val old = region.elements.toList()
+            // A PDF page is the paper: nothing goes behind it.
+            val new = layered(old, front, { it is io.github.parthkinkar.openink.model.PdfPageElement && it.id !in ids }) { it.id in ids }
+            if (new.map { it.id } == old.map { it.id }) continue
+            region.elements.clear()
+            region.elements.addAll(new)
+            // In the order they'll be put back.
+            old.forEachIndexed { i, e -> if (e.id in ids) changes.removeElement(key, e, i) }
+            new.forEachIndexed { i, e -> if (e.id in ids) changes.addElement(key, e, i) }
+        }
+        changes.commit()
+        onSelectionChanged()
+    }
+
+    /** What stays together when things are lined up, by index in the selection: an object with its badge, and all the loose ink. */
+    private fun alignUnits(): List<List<Int>> {
+        val ids = selection.mapNotNullTo(HashSet()) { it.element?.id }
+        return selection.indices.groupBy { i ->
+            when (val e = selection[i].element) {
+                null -> ""
+                is io.github.parthkinkar.openink.model.LinkMarkElement -> e.members.firstOrNull { it in ids } ?: ""
+                is io.github.parthkinkar.openink.model.TaskMarkElement -> ""
+                else -> e.id
+            }
+        }.values.toList()
+    }
+
+    /** Lining up would do something: there are several things, or one on a page. */
+    fun selectionAligns() = alignUnits().size.let { n -> n > 1 || n == 1 && regionWidth(selection.first().key) != null }
+
+    /** Lines the selected things up with each other; a single one with its page. One undo step. */
+    fun alignSelection(to: AlignTo) {
+        val units = alignUnits()
+        val r = RectF()
+        fun box(unit: List<Int>): LinkBox? {
+            // Ticks and link badges stick out beside what they belong to.
+            val own = unit.filter { !Flip.isMark(selection[it].element) }.ifEmpty { unit }
+            return own.mapNotNull { if (itemBounds(selection[it], r)) LinkBox(r.left, r.top, r.right, r.bottom) else null }.reduceOrNull(LinkBox::union)
+        }
+        val boxes = units.map(::box)
+        val all = boxes.filterNotNull().reduceOrNull(LinkBox::union) ?: return
+        val within = if (units.size > 1) all else {
+            val key = selection.first().key
+            val (x, y) = regionOrigin(key) ?: return
+            val w = regionWidth(key) ?: return
+            val h = regionHeight(key) ?: return
+            LinkBox(x + PAGE_EDGE_PT, y + PAGE_EDGE_PT, x + w - PAGE_EDGE_PT, y + h - PAGE_EDGE_PT)
+        }
+        val moves = arrayOfNulls<Matrix>(selection.size)
+        units.forEachIndexed { u, unit ->
+            val (dx, dy) = to.shift(boxes[u] ?: return@forEachIndexed, within)
+            if (abs(dx) > 0.01f || abs(dy) > 0.01f) Matrix().apply { setTranslate(dx, dy) }.let { m -> unit.forEach { moves[it] = m } }
+        }
+        if (moves.any { it != null }) applyTransforms { moves[it] }
+    }
 
     /** [applyTransform] with its own transform for each selected item (by index; null = it stays). */
     private fun applyTransforms(sizeScale: Float = 1f, transformOf: (Int) -> Matrix?) {
@@ -6761,39 +6838,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (commit) keepShape(key, e, now) else redraw()
     }
 
-    /** Puts the shape on the clipboard, like [copySelection]. */
-    fun copyEditedShape() {
-        val (key, e) = editedShape() ?: return
-        val (ox, oy) = regionOrigin(key) ?: return
-        val bounds = ElementGeometry.bounds(e, ox, oy, RectF())
-        val toOrigin = Matrix().apply { setTranslate(-bounds.left, -bounds.top) }
-        InkClipboard.set(emptyList(), listOf(ElementGeometry.transformed(e, ox, oy, toOrigin, 0f, 0f)), assets?.dir, bounds.width(), bounds.height())
-        onCopied()
-        onShapeEditChanged()
+    /** The badge of the link the shape being changed belongs to. */
+    fun linkOfEditedShape(): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+        val (key, e) = editedShape() ?: return null
+        return region(key, create = false)?.elements?.firstNotNullOfOrNull { (it as? io.github.parthkinkar.openink.model.LinkMarkElement)?.takeIf { mark -> e.id in mark.members } }?.let { key to it }
     }
 
-    /** A copy a little lower and to the right; that one is then the one being changed. */
-    fun duplicateEditedShape() {
-        val (key, e) = editedShape() ?: return
-        val region = region(key, create = false) ?: return
-        val copy = e.copy(id = newId(), cx = e.cx + DUPLICATE_OFFSET_PT, cy = e.cy + DUPLICATE_OFFSET_PT)
-        region.elements.add(copy)
-        ChangeSet().apply { addElement(key, copy) }.commit()
-        editShape(key, copy.id, shapeFrameShown)
-    }
+    /** The shape being changed can be lined up with its page. */
+    fun editedShapeAligns() = editedShape()?.let { (key, e) -> regionWidth(key) != null } ?: false
 
-    /** Puts the shape in front of all other objects on its page, or behind them. */
-    fun layerEditedShape(front: Boolean) {
-        val (key, e) = editedShape() ?: return
-        val region = region(key, create = false) ?: return
-        val from = region.elements.indexOfFirst { it.id == e.id }
-        // A PDF page is the paper: nothing goes behind it.
-        val to = if (front) region.elements.lastIndex else region.elements.indexOfLast { it is io.github.parthkinkar.openink.model.PdfPageElement } + 1
-        if (from < 0 || from == to) return
-        region.elements.removeAt(from)
-        region.elements.add(to.coerceIn(0, region.elements.size), e)
-        ChangeSet().apply { removeElement(key, e, from); addElement(key, e, to) }.commit()
-        onShapeEditChanged()
+    /** Does something meant for a selection with the shape being changed, which is still the one being changed after it. */
+    fun <T> withShapeSelected(action: () -> T): T {
+        endShapePreview(commit = true)
+        val frame = shapeFrameShown
+        val (key, e) = editedShape() ?: return action()
+        setSelection(listOf(Selected(key, element = e)))
+        val result = action()
+        selection.singleOrNull()?.let { item -> if (item.element is ShapeElement) editShape(item.key, item.element.id, frame) }
+        return result
     }
 
     private fun keepShape(key: String, old: ShapeElement, new: ShapeElement?) {
@@ -6905,7 +6967,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         shapeHandleId = dot?.id
         shapePulled = false
         shapeAimed = null
-        shapeDrag = if (turns) null else ShapeDrag(e, dot, snapTargets(ox, oy, setOf(e.id)), SHAPE_GRAB_DP * density / scale)
+        shapeDrag = if (turns) null else ShapeDrag(e, dot, snapTargets(ox, oy, setOf(e.id)), SHAPE_GRAB_DP * density / scale, evenly = keepShapeAspect)
         mode = Mode.SHAPE_EDIT
         onShapeEditChanged()
         return true
@@ -7595,6 +7657,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val MIN_CROP = 0.05f
         /** How far a duplicate lands from the original (down and right), points. */
         const val DUPLICATE_OFFSET_PT = 20f
+        /** Something lined up with its page stays this far from the edge. */
+        const val PAGE_EDGE_PT = 20f
         /** Pulling past the end moves the pull meter at half the finger's speed. */
         const val PULL_RESISTANCE = 0.5f
         /** Releasing a pull faster than this (dp/s, upwards) doesn't add a page. */
