@@ -79,7 +79,8 @@ object Features {
         Feature("Shapes line up", Topic.WRITING, "Dashed red lines show when a shape you draw, move or resize lines up with others, or is exactly as wide as high.", "snap, smart guides, alignment, align, square, circle, magnetic", tool(ToolId.SHAPE)),
         Feature("Ruler", Topic.WRITING, "A straight edge, protractor or set square the pen follows. One finger moves it, two turn it.", "protractor, set square, triangle, angle, measure, centimetres, inches, compass, geometry", tool(ToolId.RULER)),
         Feature("Laser pointer", Topic.WRITING, "A dot, a trail or lines that fade. Nothing is saved.", "presentation, present, teaching, pointer, fading ink, disappearing ink", tool(ToolId.LASER)),
-        Feature("Tool order and hidden tools", Topic.WRITING, "Drag tools into your own order and hide those you don't use.", "customize toolbar, rearrange, remove tool, missing tool, reorder toolbar", set("notebooks_tools")),
+        Feature("Tool order and hidden tools", Topic.WRITING, "Drag tools into your own order and hide those you don't use, in Settings or on the toolbar.", "customize toolbar, rearrange, remove tool, missing tool, reorder toolbar, hide button", set("notebooks_tools")),
+        Feature("Arrange the bars", Topic.WRITING, "Hold a button to move it, drop it on ⋯ or Hide, or drag it back from ⋯. Reset is at the end.", "customize bar, rearrange buttons, move buttons, hide button, reset bar, add to bar, toolbar menu"),
         Feature("Toolbar position", Topic.WRITING, "At the top, bottom, left or right.", "move toolbar, left handed, side toolbar, bottom bar", set("notebooks_position")),
 
         // ---- Selecting and editing

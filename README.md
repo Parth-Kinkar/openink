@@ -307,6 +307,8 @@ is about 47 MB; AI models are separate, optional downloads.
   tablet; it doesn't encrypt copies in Drive, a notes folder or exported files
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
+- **Arrange the bars**: hold a button on the toolbar, side bars, selection bar or shape bar to move it,
+  put it behind ⋯, or hide it. Drag buttons back from ⋯
 - **Settings** sorted into categories (Appearance, Toolbar, Pen and eraser, Hover and taps, Tabs and scrolling,
   Handwriting & search, AI, Google Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
   jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models

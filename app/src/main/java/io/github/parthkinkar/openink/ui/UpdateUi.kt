@@ -63,8 +63,7 @@ fun rememberUpdateWaiting(): Boolean {
 
 /** The Settings gear, with a `primary` dot while a newer version is waiting. */
 @Composable
-fun SettingsGearIcon() {
-    val waiting = rememberUpdateWaiting()
+fun SettingsGearIcon(waiting: Boolean = rememberUpdateWaiting()) {
     Box {
         SymIcon(Sym.Settings, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = if (waiting) "Settings, update available" else "Settings")
         if (waiting) {

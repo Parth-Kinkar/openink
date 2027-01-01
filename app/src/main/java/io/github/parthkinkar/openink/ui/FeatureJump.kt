@@ -86,14 +86,16 @@ internal object Spotlight {
     fun light(tool: io.github.parthkinkar.openink.settings.ToolId) { cluster = null; names = listOf(tool.label) }
 
     fun off() { cluster = null; names = emptyList() }
+
+    /** Whether [name] is lit. "Night mode is on" is the button "Night mode" too. */
+    fun lights(name: String) = names.any { name == it || name.startsWith("$it ") || name.startsWith("$it:") }
 }
 
 /** A pulsing ring around the button called [name] while it's lit up; in a scrolling panel it also scrolls into view. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.spotlight(name: String, shape: Shape): Modifier {
-    // "Night mode is on" is the button "Night mode" too.
-    if (Spotlight.names.none { name == it || name.startsWith("$it ") || name.startsWith("$it:") }) return this
+    if (!Spotlight.lights(name)) return this
     val requester = remember { BringIntoViewRequester() }
     LaunchedEffect(requester) { requester.bringIntoView() }
     val pulse by rememberInfiniteTransition(label = "spotlight").animateFloat(1f, 0.25f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "pulse")
