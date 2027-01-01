@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -140,11 +141,11 @@ internal fun ContextGroup(label: String, sym: String, actions: List<GroupAction>
 
 /** A menu row with a drawn leading picture (line styles); `primarySoft` + check when [selected]. */
 @Composable
-internal fun OiMenuRow(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false, leading: @Composable (Color) -> Unit) {
+internal fun OiMenuRow(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false, minHeight: Dp = Dp.Unspecified, leading: @Composable (Color) -> Unit) {
     val c = Oi.colors
     val fg = when { !enabled -> c.textFaint; danger -> c.danger; selected -> c.onPrimarySoft; else -> c.text }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().heightIn(min = minHeight).clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.primarySoft else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),

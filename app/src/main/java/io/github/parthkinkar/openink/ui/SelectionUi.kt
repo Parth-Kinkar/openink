@@ -135,9 +135,15 @@ fun SelectionBarPlacement(
 /** What can be done with the link the selection already is. */
 class SelectedLink(val onOpen: () -> Unit, val onEdit: () -> Unit, val onRemove: () -> Unit)
 
+/** Where the buttons of the lasso's bar are until the user moves them. */
+internal val SelectionBarStandard = BarLayout(
+    listOf("colour", "thickness", "style", "corners", "opacity", "crop", "writing", "cells", "links", "outer", "table", "shape", "turn", "copy", "duplicate", "delete"),
+    listOf("align", "layers", "aspect", "lock", "cut", "keep", "shot", "tolayer"),
+)
+
 /** Floating actions for the current selection (FigCraft "Lasso Selection Bar"). */
 @Composable
-fun SelectionActionBar(
+internal fun SelectionActionBar(
     surface: InkSurfaceView,
     /** Changes with the selection, so the buttons offered match what's selected now. */
     revision: Int,
@@ -171,6 +177,8 @@ fun SelectionActionBar(
     onTable: (() -> Unit)? = null,
     /** Set when the selection is one shape: switch to changing it by its dots. */
     onShape: (() -> Unit)? = null,
+    /** How the user arranged this bar. */
+    layout: BarSaved,
     /** Move the selection to another editable layer; null when unavailable. */
     onMoveToLayer: (() -> Unit)? = null,
 ) {
@@ -267,28 +275,24 @@ fun SelectionActionBar(
                 )
             }
         }
-        ContextBar {
-            // Colour
-            ColourButton(
-                "Colour", colors, current = surface.selectionColor(), night = night,
-                onPick = { it?.let(surface::recolorSelection) },
-            ) {
+        val items = buildList {
+            add(BarItem("colour", "Colour", popup = { open, close ->
+                ColourRowPopover(open, close, colors, current = surface.selectionColor(), night = night) { it?.let(surface::recolorSelection) }
+            }) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(
                     androidx.compose.ui.graphics.Brush.sweepGradient((colors + colors.first()).map { it.inkAt(night) }),
                 ))
-            }
+            })
+            fun slides(id: String, sym: String, kind: BarSlider) = add(symItem(id, sym, kind.title, selected = slider == kind) { toggleSlider(kind) })
             // Thickness (pictures alone: their border), as a slider pill. A lone table has its
             // Outer border pill instead (its grid lines are on the table's own bar).
-            if (onTable == null) {
-                val widthKind = if (onlyImages) BarSlider.BORDER else if (surface.selectionOnlyTapes()) BarSlider.TAPE else BarSlider.THICKNESS
-                ContextSymButton(Sym.LineWeight, widthKind.title, selected = slider == widthKind) { toggleSlider(widthKind) }
-            }
+            if (onTable == null) slides("thickness", Sym.LineWeight, if (onlyImages) BarSlider.BORDER else if (surface.selectionOnlyTapes()) BarSlider.TAPE else BarSlider.THICKNESS)
 
             // Style: another pen (selected writing), line style (pen strokes and shapes)
             val pens = revision >= 0 && surface.selectionHasHandwriting()
             val lines = revision >= 0 && surface.selectionHasPenStrokes()
             val styleLabel = if (pens && lines) "Style" else if (pens) "Pen" else "Line style"
-            if (pens || lines) ContextMenuButton(styleLabel, null, width = 230.dp, icon = { tint ->
+            if (pens || lines) add(menuItem("style", styleLabel, null, 230.dp, icon = { tint ->
                 if (pens) SymIcon(Sym.InkPen, size = 20.dp, tint = tint) else DashesIcon(tint)
             }) { close ->
                 if (pens) {
@@ -310,19 +314,17 @@ fun SelectionActionBar(
                         }
                     }
                 }
-            }
+            })
 
             // Pictures: rounded corners, opacity, crop (crop: one picture at a time)
             if (surface.selectionHasImages()) {
-                ContextSymButton(Sym.RoundedCorner, "Corner radius", selected = slider == BarSlider.CORNERS) { toggleSlider(BarSlider.CORNERS) }
-                ContextSymButton(Sym.Opacity, "Opacity", selected = slider == BarSlider.OPACITY) { toggleSlider(BarSlider.OPACITY) }
-                if (surface.selectedImage() != null && onlyImages && surface.selectionCount() == 1) {
-                    ContextSymButton(Sym.Crop, "Crop") { closeSlider(); surface.beginCrop() }
-                }
+                add(symItem("corners", Sym.RoundedCorner, "Corner radius", selected = slider == BarSlider.CORNERS) { toggleSlider(BarSlider.CORNERS) })
+                slides("opacity", Sym.Opacity, BarSlider.OPACITY)
+                if (surface.selectedImage() != null && onlyImages && surface.selectionCount() == 1) add(symItem("crop", Sym.Crop, "Crop") { closeSlider(); surface.beginCrop() })
             }
             // What can be done with the words
             val writing = revision >= 0 && surface.selectionHasHandwriting()
-            ContextGroup("Writing", Sym.TextFields, buildList {
+            groupItem("writing", "Writing", Sym.TextFields, buildList {
                 if (writing) {
                     add(GroupAction("Convert to text", Sym.TextFields) { closeSlider(); onConvert() })
                     add(GroupAction("Tidy up", Sym.AutoFixHigh, active = slider == BarSlider.TIDY) { toggleSlider(BarSlider.TIDY) })
@@ -331,13 +333,13 @@ fun SelectionActionBar(
                 if (writing || surface.selectedTypedText().isNotEmpty()) {
                     add(GroupAction("Summarize or explain", Sym.AutoAwesome) { closeSlider(); onSummarize() })
                 }
-            })
+            })?.let(::add)
             // Ink in table cells: whether it goes along with the table.
-            ContextGroup("Table", Sym.TableChart, buildList {
+            groupItem("cells", "Table", Sym.TableChart, buildList {
                 if (revision >= 0 && surface.selectionOnTable()) add(GroupAction("Attach to cell", Sym.TableChart) { closeSlider(); surface.attachSelectionToCells() })
                 if (revision >= 0 && surface.selectionInCells()) add(GroupAction("Detach from table", Sym.LinkOff) { closeSlider(); surface.detachSelectionFromTables() })
-            })
-            ContextGroup("Links", Sym.Link, buildList {
+            })?.let(::add)
+            groupItem("links", "Links", Sym.Link, buildList {
                 if (onLinkedNote != null) add(GroupAction("Add linked note", Sym.StickyNote2) { closeSlider(); onLinkedNote() })
                 if (onLinkPassage != null) add(GroupAction("Link to a passage", Sym.StickyNote2) { closeSlider(); onLinkPassage() })
                 if (onUnlink != null) add(GroupAction("Remove link to passage", Sym.LinkOff) { closeSlider(); onUnlink() })
@@ -347,32 +349,28 @@ fun SelectionActionBar(
                     add(GroupAction("Remove link", Sym.LinkOff) { closeSlider(); link.onRemove() })
                 } else if (onLink != null) add(GroupAction("Link", Sym.AddLink) { closeSlider(); onLink() })
                 if (onSend != null) add(GroupAction("Send to notes", Sym.MoveItem) { closeSlider(); onSend() })
-            })
+            })?.let(::add)
             // One table: its outer border, and its own selection (rows, columns, cells).
             if (onTable != null) {
-                ContextSymButton(Sym.BorderOuter, "Outer border", selected = slider == BarSlider.OUTER) { toggleSlider(BarSlider.OUTER) }
-                ContextSymButton(Sym.TableChart, "Select rows, columns and cells") { closeSlider(); onTable() }
+                slides("outer", Sym.BorderOuter, BarSlider.OUTER)
+                add(symItem("table", Sym.TableChart, "Select rows, columns and cells") { closeSlider(); onTable() })
             }
-            if (onShape != null) ContextSymButton(Sym.Category, "Edit shape") { closeSlider(); onShape() }
-            ContextGroup("Turn", Sym.RotateRight, listOf(
+            if (onShape != null) add(symItem("shape", Sym.Category, "Edit shape") { closeSlider(); onShape() })
+            groupItem("turn", "Turn", Sym.RotateRight, listOf(
                 GroupAction("Rotate", Sym.RotateRight, active = slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) },
                 GroupAction("Flip horizontally", Sym.SwapHoriz) { closeSlider(); surface.flipSelection(horizontal = true) },
                 GroupAction("Flip vertically", Sym.SwapVert) { closeSlider(); surface.flipSelection(horizontal = false) },
-            ))
-            ContextSymButton(Sym.ContentCopy, "Copy") {
-                closeSlider()
-                copy()
-            }
-            ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
-            ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
-
-            ContextDivider()
-
-            MoreButton(
+            ))?.let(::add)
+            add(symItem("copy", Sym.ContentCopy, "Copy") { closeSlider(); copy() })
+            add(symItem("duplicate", Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() })
+            add(symItem("delete", Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() })
+            addAll(moreItems(
                 surface, MoreActions(aspect, onAspect, onScreenshot = onScreenshot, onKeep = onKeep, onMoveToLayer = onMoveToLayer),
-                aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(), locked = revision >= 0 && surface.selectionLocked(), before = ::closeSlider,
-            )
+                aligns = revision >= 0 && surface.selectionAligns(), reorders = revision >= 0 && surface.selectionReorders(),
+                locked = revision >= 0 && surface.selectionLocked(), before = ::closeSlider,
+            ))
         }
+        CustomBar(items, SelectionBarStandard, layout, compactMore = false)
     }
 }
 

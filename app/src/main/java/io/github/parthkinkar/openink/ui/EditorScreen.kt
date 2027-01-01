@@ -169,6 +169,10 @@ private object ToolMemory {
     /** Resizing keeps the proportions: of a selection, and of a shape by its frame. */
     var keepAspect = true
     var shapeAspect = false
+    internal var selectionBar: BarLayout? = null
+    internal var shapeBar: BarLayout? = null
+    /** The same for the toolbar and what's at its left and right. */
+    internal var bars: Map<EditorBar, BarLayout> = emptyMap()
     var lassoLocked = false
     var stylusOnly = false
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
@@ -234,6 +238,9 @@ private object ToolMemory {
         shotBackground = o.optBoolean("shotBackground", shotBackground)
         keepAspect = o.optBoolean("keepAspect", keepAspect)
         shapeAspect = o.optBoolean("shapeAspect", shapeAspect)
+        selectionBar = BarLayout.read(o.optJSONObject("selectionBar"))
+        shapeBar = BarLayout.read(o.optJSONObject("shapeBar"))
+        o.optJSONObject("bars")?.let { b -> bars = EditorBar.entries.mapNotNull { e -> BarLayout.read(b.optJSONObject(e.name))?.let { e to it } }.toMap() }
         lassoLocked = o.optBoolean("lassoLocked", lassoLocked)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
@@ -337,6 +344,8 @@ private object ToolMemory {
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("lassoLocked", lassoLocked).put("shotBackground", shotBackground).put("keepAspect", keepAspect).put("shapeAspect", shapeAspect)
+        .apply { selectionBar?.let { put("selectionBar", it.toJson()) }; shapeBar?.let { put("shapeBar", it.toJson()) } }
+        .put("bars", JSONObject().apply { bars.forEach { (e, l) -> put(e.name, l.toJson()) } })
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
@@ -377,6 +386,9 @@ private object ToolMemory {
         .toString()
 }
 
+/** The editor's bars the user can arrange, each on its own. */
+internal enum class EditorBar { TOOLS, LEFT, RIGHT }
+
 /** The toolbar's choices, shared by the (at most two) notebooks on screen. Opens with the pen. */
 class EditorTools(saved: String) {
     init { ToolMemory.load(saved) }
@@ -395,6 +407,12 @@ class EditorTools(saved: String) {
     var shotMode by mutableStateOf(false)
     var keepAspect by mutableStateOf(ToolMemory.keepAspect)
     var shapeAspect by mutableStateOf(ToolMemory.shapeAspect)
+    internal var selectionBar by mutableStateOf(ToolMemory.selectionBar)
+    internal var shapeBar by mutableStateOf(ToolMemory.shapeBar)
+    internal var bars by mutableStateOf(ToolMemory.bars)
+    internal fun bar(which: EditorBar) = BarSaved(bars[which]) { new -> bars = if (new == null) bars - which else bars + (which to new) }
+    /** The order of the tools and which are hidden, just after a change, until the settings have it. */
+    internal var toolsNow by mutableStateOf<Pair<List<ToolId>, Set<ToolId>>?>(null)
     var lassoLocked by mutableStateOf(ToolMemory.lassoLocked)
     /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
     var settingsFor by mutableStateOf<ToolId?>(null)
@@ -1451,7 +1469,28 @@ fun EditorScreen(
     }
 
     // If the current tool was hidden in Settings, switch to the first visible drawing tool.
-    val visibleTools = settings.visibleTools
+    LaunchedEffect(settings.toolOrder, settings.hiddenTools) { tools.toolsNow = null }
+    val toolOrder = tools.toolsNow?.first ?: settings.toolOrder
+    val hiddenTools = tools.toolsNow?.second ?: settings.hiddenTools
+    val visibleTools = toolOrder.filter { it !in hiddenTools }
+    fun BarLayout.asInSettings() = withTools(toolOrder.map { it.name }, hiddenTools.mapTo(HashSet()) { it.name })
+    val dockStandard = remember(toolOrder, hiddenTools) { ToolBarStandard.asInSettings() }
+    val dockLayout = remember(tools.bars, dockStandard) { tools.bars[EditorBar.TOOLS]?.completed(ToolBarStandard)?.asInSettings() ?: dockStandard }
+    val dockBar = BarSaved(dockLayout) { new ->
+        // Reset brings the places back; which tools are hidden, and their order, is reset in Settings.
+        val l = new ?: ToolBarStandard
+        fun tools(ids: List<String>) = ids.mapNotNull { id -> ToolId.entries.firstOrNull { it.name == id } }
+        val hidden = if (new == null) hiddenTools else tools(l.hidden).toSet()
+        val order = if (new == null) toolOrder else tools(l.bar + l.menu).let { shown -> val it = shown.iterator(); toolOrder.map { t -> if (t in hidden || !it.hasNext()) t else it.next() } }.distinct().let { o -> o + toolOrder.filter { it !in o } }
+        when {
+            ToolId.entries.all { it in hidden } -> Toast.makeText(context, "One tool has to stay", Toast.LENGTH_SHORT).show()
+            else -> {
+                if ((hidden - hiddenTools).isNotEmpty()) Toast.makeText(context, "Hidden. Bring it back in Settings → Toolbar", Toast.LENGTH_SHORT).show()
+                tools.bar(EditorBar.TOOLS).onLayout(new)
+                if (order != toolOrder || hidden != hiddenTools) { tools.toolsNow = order to hidden; app.settings.setTools(order, hidden) }
+            }
+        }
+    }
     LaunchedEffect(visibleTools) {
         if (tool.toolId() !in visibleTools) {
             visibleTools.firstNotNullOfOrNull { it.canvasTool() }?.let { tool = it }
@@ -1486,7 +1525,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, loaded, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, loaded, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, tools.selectionBar, tools.shapeBar, tools.bars, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1498,6 +1537,9 @@ fun EditorScreen(
             ToolMemory.shotBackground = tools.shotBackground
             ToolMemory.keepAspect = tools.keepAspect
             ToolMemory.shapeAspect = tools.shapeAspect
+            ToolMemory.selectionBar = tools.selectionBar
+            ToolMemory.shapeBar = tools.shapeBar
+            ToolMemory.bars = tools.bars
             ToolMemory.lassoLocked = tools.lassoLocked
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
@@ -2020,6 +2062,7 @@ fun EditorScreen(
             val (cx, cy) = surface.visibleCenterAndSize().toList()
             doPaste(floatArrayOf(0f, 0f, cx, cy), PasteSource.Picture)
         },
+        dockBar = dockBar, dockStandard = dockStandard,
     )
     val toolbarState = toolbarStateFor(tool, rulerBar, library = elementsBar)
     val optionsOut = optionsOpen || elementsBar
@@ -2084,8 +2127,10 @@ fun EditorScreen(
                 app.library.setNightMode(notebookId, it)
             },
             onExport = { showExport = true },
+            layout = tools.bar(EditorBar.RIGHT),
             original = originalPdfHint(notebookId, onePdf = remember(loaded) { (surface as? PagedCanvasView)?.pdfCount() == 1 }), onOriginal = { showOriginal = true },
-            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { templateFor = null; showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }) },
+            pageActions = pageItems(surface, onTemplate = { templateFor = null; showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }),
+            pageCaption = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "PAGE ${p.currentPageIndex() + 1} OF ${p.pageCount()}" } } ?: "CANVAS",
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
@@ -2138,6 +2183,7 @@ fun EditorScreen(
             },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitTyping(); onOpenNotebook(it) } },
+            layout = tools.bar(EditorBar.LEFT),
             compact = compactClusters,
             backHover = backHover.takeIf { settings.hoverNotebooks },
             pagesLabel = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "${p.currentPageIndex() + 1} / ${p.pageCount()} pages" } },
@@ -2151,7 +2197,7 @@ fun EditorScreen(
         when (val place = feature.place) {
             is Place.InToolbar -> when {
                 viewOnly -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
-                place.tool in settings.hiddenTools -> { say("${place.tool.label} is hidden from the toolbar. Switch it on here"); FeatureJump.setting = "notebooks_tools" }
+                place.tool in hiddenTools -> { say("${place.tool.label} is hidden from the toolbar. Switch it on here"); FeatureJump.setting = "notebooks_tools" }
                 else -> {
                     place.tool.canvasTool()?.let { tool = it; optionsOpen = true; rulerBar = false; elementsBar = false }
                     Spotlight.light(place.tool)
@@ -2306,6 +2352,7 @@ fun EditorScreen(
                         }
                     },
                     onShape = surface.selectionShape()?.let { (key, e) -> { surface.editShape(key, e.id) } },
+                    layout = BarSaved(tools.selectionBar) { tools.selectionBar = it },
                     onMoveToLayer = if (layerMoveDestinations.isNotEmpty()) (::openMoveLayers) else null,
                 )
             }
@@ -2700,7 +2747,7 @@ fun EditorScreen(
                     onScreenshot = null, onCopy = { surface.copySelection(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() },
                     onMoveToLayer = if (layerMoveDestinations.isNotEmpty()) (::openMoveLayers) else null,
                 )
-                key(shapeSel.second.id) { shapeTick.let { ShapeBar(surface, shapeSel.second, palette, nightShown, more, onLasso = { withLasso { surface.selectObject(shapeSel.first, shapeSel.second) } }) } }
+                key(shapeSel.second.id) { shapeTick.let { ShapeBar(surface, shapeSel.second, palette, nightShown, more, BarSaved(tools.shapeBar) { tools.shapeBar = it }, onLasso = { withLasso { surface.selectObject(shapeSel.first, shapeSel.second) } }) } }
             }
         }
 
@@ -2794,6 +2841,8 @@ fun EditorScreen(
                     toolbar = { Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess, hoverTool) },
                     options = { if (barShown) optionsBar(false) },
                     right = rightCluster,
+                    sideLimit = tools.bars[EditorBar.LEFT]?.let { it.completed(LeftBarStandard) != LeftBarStandard } == true,
+                    rightLimit = tools.bars[EditorBar.RIGHT]?.let { it.completed(RightBarStandard) != RightBarStandard } == true,
                 )
                 ToolbarPosition.BOTTOM -> Column(
                     Modifier.align(Alignment.BottomCenter).then(edge),
@@ -2897,11 +2946,14 @@ private fun TopBars(
     /** The tool's settings under the toolbar. Wider or narrower, it never moves the toolbar. */
     options: @Composable () -> Unit,
     right: @Composable () -> Unit,
+    sideLimit: Boolean,
+    rightLimit: Boolean,
 ) {
     Layout(contents = listOf(side, toolbar, options, right), modifier = modifier) { (sideM, barM, optionsM, rightM), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val sideP = sideM.first().measure(loose)
-        val rightP = rightM.first().measure(loose)
+        // Limit a side only once the user has arranged it, so standard layouts match the original.
+        val sideP = sideM.first().measure(if (sideLimit) loose.copy(maxWidth = constraints.maxWidth * 36 / 100) else loose)
+        val rightP = rightM.first().measure(if (rightLimit) loose.copy(maxWidth = constraints.maxWidth * 44 / 100) else loose)
         val gap = 12.dp.roundToPx()
         val free = (constraints.maxWidth - sideP.width - rightP.width - 2 * gap).coerceAtLeast(0)
         val barP = barM.first().measure(loose.copy(maxWidth = free))

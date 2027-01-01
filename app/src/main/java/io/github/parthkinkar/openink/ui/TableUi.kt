@@ -508,18 +508,27 @@ internal fun SliderButton(
     onSlide: (Float) -> Unit, onDone: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var v by remember(value, open) { mutableStateOf(value) }
-    val span = range.endInclusive - range.start
     Box {
         ContextSymButton(sym, label, selected = open) { open = !open }
-        if (open) Popup(popupPositionProvider = AboveOrBelow, onDismissRequest = { open = false; onDone() }) {
-            SliderPill(
-                label = label, value = format(v), fraction = (v - range.start) / span, steps = steps,
-                onChange = { f -> v = range.start + f * span; onSlide(v) },
-                onDone = onDone,
-                onClose = { open = false; onDone() },
-            )
-        }
+        if (open) SliderPopup(label, value, range, steps, format, onSlide, onDone) { open = false }
+    }
+}
+
+/** A slider in a pill beside the button it belongs to. */
+@Composable
+internal fun SliderPopup(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int, format: (Float) -> String,
+    onSlide: (Float) -> Unit, onDone: () -> Unit, onClose: () -> Unit,
+) {
+    var v by remember(value) { mutableStateOf(value) }
+    val span = range.endInclusive - range.start
+    Popup(popupPositionProvider = AboveOrBelow, onDismissRequest = { onClose(); onDone() }) {
+        SliderPill(
+            label = label, value = format(v), fraction = (v - range.start) / span, steps = steps,
+            onChange = { f -> v = range.start + f * span; onSlide(v) },
+            onDone = onDone,
+            onClose = { onClose(); onDone() },
+        )
     }
 }
 
