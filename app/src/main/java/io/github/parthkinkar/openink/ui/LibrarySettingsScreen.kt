@@ -600,6 +600,8 @@ private fun CategoryBody(
                 Box(Modifier.flashScrollTarget(highlightedId?.startsWith("drive_") == true)) {
                     DriveSyncCard()
                 }
+                SettingsSectionLabel("Settings of your devices")
+                Box(Modifier.flashScrollTarget(highlightedId == "settings_sets")) { SettingsSetsCard(highlightedId == "settings_sets") }
             }
         }
         SettingsCategory.TODO -> {
@@ -919,6 +921,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("ai_mobile_data", "Download over mobile data too", "AI › On this tablet", SettingsCategory.AI, "hotspot wifi metered"),
     SettingsSearchEntry("ai_summary_model", "Summaries model", "AI › Summaries", SettingsCategory.AI, "gemma qwen speed test download import"),
     SettingsSearchEntry("ai_cloud", "Claude and Gemini API keys", "AI › Cloud AI", SettingsCategory.AI, "anthropic google key picture"),
+    SettingsSearchEntry("settings_sets", "Save this device's settings", "Google Drive", SettingsCategory.DRIVE, "backup restore settings pens toolbar palettes copy other device tablet phone new reinstall file export import preferences"),
     SettingsSearchEntry("drive_sync", "Google Drive backup", "Google Drive", SettingsCategory.DRIVE, "connect sync pdf copies quality template dpi audio recordings"),
     SettingsSearchEntry("todo_sync", "Sync tasks with Todoist", "To-do", SettingsCategory.TODO, "token project none disconnect"),
     SettingsSearchEntry("focus_stats", "Focus stats", "Focus", SettingsCategory.FOCUS, "study time calendar streak daily goal history chart"),

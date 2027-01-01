@@ -139,6 +139,7 @@ class SyncManager(private val app: OpeninkApp, private val scope: CoroutineScope
         }
         synchronized(lock) { file.delete() }
         _status.value = Status()
+        app.settingsSets.disconnected()
         if (st != null) runCatching {
             GoogleAuth.silentToken(app, st.account)?.let {
                 GoogleAuth.revoke(it)

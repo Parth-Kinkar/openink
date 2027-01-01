@@ -110,6 +110,10 @@ class OpeninkApp : Application() {
     lateinit var updates: UpdateManager
         private set
 
+    /** Saved settings of the user's devices, in their Drive (off until switched on) or a file. */
+    lateinit var settingsSets: io.github.parthkinkar.openink.settings.SettingsSets
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // Private app storage: other apps can't read it. Removed if the app is uninstalled,
@@ -153,6 +157,8 @@ class OpeninkApp : Application() {
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
         focus.onHistoryChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
+        settingsSets = io.github.parthkinkar.openink.settings.SettingsSets(this, appScope)
+        settingsSets.start()
         recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
         recordings.recover()
         notesFolder = io.github.parthkinkar.openink.folder.NotesFolderManager(this, appScope)

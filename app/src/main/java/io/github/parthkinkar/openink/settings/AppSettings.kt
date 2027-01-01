@@ -10,8 +10,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -369,24 +371,60 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
      * The editor's last pen colour, size, tool, eraser and lasso choices, as a small JSON text
      * (the editor turns it into its own types). Kept in memory and saved on every change.
      */
-    var toolChoices: String = initialPrefs[keyTools].orEmpty()
-        private set
+    val toolChoices: String get() = _toolJson.value
+    private val _toolJson = MutableStateFlow(initialPrefs[keyTools].orEmpty())
+    val toolJson: StateFlow<String> = _toolJson.asStateFlow()
+
+    /** Goes up when a saved set replaced the tool choices: an open editor then starts again with them. */
+    private val _toolsReplaced = MutableStateFlow(0)
+    val toolsReplaced: StateFlow<Int> = _toolsReplaced.asStateFlow()
 
     fun saveToolChoices(json: String) {
         if (json == toolChoices) return
-        toolChoices = json
+        _toolJson.value = json
         save { it[keyTools] = json }
+    }
+
+    /** Everything saved, by key name (for [SettingsSet]). */
+    suspend fun raw(): Map<String, Any?> = store.data.first().asMap().mapKeys { it.key.name }
+
+    /** Replaces the settings with a saved set's. What it doesn't know, and what stays on each device, isn't touched. */
+    suspend fun useSet(set: SettingsSet) {
+        val tools = set.toolsOver(toolChoices)
+        if (tools != null) {
+            _toolJson.value = tools
+            _toolsReplaced.value++
+        }
+        for (kind in NotebookKind.entries) {
+            val key = styleKey(kind).name
+            if (key in set.settings) newStyles[kind] = readStyle(kind, set.settings[key] as? String)
+        }
+        store.edit {
+            for ((name, value) in set.settings) when (SettingsSet.SAVED[name]) {
+                SettingsSet.Kind.TEXT -> it.put(stringPreferencesKey(name), value as? String)
+                SettingsSet.Kind.SWITCH -> it.put(booleanPreferencesKey(name), value as? Boolean)
+                SettingsSet.Kind.NUMBER -> it.put(androidx.datastore.preferences.core.intPreferencesKey(name), value as? Int)
+                null -> Unit
+            }
+            if (tools != null) it[keyTools] = tools
+        }
+    }
+
+    private fun <T> androidx.datastore.preferences.core.MutablePreferences.put(key: Preferences.Key<T>, value: T?) {
+        if (value == null) remove(key) else this[key] = value
     }
 
     private fun styleKey(kind: NotebookKind) = if (kind == NotebookKind.PAGES) keyNewPagesStyle else keyNewCanvasStyle
 
     /** Last layout of each notebook kind, as chosen in the New notebook dialog. */
     private val newStyles: MutableMap<NotebookKind, PageStyle> = NotebookKind.entries.associateWith { kind ->
-        initialPrefs[styleKey(kind)]
-            ?.let { runCatching { PageStyleJson.read(JSONObject(it)) }.getOrNull() }
+        readStyle(kind, initialPrefs[styleKey(kind)])
+    }.toMutableMap()
+
+    private fun readStyle(kind: NotebookKind, json: String?): PageStyle =
+        json?.let { runCatching { PageStyleJson.read(JSONObject(it)) }.getOrNull() }
             // First notebook ever: ruled pages, a blank canvas (the dialog's old defaults).
             ?: PageStyle(template = if (kind == NotebookKind.PAGES) PageTemplate.RULED else PageTemplate.BLANK)
-    }.toMutableMap()
 
     /** The layout the New notebook dialog starts with for [kind]: the one used last time. */
     fun newNotebookStyle(kind: NotebookKind): PageStyle = newStyles.getValue(kind)

@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 31 December 2026
+Last updated: 1 January 2027
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -66,6 +66,11 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
   **your own** Drive, and reads them back to sync your devices.
   Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.
+- With **Save this device's settings** on (off by default), it also stores this device's settings there: the choices in Settings, your
+  pens, colours, palettes, toolbar and focus timer settings, with the device's name (you can change it), the date and the Openink version.
+  Never included: API keys, the Todoist token, your agreement to use cloud AI, and web addresses you marked "Not a link".
+  Your other devices can read these settings, and use them only if you choose so there. "As a file" writes the same
+  into a file where you choose, without Drive.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not
   shared with or sold to anyone, or used for advertising or training.

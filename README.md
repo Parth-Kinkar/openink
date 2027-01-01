@@ -194,6 +194,9 @@ is about 47 MB; AI models are separate, optional downloads.
   Interrupted uploads carry on where they stopped instead of starting over.
   Openink can only see the files it created there. Works across devices; when two devices change
   the same notebook, both versions are kept
+- **Your settings on any device**: switch on "Save this device's settings" and your settings, pens, colours and
+  toolbar are kept in your Drive under the device's name. Use them on a new or second device when you choose to, and
+  go back if you don't like it. Devices never change each other's settings. Also works with a file, without an account
 - **Notes folder**: pick a folder on the tablet or an SD card and Openink also saves every notebook there by
   itself, without any account, so Syncthing or a NAS app can pick it up. It holds the editable notes and,
   if you like, a PDF copy of each in the same folders as in your library. Deleted notebooks stay there

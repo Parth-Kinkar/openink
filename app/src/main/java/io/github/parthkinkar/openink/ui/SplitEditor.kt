@@ -316,7 +316,7 @@ fun SplitEditor(
     }
     // Side by side, focus time counts for the side in use.
     FocusOpenNotebook(if (state.secondActive && state.secondId != null && !state.sideNotes) state.secondId else notebookId)
-    val tools = remember { EditorTools(app.settings.toolChoices) }
+    val tools = remember { EditorTools(app.settings.toolChoices, app.settings.toolsReplaced.value) }
     val host = remember { PagesHost(context) }
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {

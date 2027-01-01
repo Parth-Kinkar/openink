@@ -14,6 +14,7 @@ import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.focus.FocusHistory
 import io.github.parthkinkar.openink.graph.GraphStore
+import io.github.parthkinkar.openink.settings.SettingsSync
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
 import io.github.parthkinkar.openink.storage.FontStore
@@ -145,6 +146,7 @@ class SyncEngine(
         syncFocus(drive, dataFiles.firstOrNull { it.props[KIND] == "focus" })
         syncTemplates(drive, dataFiles)
         syncFonts(drive, dataFiles)
+        syncSettings(drive, dataFiles)
 
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
@@ -437,6 +439,21 @@ class SyncEngine(
             st.pushedFontsRev = current.rev
             save()
         }
+    }
+
+    /** Saved settings: one small file per device, each written only by its own device. */
+    private suspend fun syncSettings(drive: DriveApi, dataFiles: List<DriveApi.DFile>) {
+        fun remoteFile(f: DriveApi.DFile) = f.props["deviceId"]?.let { SettingsSync.RemoteFile(f.id, it, f.md5, f.size) }
+        app.settingsSets.sync(object : SettingsSync.Remote {
+            override val files = dataFiles.filter { it.props[KIND] == "settings" }.mapNotNull(::remoteFile)
+            override fun text(id: String) = drive.downloadText(id)
+            override fun trash(id: String) = ignoreMissing { drive.trash(id) }
+            override fun upload(text: String, name: String, existingId: String?): SettingsSync.RemoteFile {
+                val tmp = temp("settings.json").apply { writeText(text) }
+                val props = mapOf(KIND to "settings", "deviceId" to app.settingsSets.state.value.deviceId)
+                return remoteFile(drive.upload(tmp, name, "application/json", st.dataId!!, props, existingId))!!.also { tmp.delete() }
+            }
+        })
     }
 
     // ---- Folders ---------------------------------------------------------------------------

@@ -203,12 +203,16 @@ private object ToolMemory {
     var elementsTab = io.github.parthkinkar.openink.storage.LibraryIndex.BUILT_IN
     var elementsPlace = ElementsPlace()
     var elementsPack = ""
-    private var loaded = false
+    private var loaded = -1
 
-    /** Reads the saved choices once per app start; unknown or missing values keep the defaults. */
-    fun load(json: String) {
-        if (loaded) return
-        loaded = true
+    /**
+     * Reads the saved choices once per app start, and again when a saved set of settings replaced
+     * them ([version] went up); unknown or missing values keep the defaults.
+     */
+    fun load(json: String, version: Int) {
+        if (loaded == version) return
+        loaded = version
+        textColor = null
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return
         fun <E : Enum<E>> pick(key: String, values: Array<E>, default: E) = values.firstOrNull { it.name == o.optString(key) } ?: default
         // Before 2.9.0 one colour covered all three tools.
@@ -398,8 +402,8 @@ private object ToolMemory {
 internal enum class EditorBar { TOOLS, LEFT, RIGHT }
 
 /** The toolbar's choices, shared by the (at most two) notebooks on screen. Opens with the pen. */
-class EditorTools(saved: String) {
-    init { ToolMemory.load(saved) }
+class EditorTools(saved: String, version: Int) {
+    init { ToolMemory.load(saved, version) }
     var tool by mutableStateOf(Tool.PEN)
     var colors by mutableStateOf(ToolMemory.colors)
     var widths by mutableStateOf(ToolMemory.widths)
