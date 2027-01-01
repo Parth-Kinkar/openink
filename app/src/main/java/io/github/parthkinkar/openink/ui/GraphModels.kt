@@ -338,7 +338,8 @@ data class OnPageLinkPopoverActions(
 
 @Immutable
 data class BackJumpUi(
-    val notebookId: String,
-    val label: String,
-    val pageIndex: Int? = null,
+    /** 1-based; null on a canvas. */
+    val page: Int?,
+    /** The other notebook it's in, or null. */
+    val notebook: String? = null,
 )

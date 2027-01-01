@@ -9,6 +9,7 @@ import io.github.parthkinkar.openink.audio.InkMark
 import android.os.SystemClock
 import android.animation.ValueAnimator
 import androidx.core.animation.doOnEnd
+import io.github.parthkinkar.openink.storage.Trail
 import io.github.parthkinkar.openink.storage.ViewStates
 import android.annotation.SuppressLint
 import android.content.Context
@@ -512,6 +513,39 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     protected fun notifyUserScroll() {
         onUserMovedViewport()
         if (!fingerTaps.possible) onUserScroll() // a wobble in a tap isn't scrolling
+    }
+
+    // ---- Jumps (Back and Forward) --------------------------------------------------------------
+
+    /** A place on the point of being left, and when. */
+    class Left(val pageId: String?, val page: Int?, val view: ViewStates.ViewState, val at: Long)
+
+    /** The view jumped from one place to another (not by scrolling); [always]: also worth a way back when it's close. */
+    var onJumped: (from: Left, always: Boolean) -> Unit = { _, _ -> }
+
+    /** The page in the middle of the screen; null on a canvas. */
+    open fun currentPageId(): String? = null
+
+    /** Where the view is now; null before the first layout. */
+    fun placeNow(): Left? = currentView(false)?.let { v ->
+        val id = currentPageId()
+        Left(id, id?.let { regionNumber(it) }?.minus(1), v, SystemClock.uptimeMillis())
+    }
+
+    /** Does [move], which shows another place, and leaves a way back. */
+    fun jumping(always: Boolean = false, move: () -> Unit) {
+        val from = placeNow()
+        move()
+        if (from != null) onJumped(from, always)
+    }
+
+    /** Whether a place is about where the view is: fewer than [Trail.FAR] pages away, or on a canvas partly in view. */
+    fun isNear(pageId: String?, view: ViewStates.ViewState?): Boolean {
+        val here = currentPageId()
+        if (here != null) return abs((regionNumber(here) ?: return false) - (pageId?.let { regionNumber(it) } ?: return false)) < Trail.FAR
+        if (view == null) return false
+        val seen = minOf(scale, view.zoom * fitScale)
+        return abs(toDocX(padLeft) - view.x) * seen < width * 0.75f && abs(toDocY(padTop) - view.y) * seen < height * 0.75f
     }
 
     /** When locked, pinching doesn't change the zoom (two fingers still scroll). */
@@ -7661,7 +7695,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** Highlights search matches; with [scroll], brings match [current] to the middle if it's off screen. */
-    fun setSearchHighlights(boxes: List<Pair<String, RectF>>, current: Int, scroll: Boolean) {
+    fun setSearchHighlights(boxes: List<Pair<String, RectF>>, current: Int, scroll: Boolean, wayBack: Boolean = false) {
         searchBoxes = boxes
         searchCurrent = current
         if (scroll) post {
@@ -7670,7 +7704,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val free = RectF(chrome.left, chrome.top + 80 * density, width - chrome.right, height * 0.55f)
             if (!free.contains(onScreen)) {
                 // A little above the middle, clear of the keyboard.
-                centerOn(r.centerX(), r.centerY() + height * 0.12f / scale)
+                fun show() = centerOn(r.centerX(), r.centerY() + height * 0.12f / scale)
+                if (wayBack) jumping { show() } else show()
             }
         }
         redraw()

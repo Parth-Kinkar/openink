@@ -426,7 +426,7 @@ fun PageManagerPanel(
                                     if (selecting) {
                                         picked = if (isPicked) picked - page.id else picked + page.id
                                     } else {
-                                        canvas.goToPage(number - 1)
+                                        canvas.jumping { canvas.goToPage(number - 1) }
                                         onClose()
                                     }
                                 },

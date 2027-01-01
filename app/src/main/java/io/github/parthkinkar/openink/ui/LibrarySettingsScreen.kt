@@ -913,7 +913,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_tap_links", "Open your links with one tap", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink url tap hold badge jump web page"),
     SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink table of contents url tap web"),
     SettingsSearchEntry("notebooks_double_tap", "Double tap to zoom", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture fit page content width whole page"),
-    SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture undo redo two-finger three-finger last tool eraser night"),
+    SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture undo redo back forward two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("fonts_google", "Browse Google Fonts", "Fonts", SettingsCategory.FONTS, "font typeface download handwriting serif lettering preview"),
     SettingsSearchEntry("fonts_file", "Add a font file", "Fonts", SettingsCategory.FONTS, "font typeface ttf otf import install custom own"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),

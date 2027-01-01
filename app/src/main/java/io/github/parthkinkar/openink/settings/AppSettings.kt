@@ -57,6 +57,8 @@ enum class TapAction(val label: String) {
     LAST_TOOL("Last tool"),
     ERASER("Eraser on/off"),
     NIGHT("Night mode on/off"),
+    BACK("Back to the last place"),
+    FORWARD("Forward again"),
     NONE("Nothing"),
 }
 

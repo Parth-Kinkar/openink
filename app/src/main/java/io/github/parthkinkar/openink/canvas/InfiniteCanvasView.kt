@@ -413,6 +413,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     private var minimapAlpha = 0f
     private var minimapHideAt = 0L
     private var minimapDragging = false
+    private var minimapFrom: Left? = null
     private var fade: ValueAnimator? = null
     private var minimapGeneration = 0
     private val minimapRenderer by lazy { Brushes.createOffscreenRenderer() }
@@ -536,6 +537,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     override fun handleOverlayTouch(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             minimapDragging = minimapAlpha > 0.5f && minimap != null && minimapRect.contains(event.x, event.y)
+            if (minimapDragging) minimapFrom = placeNow()
         }
         if (!minimapDragging) return false
         when (event.actionMasked) {
@@ -547,6 +549,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 minimapDragging = false
                 onUserMovedViewport()
+                minimapFrom?.let { onJumped(it, false) }
+                minimapFrom = null
             }
         }
         return true

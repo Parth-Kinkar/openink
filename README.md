@@ -214,6 +214,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Fast-scroll handle**: scroll a little and a handle shows at the edge. Drag it with a finger or the pen
   to fly through a long notebook or PDF; it shows the page number, the PDF's chapter and your bookmarks,
   and "Back to p. N" returns you to where you were
+- **Back and forward**: look something up on another page and come back with one tap, then go forward
+  again. Works after links, page numbers, the Pages bar, search, the lists of highlights and contents,
+  and on the infinite canvas after the minimap. Each notebook remembers its places on this tablet
 - **Library**, redesigned for tablets in landscape and portrait: a sidebar (or a narrow rail) with
   Home, All folders, All notebooks, Recent, Favourites and your tags; Home picks up where you left off
   ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,
@@ -301,7 +304,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Double tap to zoom**: two quick taps with a finger show the whole page, two more make it as
   wide as the screen. On the infinite canvas: everything, then 100% where you tapped. Works while fingers only scroll ("Stylus only", or view-only)
 - **Finger taps**: tap the page with two fingers to undo and with three to redo, or give them another
-  job (last tool, eraser, night mode, nothing). Some tablets keep three-finger touches for their own
+  job (last tool, eraser, night mode, back, forward, nothing). Some tablets keep three-finger touches for their own
   gestures; switch those off in Android's settings to use them here
 - **Button names**: hold the pen just above a button in a notebook to see what it does
 - **Hover previews**: hold the pen just above a notebook in the library, a page in the page manager

@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.ui
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,12 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,9 +40,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /**
  * The editor's Related notes panel (same 400-dp frame as Tasks and AI summary): Links from here,
@@ -399,33 +409,73 @@ internal fun LinkBadgePopover(
     }
 }
 
-/** Persistent dismissible pill shown after jumping from a link ("← Back to ML L4 · p. 3"). */
+/**
+ * "‹ Back to p. 3", "Forward to p. 9 ›", or both, after a jump. Shown in full for a while when [trail]
+ * changes, then only its arrows, until it's closed.
+ */
 @Composable
-internal fun BackJumpPill(
-    jump: BackJumpUi,
-    onJumpBack: () -> Unit,
+internal fun PlacesPill(
+    trail: Any,
+    back: BackJumpUi?,
+    forward: BackJumpUi?,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val first = remember { trail }
+    // Left from an earlier time: only the arrows. A link just followed here says where it came from.
+    var full by remember { mutableStateOf(back?.notebook != null || forward?.notebook != null) }
+    // The × lands where the text was: a tap meant for the text mustn't close the pill.
+    var shrunkAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(trail) {
+        if (trail != first) full = true
+        delay(PILL_FULL_MS)
+        if (full) shrunkAt = SystemClock.uptimeMillis()
+        full = false
+    }
+    if (back == null && forward == null) return
     val c = Oi.colors
     val shape = RoundedCornerShape(18.dp)
+    val both = back != null && forward != null
+    fun place(to: BackJumpUi) = listOfNotNull(to.notebook, to.page?.let { "p. $it" }).joinToString(" · ").ifEmpty { null }
+    @Composable
+    fun Side(to: BackJumpUi, isBack: Boolean, onClick: () -> Unit) {
+        val long = if (isBack) "Back to ${place(to) ?: "where you were"}" else place(to)?.let { "Forward to $it" } ?: "Forward again"
+        Row(
+            Modifier.fillMaxHeight().clickable(onClickLabel = long, onClick = onClick).semantics { if (!full) contentDescription = long }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val text: @Composable () -> Unit = {
+                if (full) Text(
+                    if (both) place(to) ?: if (isBack) "Back" else "Forward" else long,
+                    Modifier.widthIn(max = if (both) 200.dp else 360.dp), style = OiType.Button.copy(fontSize = 12.5.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!isBack) text()
+            SymIcon(if (isBack) Sym.ArrowBack else Sym.ArrowForward, size = 16.dp, tint = c.primary)
+            if (isBack) text()
+        }
+    }
     Row(
         modifier
             .height(36.dp)
             .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
             .background(c.card)
-            .border(1.2.dp, c.primary, shape)
-            .clickable(onClick = onJumpBack)
-            .padding(start = 12.dp, end = 6.dp),
+            .border(1.2.dp, if (full) c.primary else c.outline, shape)
+            .padding(end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SymIcon(Sym.ArrowBack, size = 16.dp, tint = c.primary)
-        Text(jump.label, style = OiType.Button.copy(fontSize = 12.5.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        OiIconButton(Sym.Close, "Dismiss back link", onDismiss, size = 26.dp, iconSize = 15.dp, background = Color.Transparent, tint = c.textMuted)
+        if (back != null) Side(back, isBack = true, onBack)
+        if (both) Box(Modifier.width(1.dp).height(18.dp).background(c.outline))
+        if (forward != null) Side(forward, isBack = false, onForward)
+        OiIconButton(Sym.Close, "Forget these places", { if (SystemClock.uptimeMillis() - shrunkAt > 600) onDismiss() }, size = 26.dp, iconSize = 15.dp, background = Color.Transparent, tint = c.textMuted)
     }
 }
+
+private const val PILL_FULL_MS = 8000L
 
 internal fun Modifier.drawDashedBorder(color: Color, radiusDp: Float): Modifier = drawBehind {
     val strokePx = 1.2.dp.toPx()

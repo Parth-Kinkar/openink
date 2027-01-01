@@ -324,7 +324,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     fun currentPageIsPdf(index: Int = currentPageIndex()): Boolean = pages.getOrNull(index)?.page?.imported != null
 
-    fun currentPageId(): String? = pages.getOrNull(currentPageIndex())?.page?.id
+    override fun currentPageId(): String? = pages.getOrNull(currentPageIndex())?.page?.id
 
     /** Where the background of the own template on this page is, if it has one. */
     fun currentOwnBackground(index: Int = currentPageIndex()): Pair<java.io.File, PdfBackground>? =

@@ -80,6 +80,8 @@ class OpeninkApp : Application() {
         private set
 
     /** Where each notebook was left (position, zoom, zoom lock); this tablet only. */
+    lateinit var placeTrails: io.github.parthkinkar.openink.storage.PlaceTrails
+        private set
     lateinit var viewStates: io.github.parthkinkar.openink.storage.ViewStates
         private set
 
@@ -142,6 +144,7 @@ class OpeninkApp : Application() {
         cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)
         library.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         viewStates = io.github.parthkinkar.openink.storage.ViewStates(File(filesDir, "view_states.json"))
+        placeTrails = io.github.parthkinkar.openink.storage.PlaceTrails(File(filesDir, "place_trails.json"))
         splitStates = io.github.parthkinkar.openink.storage.SplitStates(File(filesDir, "split_states.json"))
         tabs = io.github.parthkinkar.openink.storage.OpenTabs(File(filesDir, "open_tabs.json"))
         clipboard = io.github.parthkinkar.openink.storage.ClipboardHistory(File(filesDir, "clipboard"))
@@ -170,7 +173,8 @@ class OpeninkApp : Application() {
             recordings.notebooksDeleted(ids)
             ids.forEach(originals::disconnect)
             tabs.update { it.closed(ids) }
-            appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids); splitStates.remove(ids); splitStates.save(); tabs.save() }
+            io.github.parthkinkar.openink.ui.Places.forget(ids)
+            appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids); placeTrails.remove(ids); splitStates.remove(ids); splitStates.save(); tabs.save() }
         }
     }
 }

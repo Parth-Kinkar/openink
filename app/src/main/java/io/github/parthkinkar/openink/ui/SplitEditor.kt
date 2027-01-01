@@ -184,7 +184,7 @@ class SplitState(private val app: OpeninkApp, val firstId: String) {
         activate(!fromSecond)
         // The notes a link was tapped in stay, also when the place is near the next page.
         holding = true
-        showPlace(other.surface, pageId, pageIndex, spot)
+        other.surface.jumping(always = true) { showPlace(other.surface, pageId, pageIndex, spot) }
         holding = false
         followed = sourceNow()?.pageId
         return true

@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                                 notebookId = notebookId,
                                 settings = settings,
                                 ready = ready,
-                                onClose = { io.github.parthkinkar.openink.ui.NoteJump.clear(); openNotebookId = null },
+                                onClose = { io.github.parthkinkar.openink.ui.Places.closed(); openNotebookId = null },
                                 onOpenSettings = { settingsPage = SettingsPage.MAIN; fullSettings = false; showSettings = true },
                                 onOpenNotebook = { openNotebookId = it },
                                 onOpenAiModels = {

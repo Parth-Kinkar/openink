@@ -129,8 +129,10 @@ internal fun MarksPanel(
     fun jump(row: MarkRow) {
         focusManager.clearFocus() // the keyboard would cover the place
         val box = row.entry.box
-        if (box == null) paged?.run { showPlaceOnPage(pageList().indexOfFirst { it.id == row.regionKey }, null) }
-        else surface.showMark(row.regionKey, box.toRect(), if (onLeft) covered + edge else 0f, if (onLeft) 0f else covered + edge)
+        surface.jumping {
+            if (box == null) paged?.run { showPlaceOnPage(pageList().indexOfFirst { it.id == row.regionKey }, null) }
+            else surface.showMark(row.regionKey, box.toRect(), if (onLeft) covered + edge else 0f, if (onLeft) 0f else covered + edge)
+        }
     }
     /** It's locked: then the list leaves it alone too, and says why. */
     fun held(row: MarkRow) = (row.note?.locked == true || row.strokes.any(InkMarks::isLocked)).also { if (it) Toast.makeText(context, "It's locked. Unlock it on the page first.", Toast.LENGTH_SHORT).show() }

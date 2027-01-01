@@ -103,14 +103,14 @@ fun NotebookSearchBar(
         hits = found
         current = at
         if (found.isNotEmpty()) target = null
-        surface.setSearchHighlights(found.map { it.regionKey to it.box }, at, scroll = moved)
+        surface.setSearchHighlights(found.map { it.regionKey to it.box }, at, scroll = moved, wayBack = wanted == null)
     }
 
     fun step(by: Int) {
         if (hits.isEmpty()) return
         current = (current + by + hits.size) % hits.size
         keyboard?.hide()
-        surface.setSearchHighlights(hits.map { it.regionKey to it.box }, current, scroll = true)
+        surface.setSearchHighlights(hits.map { it.regionKey to it.box }, current, scroll = true, wayBack = true)
     }
 
     val c = Oi.colors

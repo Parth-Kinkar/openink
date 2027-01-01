@@ -316,6 +316,8 @@ private fun TapActionRow(title: String, current: TapAction, onPick: (TapAction) 
                         TapAction.LAST_TOOL -> Sym.SwapHoriz
                         TapAction.ERASER -> Sym.InkEraser
                         TapAction.NIGHT -> Sym.DarkMode
+                        TapAction.BACK -> Sym.ArrowBack
+                        TapAction.FORWARD -> Sym.ArrowForward
                         TapAction.NONE -> Sym.Block
                     }
                     OiMenuItem(a.label, sym, onClick = { onPick(a); open = false }, selected = a == current)

@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.ui
 
+import android.os.SystemClock
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -8,7 +9,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -30,6 +30,8 @@ import io.github.parthkinkar.openink.model.LinkTarget
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.target
 import io.github.parthkinkar.openink.storage.DiskDispatcher
+import io.github.parthkinkar.openink.storage.Stop
+import io.github.parthkinkar.openink.storage.Trail
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.ViewStates
 import kotlinx.coroutines.CancellationException
@@ -44,30 +46,63 @@ import kotlinx.coroutines.withContext
 /** A page to show when a notebook opens (from a link, the graph or the Related panel), and the way back. */
 internal object NoteJump {
     class Target(val notebookId: String, val pageId: String?, val pageIndex: Int?, val spot: LinkTarget.Spot? = null)
-    /** Where a followed link started: [view] is set for a jump inside one notebook. */
-    class Back(val notebookId: String, val label: String, val page: Int?, val view: ViewStates.ViewState?, val to: String)
-
     private var pending: Target? = null
-    private val backs = mutableStateListOf<Back>()
 
     fun open(target: Target) { pending = target }
     fun take(notebookId: String): Target? = pending?.takeIf { it.notebookId == notebookId }.also { pending = null }
+}
 
-    fun push(back: Back) {
-        backs += back
-        if (backs.size > 30) backs.removeAt(0)
+/** Where each open notebook can go back and forward to ([Trail]). Main thread only. */
+internal object Places {
+    private val trails = androidx.compose.runtime.mutableStateMapOf<String, Trail>()
+    /** When the last jump in a notebook ended, until something is written there. */
+    private val arrived = HashMap<String, Long>()
+    private val read = HashSet<String>()
+
+    fun trail(notebookId: String): Trail = trails[notebookId] ?: Trail()
+
+    /** What the file had for a notebook that opens. */
+    fun opened(notebookId: String, saved: Trail) { if (read.add(notebookId)) trails[notebookId] = saved.then(trail(notebookId)) }
+
+    fun jumped(notebookId: String, from: Stop, leftAt: Long, always: Boolean, near: (Stop) -> Boolean) {
+        val before = trail(notebookId)
+        val passing = arrived[notebookId]?.let { leftAt - it < Trail.STAY_MS } == true
+        val after = before.jumped(from, passing, always, near)
+        trails[notebookId] = after
+        if (after.back.size < before.back.size) arrived.remove(notebookId) // back where it began
+        else if (after != before || passing) arrived[notebookId] = SystemClock.uptimeMillis()
     }
-    /** The way back from [notebookId], if it was reached by following a link. */
-    fun back(notebookId: String): Back? = backs.lastOrNull()?.takeIf { it.to == notebookId }
-    fun pop() { backs.removeLastOrNull() }
-    /** No way back wanted: also forgets the earlier jumps inside this notebook. */
-    fun dismiss(notebookId: String) {
-        val inside = backs.last().notebookId == notebookId
-        pop()
-        if (inside) while (backs.lastOrNull()?.let { it.to == notebookId && it.notebookId == notebookId } == true) pop()
+
+    /** A link was followed from [from] into another notebook, [to]. */
+    fun followed(from: Stop, to: String) = jumped(to, from, Long.MAX_VALUE, always = true) { false }
+
+    /** Something was written: whoever does that has stayed. */
+    fun stayed(notebookId: String) { arrived.remove(notebookId) }
+
+    /** Going [back] (or forward) from [here]; the place to show, or null. A place in another notebook can lead here again. */
+    fun go(notebookId: String, here: Stop, back: Boolean, exists: (Stop) -> Boolean): Stop? {
+        val trail = trail(notebookId).only(exists)
+        val to = (if (back) trail.back else trail.forward).lastOrNull() ?: return null
+        arrived.remove(notebookId)
+        if (to.notebookId == notebookId) {
+            trails[notebookId] = if (back) trail.goneBack(here) else trail.goneForward(here)
+        } else {
+            val there = trail(to.notebookId)
+            trails[notebookId] = if (back) trail.copy(back = trail.back.dropLast(1)) else trail.copy(forward = trail.forward.dropLast(1))
+            trails[to.notebookId] = if (back) there.copy(forward = there.forward + here.copy(view = null)) else there.copy(back = there.back + here.copy(view = null))
+            arrived.remove(to.notebookId)
+        }
+        return to
     }
-    /** Back in the library: there's nothing to go back to. */
-    fun clear() { backs.clear() }
+
+    fun clear(notebookId: String) { trails.remove(notebookId); arrived.remove(notebookId) }
+    fun forget(notebookIds: Collection<String>) = notebookIds.forEach(::clear)
+
+    /** Back in the library: nothing leads from one notebook to another any more. */
+    fun closed() {
+        for ((id, t) in trails.toMap()) trails[id] = t.only { it.notebookId == id }
+        arrived.clear()
+    }
 }
 
 /** The graph as the user left it, while the app runs; and a notebook to focus on when it opens next. */

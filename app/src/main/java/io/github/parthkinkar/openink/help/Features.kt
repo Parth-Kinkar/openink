@@ -158,6 +158,7 @@ object Features {
         Feature("Double tap to zoom", Topic.VIEW, "Tap the page twice with a finger: the whole page, then the page as wide as the screen. Works with Stylus only on, and in view-only.", "fit page, fit content, fit width, whole page, double-tap, quick zoom", set("notebooks_double_tap")),
         Feature("Lock the zoom", Topic.VIEW, "Tap the zoom number after scrolling, then Lock zoom.", "zoom changes, stop zooming, fixed zoom, accidental zoom"),
         Feature("Go to a page", Topic.VIEW, "Tap the page number after scrolling, or open the page manager.", "jump to page, page number, find page", at(Spot.PAGES)),
+        Feature("Back and forward", Topic.VIEW, "After a jump to another page, a small pill at the bottom left leads back, and then forward again.", "history, previous page, last position, where was i, return, go back to page, undo jump, answers at the back"),
         Feature("Night mode", Topic.VIEW, "Shows paper, writing and PDFs dark. Your saved colours don't change.", "dark mode pdf, invert colors, dark page, reading at night, eyes, dark notes", at(Spot.NIGHT)),
         Feature("Pure black night mode", Topic.VIEW, "Black pages and background in place of dark grey.", "amoled, oled, true black, black night, black background in night mode", set("appearance_night_black")),
         Feature("Darken pictures in night mode", Topic.VIEW, "Pictures are shown dark too.", "invert images, bright pictures at night", set("appearance_darken_pics")),
