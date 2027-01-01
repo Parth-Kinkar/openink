@@ -112,11 +112,11 @@ fun PasteBubble(screenX: Float, screenY: Float, source: PasteSource, thumb: File
                 Row(Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val bitmap = thumb?.let { rememberThumb(it) }
                     Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, c.outline, RoundedCornerShape(12.dp)),
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(elementPaper()).border(1.dp, c.outline, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.padding(4.dp).size(36.dp))
-                        else SymIcon(Sym.ContentPaste, size = 20.dp, tint = Color(0xFF6C6F7C))
+                        if (bitmap != null) CopyPicture(bitmap, null, Modifier.padding(4.dp).size(36.dp))
+                        else SymIcon(Sym.ContentPaste, size = 20.dp, tint = if (LocalDarkUi.current) c.textMuted else Color(0xFF6C6F7C))
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -138,15 +138,22 @@ private fun rememberThumb(file: File): Bitmap? {
     return bitmap
 }
 
-/** One copy in the clipboard card: its picture on white, name and age; ✕ removes it. */
+/** A copy's picture: as it is on white, and on a dark tile so that it can be seen, like the library's. */
+@Composable
+private fun CopyPicture(bitmap: Bitmap, name: String?, modifier: Modifier) {
+    if (LocalDarkUi.current) ElementPicture(bitmap, name.orEmpty(), modifier)
+    else Image(bitmap.asImageBitmap(), name, contentScale = ContentScale.Fit, modifier = modifier)
+}
+
+/** One copy in the clipboard card: its picture, name and age; ✕ removes it. */
 @Composable
 internal fun ClipTile(entry: ClipEntry, thumb: File, modifier: Modifier, onPaste: () -> Unit, onDelete: () -> Unit) {
     val c = Oi.colors
     val shape = RoundedCornerShape(14.dp)
     Column(modifier.clip(shape).border(1.dp, c.outline, shape).background(c.field).clickable(onClick = onPaste)) {
-        Box(Modifier.fillMaxWidth().height(84.dp).background(Color.White), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(84.dp).background(elementPaper()), contentAlignment = Alignment.Center) {
             rememberThumb(thumb)?.let {
-                Image(it.asImageBitmap(), entry.label, contentScale = ContentScale.Fit, modifier = Modifier.padding(8.dp).fillMaxWidth().height(68.dp))
+                CopyPicture(it, entry.label, Modifier.padding(8.dp).fillMaxWidth().height(68.dp))
             }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).clip(CircleShape)
