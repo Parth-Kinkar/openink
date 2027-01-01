@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.canvas.ShapeOutlines
 import io.github.parthkinkar.openink.canvas.ShapeColours
+import io.github.parthkinkar.openink.canvas.ShapeMemory
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
@@ -289,10 +290,13 @@ internal class ToolbarState(
     /** Where that tool's button is in the window: its card opens right there. */
     val settingsAt: IntRect?,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
-    /** The last one picked that isn't among [QuickShapes]; it stays in the bar. */
+    /** The last one picked that isn't pinned; it stays after the pinned shapes in the bar. */
     val recentShape: ShapeKind?,
     val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
     val shapeFill: Int?, val shapeBorder: Boolean, val onShapeColours: (ShapeColours) -> Unit,
+    /** The pinned shapes on the bar in the user's order, and which shapes keep their own look. */
+    val shapePins: List<ShapeKind>, val onShapePins: (List<ShapeKind>) -> Unit,
+    val shapeMemory: ShapeMemory, val onShapeMemory: (ShapeMemory) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
     /** Checkbox lines for the text box being typed in (null when none is open). */
     val onTextChecklist: (() -> Unit)? = null, val textChecklist: Boolean = false,
@@ -636,6 +640,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     ShapesCardContent(
                         shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE), { onWidths(WidthKind.SHAPE, it) },
                         shapeLineStyle, onShapeLineStyle, shapeFill, shapeBorder, onShapeColours,
+                        shapePins, onShapePins, shapeMemory, onShapeMemory,
                     )
                 }
             }
@@ -725,9 +730,31 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean, room: Dp)
                     }
                 }
                 Tool.SHAPE -> {
-                    val shapes = shapesInBar(recentShape)
-                    shapes.forEach { k ->
-                        BarChoice(k.label, selected = k == shapeKind, onClick = { onShapeKind(k) }) { tint -> ShapeKindIcon(k, tint) }
+                    val shapes = shapesInBar(recentShape, shapePins)
+                    val shapeSpots = remember { HashMap<ShapeKind, LayoutCoordinates>() }
+                    fun shapeSpot(k: ShapeKind) = shapeSpots[k]?.takeIf { it.isAttached }?.boundsInWindow()?.roundToIntRect()
+                    fun pickOrToggle(k: ShapeKind) {
+                        if (k == shapeKind) {
+                            if (card) card = false else { near = shapeSpot(k); card = true }
+                        } else {
+                            onShapeKind(k)
+                            card = false
+                        }
+                    }
+                    ReorderItems(shapePins, vertical, onShapePins) { _, k ->
+                        BarChoice(
+                            k.label, selected = k == shapeKind,
+                            modifier = Modifier.onGloballyPositioned { shapeSpots[k] = it },
+                            onClick = { pickOrToggle(k) },
+                        ) { tint -> ShapeKindIcon(k, tint) }
+                    }
+                    val extra = shapes.lastOrNull()?.takeIf { it !in shapePins }
+                    if (extra != null) {
+                        BarChoice(
+                            extra.label, selected = extra == shapeKind,
+                            modifier = Modifier.onGloballyPositioned { shapeSpots[extra] = it },
+                            onClick = { pickOrToggle(extra) },
+                        ) { tint -> ShapeKindIcon(extra, tint) }
                     }
                     BarDivider(vertical)
                     colours(limit = coloursInShapeBar(room, shapes.size))
@@ -803,10 +830,10 @@ private val BarTextStrong = TextStyle(fontFamily = InterFamily, fontWeight = Fon
 
 /** A 32-dp round choice in a settings bar (shape kinds, B / I / U, laser modes, ruler kinds). */
 @Composable
-internal fun BarChoice(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+internal fun BarChoice(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable (Color) -> Unit) {
     val c = Oi.colors
     Box(
-        Modifier.hoverName(label).size(32.dp).clip(CircleShape)
+        modifier.hoverName(label).size(32.dp).clip(CircleShape)
             .then(if (selected) Modifier.background(c.primarySoft).border(1.dp, c.primary, CircleShape) else Modifier)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },

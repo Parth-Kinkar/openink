@@ -11,7 +11,7 @@ import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.audio.InkMark
 import io.github.parthkinkar.openink.storage.ElementCodec
-import io.github.parthkinkar.openink.ui.AllShapes
+import io.github.parthkinkar.openink.canvas.ShapePages
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,7 +130,9 @@ class ShapesTest {
     }
 
     @Test fun theCardShowsEveryKindOnce() {
-        assertEquals(ShapeKind.entries, AllShapes.sorted())
+        val grouped = ShapePages.flatMap { it.second }
+        assertEquals(grouped.size, grouped.toSet().size)
+        assertEquals(ShapeKind.entries, grouped.sorted())
     }
 
     @Test fun flippedShapesAreMirrorImages() {
