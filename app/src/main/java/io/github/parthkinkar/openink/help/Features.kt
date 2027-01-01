@@ -192,7 +192,7 @@ object Features {
         Feature("Todoist sync", Topic.STUDY, "Your tasks also in Todoist.", "todoist, sync tasks, external to-do", set("todo_sync")),
         Feature("Focus timer", Topic.STUDY, "Focus sessions with breaks.", "pomodoro, study timer, countdown, stopwatch, clock, concentration", at(Spot.FOCUS)),
         Feature("Focus sounds", Topic.STUDY, "Rain, noise, waves and more, in the focus timer's card.", "white noise, rain, music, brown noise, binaural, ambient, lofi, background sound", at(Spot.FOCUS)),
-        Feature("Focus stats", Topic.STUDY, "Your focus time per day, notebook and task, with a calendar, a chart, a daily goal and a streak. Tap Stats beside Focus on Home, or on the focus timer.", "study time, statistics, history, calendar, streak, daily goal, hours studied, chart, journal", set("focus_stats")),
+        Feature("Focus stats", Topic.STUDY, "Your focus time in rings and charts, with a colour for each notebook, your best hours, a daily goal and a streak. Tap Stats beside Focus on Home, or on the focus timer.", "study time, statistics, history, calendar, streak, daily goal, hours studied, chart, graph, ring, best time of day, journal", set("focus_stats")),
         Feature("Focus and break lengths", Topic.STUDY, "How long sessions and breaks last.", "timer length, 50 minutes, session length", set("focus_length")),
 
         // ---- Library

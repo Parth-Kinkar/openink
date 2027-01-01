@@ -56,6 +56,9 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     private val _history = MutableStateFlow(FocusHistory())
     /** Every session, for the stats page, today's total and the counts of tasks. */
     val history: StateFlow<FocusHistory> = _history.asStateFlow()
+    private val _bookColors = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** The colour number of each notebook on the stats page, this tablet only. */
+    val bookColors: StateFlow<Map<String, Int>> = _bookColors.asStateFlow()
     /** After a local change of the history (asks for a sync). */
     var onHistoryChanged: () -> Unit = {}
 
@@ -88,6 +91,7 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
         runCatching { JSONObject(file.readText()) }.getOrNull()?.let { o ->
             _state.value = FocusState.from(o.optJSONObject("state"))
             _settings.value = FocusSettings.from(o.optJSONObject("settings"))
+            o.optJSONObject("colors")?.let { m -> _bookColors.value = m.keys().asSequence().associateWith { m.optInt(it) } }
             // Older versions kept totals per day here: they become the start of the history. Written at
             // once, before anything saves this file without them.
             val log = FocusLog.from(o.optJSONObject("log"))
@@ -154,6 +158,12 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
 
     /** A focus about to be stopped or skipped: its time counts, the session doesn't. */
     private fun keepTime(st: FocusState) = record(listOfNotNull(FocusTimer.stoppedEarly(st, now())))
+
+    /** Gives new notebooks a colour for the stats page. */
+    fun refreshBookColors(exists: (String) -> Boolean) {
+        val now = FocusCharts.colors(_history.value, java.time.LocalDate.now(), _bookColors.value, exists)
+        if (now != _bookColors.value) { _bookColors.value = now; save() }
+    }
 
     fun deleteSession(id: String) = setHistory(_history.value.delete(id, now()))
     fun restoreSession(s: FocusSession) = setHistory(_history.value.restore(s, now()))
@@ -433,7 +443,7 @@ class FocusManager(private val app: OpeninkApp, private val scope: CoroutineScop
     }
 
     private fun save() = runCatching {
-        val o = JSONObject().put("state", _state.value.json()).put("settings", _settings.value.json())
+        val o = JSONObject().put("state", _state.value.json()).put("settings", _settings.value.json()).put("colors", JSONObject(_bookColors.value))
         oldLog?.let { o.put("log", it.json()) }
         writeAtomically(file) { it.write(o.toString().toByteArray()) }
     }.onFailure { Log.w(TAG, "Couldn't save the focus timer", it) }

@@ -276,9 +276,10 @@ is about 47 MB; AI models are separate, optional downloads.
   forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
-- **Focus stats** (**Stats** at the top of Home or on the timer card, or Settings → Focus): your focus time today, this
-  week, this month and in total, a streak, a calendar with a stronger colour for more focus time, a
-  chart per week or month, and the time per notebook and linked task. Tap a day for its sessions,
+- **Focus stats** (**Stats** at the top of Home or on the timer card, or Settings → Focus): a ring that fills
+  up towards your daily goal, a ring for each day of the week, your streak and totals. Every notebook has
+  its own colour: in the rings, the chart per week or month, the list of notebooks and the line of a
+  day's sessions. Also the time per linked task, the hours you focus most, and a calendar. Tap a day for its sessions,
   delete one, or add time you studied away from the tablet. Optional daily goal; copy or share a
   day, week or month as text for a journal. Stopping early keeps the time, but isn't a session.
   Works offline, and syncs through your own Drive if you use it
