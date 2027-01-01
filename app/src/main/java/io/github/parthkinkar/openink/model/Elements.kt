@@ -451,6 +451,8 @@ data class LinkMarkElement(
     val room: Float? = null,
     override val layerId: String = NOTES_LAYER_ID,
     override val locked: Boolean = false,
+    /** The destination page's top offset when [targetY] was captured (zero in older links). */
+    val targetPageTopOffset: Float = 0f,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): LinkMarkElement {
         val s = if (this.width > 0f) width / this.width else 1f

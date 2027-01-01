@@ -30,6 +30,17 @@ data class Trail(val back: List<Stop> = emptyList(), val forward: List<Stop> = e
 
     fun only(keep: (Stop) -> Boolean) = Trail(back.filter(keep), forward.filter(keep))
 
+    /** Map both directions by the actual viewport anchor, not the page at the centre of the
+     * screen. Stable page ids are retained; stops in other notebooks are unchanged. */
+    fun shiftPage(notebookId: String, pageId: String, dx: Float, dy: Float): Trail {
+        fun shift(s: Stop): Stop {
+            if (s.notebookId != notebookId) return s
+            val view = s.view ?: return s
+            return s.copy(view = view.shiftPage(pageId, dx, dy))
+        }
+        return copy(back = back.map(::shift), forward = forward.map(::shift))
+    }
+
     /** What was read from the file, with what happened since ([now]) after it. */
     fun then(now: Trail) = if (now.isEmpty) this else Trail((back + now.back).takeLast(MOST), now.forward)
 
@@ -58,6 +69,10 @@ class PlaceTrails(private val file: File) {
         if (own.isEmpty) all().remove(notebookId) else all()[notebookId] = own
         write()
     }
+
+    /** Updates the local saved trail (whose own stops alone are persisted). On DiskDispatcher. */
+    fun shiftPage(notebookId: String, pageId: String, dx: Float, dy: Float) =
+        put(notebookId, get(notebookId).shiftPage(notebookId, pageId, dx, dy))
 
     fun remove(notebookIds: Collection<String>) {
         if (notebookIds.count { all().remove(it) != null } > 0) write()

@@ -1334,6 +1334,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             !fingerTaps.possible
     }
 
+    /** A page resize must not commit an unrelated selection/shape/text preview if the resize
+     * is rejected. Finish that interaction first; landing an already-finished stroke is fine. */
+    protected fun preparePageResize(): Boolean =
+        selection.isEmpty() && hidden.isEmpty() && hiddenElements.isEmpty() && shapeNow == null &&
+            editingElementId == null && preparePageRailJump()
+
     /** A tap in the independent Pages rail is explicit navigation, but must not move the page
      * under a pen or an object gesture already in progress on the canvas. Land any finished ink
      * through the existing native helper before moving the viewport. Never end a live stroke
@@ -3481,6 +3487,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
     /** Where each region's objects lay when the current swipe first changed one. */
     private val eraseOrder = EraseOrder()
+    private val eraseStrokeOrder = EraseStrokeOrder<Stroke>()
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
@@ -3508,6 +3515,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
         eraseOrder.clear()
+        eraseStrokeOrder.clear()
         val x = event.getX(index)
         val y = event.getY(index)
         eraseLastX = toDocX(x)
@@ -3564,6 +3572,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 eraseRemovedElements.clear()
                 eraseAddedElements.clear()
                 eraseOrder.clear()
+                eraseStrokeOrder.clear()
                 erasingWords.clear()
             }
             return
@@ -3585,6 +3594,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     for (stroke in Eraser.strokesTouched(ink, lax, lay, lbx, lby, r)) {
                         if (InkMarks.isLocked(stroke)) continue
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
+                        eraseStrokeOrder.note(region.key, region.strokes)
                         region.strokes.remove(stroke)
                         trackErased(region.key, stroke)
                         changed = true
@@ -3597,6 +3607,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         if (InkMarks.isLocked(stroke) || !canTarget(stroke) || (!filter.allInk && !filter.allowsInk(InkOrder.isHighlighter(stroke)))) continue
                         val pieces = Eraser.cut(stroke, lax, lay, lbx, lby, r) ?: continue
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
+                        eraseStrokeOrder.note(region.key, region.strokes)
                         iterator.remove()
                         trackErased(region.key, stroke)
                         for (piece in pieces) {
@@ -3631,6 +3642,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         region.elements.removeAt(index)
                         trackElementChange(region.key, e, null)
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
+                        eraseStrokeOrder.note(region.key, region.strokes)
                         for (ink in ObjectErasing.shapeAsInk(e)) {
                             val pieces = Eraser.cut(ink, lax, lay, lbx, lby, r)
                             val kept = pieces ?: listOf(ink)
@@ -3646,6 +3658,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                             tapeErase.snapshot("ink:" + ink.region.key, ink.region.strokes)
                             val i = ink.region.strokes.indexOf(ink.stroke)
                             if (i < 0 || InkMarks.isLocked(ink.stroke)) continue
+                            eraseStrokeOrder.note(ink.region.key, ink.region.strokes)
                             trackErased(ink.region.key, ink.stroke)
                             ink.region.strokes.removeAt(i)
                             if (ink.region.key != region.key) markModified(ink.region.key)
@@ -3724,6 +3737,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             RegionChange(
                 key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList(),
                 gone, left, eraseOrder.positions(key, gone), leftAt,
+                removedStrokesAt = eraseStrokeOrder.positions(key, eraseRemoved[key].orEmpty()),
+                addedStrokesAt = EraseStrokeOrder.after(region(key, create = false)?.strokes.orEmpty(), eraseAdded[key].orEmpty()),
             )
         }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
         if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
@@ -3732,6 +3747,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
         eraseOrder.clear()
+        eraseStrokeOrder.clear()
         eraserCursorX = Float.NaN
         redraw()
     }
@@ -8948,6 +8964,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     protected interface StructureUndo {
         /** Preflight any affected page content before changing history or the page list. */
         fun canApply(reverse: Boolean): Boolean = true
+        /** Message for a structural preflight failure; null retains the existing layer warning. */
+        fun blockedReason(): String? = null
         fun undo()
         fun redo()
     }
@@ -9028,7 +9046,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             return
         }
         if (!historyAllowed(edit, reverse)) {
-            onLayerHistoryBlocked()
+            val reason = edit.structure?.blockedReason()
+            if (reason != null) android.widget.Toast.makeText(context,reason,android.widget.Toast.LENGTH_LONG).show()
+            else onLayerHistoryBlocked()
             return
         }
         from.removeLast()
@@ -9082,7 +9102,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** What was sent as objects and ink with its top-left corner at [left], [top], and its link back at [badgeX]. */
-    protected fun makeSent(note: SentNote, fit: SentFit, left: Float, top: Float, badgeX: Float, paperArgb: Int, target: PageSource, targetY: Float?): Pair<List<Element>, List<Stroke>> {
+    protected fun makeSent(note: SentNote, fit: SentFit, left: Float, top: Float, badgeX: Float, paperArgb: Int, target: PageSource, targetY: Float?, targetPageTopOffset: Float): Pair<List<Element>, List<Stroke>> {
         val elements = ArrayList<Element>()
         val strokes = ArrayList<Stroke>()
         val cx = left + fit.width / 2
@@ -9103,7 +9123,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
         }
         val size = SentNote.BADGE
-        elements += io.github.parthkinkar.openink.model.LinkMarkElement(newId(), badgeX, top + size / 2, size, size, 0f, target.notebookId, target.pageId.ifEmpty { null }, size, targetY)
+        elements += io.github.parthkinkar.openink.model.LinkMarkElement(newId(), badgeX, top + size / 2, size, size, 0f, target.notebookId, target.pageId.ifEmpty { null }, size, targetY,
+            targetPageTopOffset = if (target.pageId.isNotEmpty() && targetY != null) targetPageTopOffset else 0f)
         return elements to strokes
     }
 

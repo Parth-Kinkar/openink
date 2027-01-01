@@ -99,7 +99,7 @@ class NotebookStore(root: File) {
                 // The background's name decides: an older version drops "own" when it saves.
                 Page(id = it.getString("id"), style = PageStyleJson.read(it).copy(own = pdf?.templateId.orEmpty()), pdf = pdf, bookmarked = it.optBoolean("bookmarked", false), bookmarkName = it.optString("bookmarkName"), bookmarkedAt = it.optLong("bookmarkedAt"), source = it.optJSONObject("source")?.let { s ->
                     PageSource(s.getString("notebook"), s.getString("page"), s.optInt("number", 1))
-                })
+                }, topOffset = it.optDouble("topOffset", 0.0).toFloat().takeIf(Float::isFinite) ?: 0f)
             },
         )
     }
@@ -202,6 +202,7 @@ class NotebookStore(root: File) {
                         if (page.bookmarkedAt != 0L) put("bookmarkedAt", page.bookmarkedAt)
                     }
                     page.source?.let { put("source", JSONObject().put("notebook", it.notebookId).put("page", it.pageId).put("number", it.number)) }
+                    if (page.topOffset != 0f && page.topOffset.isFinite()) put("topOffset", page.topOffset.toDouble())
                 }
             }))
         writeAtomically(docFile(id)) { it.write(json.toString(2).toByteArray()) }

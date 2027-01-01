@@ -39,6 +39,11 @@ class ViewStates(private val file: File) {
         write(map)
     }
 
+    /** Updates only the remembered view anchored to this page. On DiskDispatcher. */
+    fun shiftPage(notebookId: String, pageId: String, dx: Float, dy: Float) {
+        get(notebookId)?.let { put(notebookId, it.shiftPage(pageId, dx, dy)) }
+    }
+
     fun remove(notebookIds: Collection<String>) {
         val map = all()
         if (notebookIds.none { it in map }) return
@@ -82,4 +87,16 @@ class ViewStates(private val file: File) {
         }
         runCatching { writeAtomically(file) { it.write(json.toString().toByteArray()) } }
     }
+}
+
+/** The region at the screen's top-left anchors a saved view, which can differ from the page
+ * in the middle of the screen. Relative zoom and the local UI preferences are unchanged. */
+fun ViewStates.ViewState.shiftPage(pageId: String, dx: Float, dy: Float): ViewStates.ViewState {
+    require(dx.isFinite() && dy.isFinite())
+    if (regionKey != pageId || dx == 0f && dy == 0f) return this
+    val nextX = x + dx
+    val nextY = y + dy
+    // Historical local view files are best-effort; malformed coordinates must not prevent the edit.
+    if (!nextX.isFinite() || !nextY.isFinite()) return this
+    return copy(x = nextX, y = nextY)
 }

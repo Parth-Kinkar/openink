@@ -34,3 +34,34 @@ internal class EraseOrder {
         }
     }
 }
+
+/**
+ * The stroke equivalent of [EraseOrder]. Capture each region once, before its first stroke
+ * removal or insertion; record only the positions of originals removed and final pieces added.
+ * Stroke instances are identities and are not mutated by an eraser swipe.
+ */
+internal class EraseStrokeOrder<T> {
+    private val before = HashMap<String, Map<T, Int>>()
+
+    fun note(key: String, strokes: List<T>) {
+        if (key !in before) before[key] = strokes.withIndex().associate { (i, stroke) -> stroke to i }
+    }
+
+    fun positions(key: String, removed: List<T>): Map<T, Int> {
+        val at = before[key] ?: return emptyMap()
+        return removed.mapNotNull { stroke -> at[stroke]?.let { stroke to it } }.toMap()
+    }
+
+    fun clear() = before.clear()
+
+    companion object {
+        /** Positions of the final pieces that survived the whole swipe, not intermediate pieces. */
+        fun <T> after(now: List<T>, added: List<T>): Map<T, Int> {
+            if (added.isEmpty()) return emptyMap()
+            val additions = added.toHashSet()
+            return now.withIndex().mapNotNull { (index, stroke) ->
+                if (stroke in additions) stroke to index else null
+            }.toMap()
+        }
+    }
+}

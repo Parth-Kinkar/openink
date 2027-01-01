@@ -95,6 +95,14 @@ internal object Places {
         return to
     }
 
+    /** The resized page can be a stop in another open notebook's back/forward stack, too. */
+    fun shiftPage(notebookId: String, pageId: String, dx: Float, dy: Float) {
+        for ((id, trail) in trails.toMap()) {
+            val shifted = trail.shiftPage(notebookId, pageId, dx, dy)
+            if (shifted != trail) trails[id] = shifted
+        }
+    }
+
     fun clear(notebookId: String) { trails.remove(notebookId); arrived.remove(notebookId) }
     fun forget(notebookIds: Collection<String>) = notebookIds.forEach(::clear)
 
