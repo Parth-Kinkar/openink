@@ -145,32 +145,12 @@ private fun MultiPdfChoiceDialog(
     onChoose: (merge: Boolean) -> Unit,
     onCancel: () -> Unit,
 ) {
-    val c = Oi.colors
     OiDialog(onDismiss = onCancel, width = 490.dp, gap = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DlgTitle("Import ${names.size} PDFs")
             DlgText("Make a notebook for each PDF, or merge them into one notebook in this order.")
         }
-        val shape = RoundedCornerShape(16.dp)
-        LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(shape).background(c.field).border(1.dp, c.outline, shape)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-        ) {
-            itemsIndexed(names) { pos, name ->
-                if (pos > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("${pos + 1}.", Modifier.width(22.dp), style = aiText(13.5f, FontWeight.SemiBold), color = c.textMuted)
-                    SymIcon(Sym.PictureAsPdf, size = 19.dp, tint = c.primary)
-                    Text(name, Modifier.weight(1f), style = aiText(13.5f, FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    OiIconButton(Sym.ExpandLess, "Move up", { onMove(pos, pos - 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos > 0)
-                    OiIconButton(Sym.ExpandMore, "Move down", { onMove(pos, pos + 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos < names.lastIndex)
-                }
-            }
-        }
+        PdfOrderList(names, onMove = onMove)
         DlgActions(start = { DlgButton("Cancel", onCancel, DlgKind.Quiet, padding = PaddingValues(horizontal = 12.dp)) }) {
             DlgButton("One notebook each", { onChoose(false) }, DlgKind.Secondary, fontSize = 13.5f, padding = PaddingValues(horizontal = 18.dp))
             DlgButton("Merge into one", { onChoose(true) }, DlgKind.Primary, fontSize = 13.5f, padding = PaddingValues(horizontal = 20.dp))
@@ -178,8 +158,35 @@ private fun MultiPdfChoiceDialog(
     }
 }
 
+/** PDFs in the order they're imported, with arrows that change it; [details] are shown beside the names. */
+@Composable
+internal fun PdfOrderList(names: List<String>, details: List<String> = emptyList(), onMove: (from: Int, to: Int) -> Unit) {
+    val c = Oi.colors
+    val shape = RoundedCornerShape(16.dp)
+    LazyColumn(
+        Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(shape).background(c.field).border(1.dp, c.outline, shape)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        itemsIndexed(names) { pos, name ->
+            if (pos > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("${pos + 1}.", Modifier.width(22.dp), style = aiText(13.5f, FontWeight.SemiBold), color = c.textMuted)
+                SymIcon(Sym.PictureAsPdf, size = 19.dp, tint = c.primary)
+                Text(name, Modifier.weight(1f), style = aiText(13.5f, FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                details.getOrNull(pos)?.let { Text(it, style = aiText(12.5f), color = c.textMuted, maxLines = 1) }
+                OiIconButton(Sym.ExpandLess, "Move up", { onMove(pos, pos - 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos > 0)
+                OiIconButton(Sym.ExpandMore, "Move down", { onMove(pos, pos + 1) }, size = 32.dp, iconSize = 18.dp, background = c.card, tint = c.text, enabled = pos < names.lastIndex)
+            }
+        }
+    }
+}
+
 /** The message for a single PDF that couldn't be imported. */
-private fun singleError(e: Exception) = when (e) {
+internal fun singleError(e: Exception) = when (e) {
     is PdfPasswordException -> "This PDF is password-protected. Remove the password and try again."
     is SecurityException -> "Openink wasn't allowed to read that file. Try sharing it again."
     else -> "Couldn't open that PDF"

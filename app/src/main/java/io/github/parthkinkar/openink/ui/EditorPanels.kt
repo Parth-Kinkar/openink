@@ -161,6 +161,10 @@ fun PageManagerPanel(
     onSaveTemplate: (String) -> Unit = {},
     /** Go to a place of the outline: page (0-based) and height on it (null: the page). */
     onOpenPlace: (Int, Float?) -> Unit = { page, y -> canvas.showPlaceOnPage(page, y) },
+    /** Import a PDF after this page (the editor asks for the file). */
+    onImportPdf: (String) -> Unit = {},
+    /** The first page of a PDF that just came in: shown in the grid. */
+    imported: String? = null,
 ) {
     var pages by remember { mutableStateOf(canvas.pageList()) }
     fun currentPageId() = canvas.pageList().getOrNull(canvas.currentPageIndex())?.id
@@ -185,6 +189,13 @@ fun PageManagerPanel(
     }
 
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = canvas.currentPageIndex())
+
+    LaunchedEffect(imported) {
+        if (imported == null) return@LaunchedEffect
+        bookmarkedOnly = false
+        refresh()
+        gridState.requestScrollToItem(pages.indexOfFirst { it.id == imported }.coerceAtLeast(0))
+    }
 
     // Dragging a page: its id, where it started, the live order while dragging, the finger position
     // (grid viewport coordinates) and where the finger holds the card.
@@ -294,6 +305,13 @@ fun PageManagerPanel(
             PagesOutlineSwitch(pages.size, showOutline) { wantsOutline = it; canvas.outlineShown = it }
         }),
         actions = if (showOutline) ({}) else ({
+            if (editable && !selecting) HeaderPill(
+                label = "Import PDF",
+                sym = Sym.PictureAsPdf,
+                active = false,
+                outlined = false,
+                onClick = { (currentPageId() ?: pages.lastOrNull()?.id)?.let(onImportPdf) },
+            )
             HeaderPill(
                 label = if (selecting) "Done" else "Select",
                 sym = Sym.CheckCircle,
@@ -484,6 +502,7 @@ fun PageManagerPanel(
                                     canDelete = pages.size > 1,
                                     onInsertBefore = { canvas.insertPage(number - 1); refresh() },
                                     onInsertAfter = { canvas.insertPage(number); refresh() },
+                                    onImportPdf = { onImportPdf(page.id) },
                                     onDuplicate = { canvas.duplicatePage(number - 1); refresh() },
                                     onSaveTemplate = { onSaveTemplate(page.id) },
                                     onDelete = { confirmDelete = page },
@@ -791,6 +810,7 @@ internal fun PageActionsMenu(
     canDelete: Boolean,
     onInsertBefore: () -> Unit,
     onInsertAfter: () -> Unit,
+    onImportPdf: () -> Unit,
     onDuplicate: () -> Unit,
     onSaveTemplate: () -> Unit,
     onDelete: () -> Unit,
@@ -811,6 +831,7 @@ internal fun PageActionsMenu(
             if (editable) {
                 OiMenuItem("Insert page before", Sym.VerticalAlignTop, { open = false; onInsertBefore() })
                 OiMenuItem("Insert page after", Sym.VerticalAlignBottom, { open = false; onInsertAfter() })
+                OiMenuItem("Import PDF after", Sym.PictureAsPdf, { open = false; onImportPdf() })
                 OiMenuItem("Duplicate", Sym.ContentCopy, { open = false; onDuplicate() })
                 if (onTemplate != null) OiMenuItem("Page template", Sym.GridOn, { open = false; onTemplate() })
             }

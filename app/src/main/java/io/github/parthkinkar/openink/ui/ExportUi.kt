@@ -225,7 +225,7 @@ private fun sharePdf(context: Context, file: File) {
     context.startActivity(Intent.createChooser(send, "Share PDF"))
 }
 
-private fun pagesLabel(count: Int) = if (count == 1) "1 page" else "$count pages"
+internal fun pagesLabel(count: Int) = if (count == 1) "1 page" else "$count pages"
 
 /** Notebook title → a file name every system accepts. */
 private fun safeFileName(title: String): String =
@@ -376,7 +376,7 @@ private fun FormatChoice(format: ExportFormat, enabled: Boolean, onPick: (Export
 
 /** "PAGES" / "QUALITY": caps label, segmented pill, hint. */
 @Composable
-private fun ChoiceGroup(label: String, options: List<String>, selected: Int, hint: String, enabled: Boolean = true, field: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit) {
+internal fun ChoiceGroup(label: String, options: List<String>, selected: Int, hint: String, enabled: Boolean = true, field: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DlgCaps(label)
         SettingsSegmented(options, selected, fontSize = 13.5f, enabled = enabled, onSelect = onPick)

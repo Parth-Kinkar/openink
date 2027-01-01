@@ -643,6 +643,36 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return chunks.size
     }
 
+    /**
+     * Inserts [added] (the pages of an imported PDF, their files are in the assets already) at
+     * [index] as one undo step. The view stays where it was.
+     */
+    fun insertPages(index: Int, added: List<Page>) {
+        if (pages.isEmpty() || added.isEmpty()) return
+        val at = index.coerceIn(0, pages.size)
+        val source = pages[(at - 1).coerceAtLeast(0)].page.source
+        val states = added.map { PageState(it.copy(source = source), mutableListOf()) }
+        clearSelection()
+        keepingCurrentPage { pages.addAll(at, states) }
+        for (state in states) markModified(state.page.id)
+        recordStructure(object : StructureUndo {
+            override fun canApply(reverse: Boolean) = states.all(::unlockedContent)
+            override fun undo() {
+                val gone = states.toSet()
+                if (pages.all { it in gone }) return // one page must stay
+                pages.removeAll(gone)
+                structureChanged()
+                goToPage((at - 1).coerceIn(0, pages.lastIndex))
+            }
+            override fun redo() {
+                states.forEachIndexed { i, state -> if (state !in pages) pages.add((at + i).coerceIn(0, pages.size), state) }
+                structureChanged()
+                for (state in states) markModified(state.page.id) // their files were deleted
+                goToPage(pages.indexOf(states.first()))
+            }
+        })
+    }
+
     /** Copies page [index] (its ink, objects, look and PDF background) right after it. */
     fun duplicatePage(index: Int) {
         val source = pages.getOrNull(index) ?: return

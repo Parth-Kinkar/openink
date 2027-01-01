@@ -626,6 +626,9 @@ fun EditorScreen(
     /** The page being saved as a template of the user's own. */
     var templatePageId by remember { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
+    // Importing a PDF into this notebook: the page it goes after while that's asked, and its first page once it's in.
+    var importAfter by remember(notebookId) { mutableStateOf<String?>(null) }
+    var importedPage by remember(notebookId) { mutableStateOf<String?>(null) }
     // The rail belongs to this notebook/pane. Remember the user's choice even when a
     // temporarily narrow pane cannot fit it; do not persist an automatic hide.
     // A tab kept in memory brings its bar with it, so nothing moves when it comes back.
@@ -2342,6 +2345,7 @@ fun EditorScreen(
                         number = number, canDelete = railPages.size > 1, size = size, editable = !viewOnly, bookmarked = page.bookmarked,
                         onInsertBefore = { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { insert(it) } },
                         onInsertAfter = { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { insert(it + 1) } },
+                        onImportPdf = { change { importAfter = page.id } },
                         onDuplicate = { change { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { surface.duplicatePage(it); surface.goToPage(it + 1) } } },
                         onTemplate = { change { templateFor = page.id; showTemplateEditor = true } },
                         onBookmark = { change { surface.setBookmarked(surface.indexOfPage(page.id), !page.bookmarked) } },
@@ -2927,7 +2931,8 @@ fun EditorScreen(
 
         if (showPageManager) {
             (surface as? PagedCanvasView)?.let {
-                PageManagerPanel(it, onClose = { showPageManager = false }, onOpenPlace = { page, y -> goWithWayBack(it, page, y) }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
+                PageManagerPanel(it, onClose = { showPageManager = false }, onOpenPlace = { page, y -> goWithWayBack(it, page, y) }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids },
+                    onImportPdf = { id -> importAfter = id }, imported = importedPage)
             }
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.
@@ -2935,6 +2940,17 @@ fun EditorScreen(
                 ExportDialog(notebookId, title, kind, onDismiss = { exportPageIds = null }, pageIds = ids,
                     hasHiddenLayersNow = layerPolicyNow.registry.layers.any { !it.visible })
             }
+        }
+
+        val importInto = surface as? PagedCanvasView
+        importAfter?.takeIf { importInto != null }?.let { after ->
+            PdfInsertFlow(importInto!!, notebookId, after, insert = { at, pages ->
+                if (!viewOnlyNow) {
+                    importInto.insertPages(at, pages)
+                    importInto.jumping { importInto.goToPage(at) }
+                    importedPage = pages.first().id
+                }
+            }, onDone = { importAfter = null })
         }
 
         templatePageId?.let { id ->

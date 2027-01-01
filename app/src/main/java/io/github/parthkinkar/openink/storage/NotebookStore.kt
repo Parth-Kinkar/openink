@@ -140,26 +140,51 @@ class NotebookStore(root: File) {
         val file = File(assetsDir(id).apply { mkdirs() }, name)
         try {
             file.outputStream().use { input.copyTo(it) }
-            val pages = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                val renderer = try {
-                    PdfRenderer(fd)
-                } catch (e: SecurityException) {
-                    throw PdfPasswordException() // PdfRenderer can't open password-protected PDFs
-                }
-                renderer.use { pdf ->
-                    (0 until pdf.pageCount).map { i ->
-                        pdf.openPage(i).use { p ->
-                            Page(newId(), PageStyle(customWidth = p.width.toFloat(), customHeight = p.height.toFloat()), PdfBackground(name, i))
-                        }
-                    }
-                }
-            }
-            require(pages.isNotEmpty()) { "The PDF has no pages" }
-            return pages
+            return PdfInsert.pages(name, pdfPageSizes(file))
         } catch (e: Throwable) {
             file.delete()
             throw e
         }
+    }
+
+    /** The size of each page of a PDF; throws when it can't be read ([PdfPasswordException]: protected). */
+    private fun pdfPageSizes(file: File): List<Pair<Float, Float>> {
+        val sizes = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            val renderer = try {
+                PdfRenderer(fd)
+            } catch (e: SecurityException) {
+                throw PdfPasswordException() // PdfRenderer can't open password-protected PDFs
+            }
+            renderer.use { pdf -> (0 until pdf.pageCount).map { i -> pdf.openPage(i).use { it.width.toFloat() to it.height.toFloat() } } }
+        }
+        require(sizes.isNotEmpty()) { "The PDF has no pages" }
+        return sizes
+    }
+
+    /** Copies a PDF into [dir] (in the cache) and reads its pages, to ask about it before it's imported. */
+    fun stagePdf(dir: File, name: String, input: InputStream): StagedPdf {
+        val file = File(dir.apply { mkdirs() }, "${newId()}.pdf")
+        try {
+            file.outputStream().use { input.copyTo(it) }
+            return StagedPdf(file, name, pdfPageSizes(file))
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+    }
+
+    /**
+     * Moves a staged PDF into the notebook's assets and returns a page for each of its pages, or for
+     * the [chosen] ones (1-based). The pages aren't in the notebook yet: the open canvas takes them in.
+     */
+    fun addStagedPdf(id: String, pdf: StagedPdf, chosen: Set<Int>? = null): List<Page> {
+        val name = "${newId()}.pdf"
+        val file = File(assetsDir(id).apply { mkdirs() }, name)
+        if (!pdf.file.renameTo(file)) {
+            writeAtomically(file) { out -> pdf.file.inputStream().use { it.copyTo(out) } }
+            pdf.file.delete()
+        }
+        return PdfInsert.pages(name, pdf.sizes, chosen)
     }
 
     /** Saves notebook.json and deletes ink files of pages that are no longer in it. */

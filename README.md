@@ -170,6 +170,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **PDF import**: open any PDF as a notebook and write on it, sharp at any zoom. Use
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS
+- **Import a PDF into your notes**: add the slides or a worksheet to a notebook you're already writing in. Tap
+  Import PDF in the page organizer, or in the ⋮ menu of any page. Take the whole PDF or only some pages, put them
+  after any page, and undo it in one step. Several PDFs at once work too
 - **Tabs**: every notebook you open gets a tab at the top. Switch with a tap; the one you came from is
   back at once, with its undo steps. Two notes side by side share a tab with both names. Up to 10, still
   there after a restart. Drag to reorder, or hold a tab to close the others, open it beside this one or
