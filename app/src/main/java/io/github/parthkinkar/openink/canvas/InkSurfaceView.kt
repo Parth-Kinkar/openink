@@ -898,7 +898,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Low-latency ink ---------------------------------------------------------------------
 
-    private val inProgressLayer = InProgressStrokesView(context)
+    private var inProgressLayer = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
     /** Every movement of a live stroke goes through this one. */
     private val pacer = InkPacer(this, inProgressLayer) { predictor.predict() }
@@ -985,6 +985,32 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         clearLayeredProjections()
         super.onDetachedFromWindow()
         pacer.release()
+        leftWindow = true
+    }
+
+    private var leftWindow = false
+
+    override fun onAttachedToWindow() {
+        // Not for the children: they are attached after this.
+        if (leftWindow && InkPacer.LAYER_FOR_ONE_WINDOW) renewInProgressLayer()
+        leftWindow = false
+        super.onAttachedToWindow()
+    }
+
+    /**
+     * A new live ink layer for a notebook that comes back on screen (a kept tab). Until Android 12 the
+     * ink library (1.0.0) remembers the thread it first drew on, but takes a new thread each time it's put on
+     * screen. It then stops the app at the next stroke, or when the notebook is left again (#83).
+     */
+    private fun renewInProgressLayer() {
+        val old = inProgressLayer
+        val index = indexOfChild(old)
+        removeViewAt(index)
+        inProgressLayer = InProgressStrokesView(context)
+        addView(inProgressLayer, index, LayoutParams(old.layoutParams.width, old.layoutParams.height))
+        inProgressLayer.addFinishedStrokesListener(this)
+        inProgressLayer.eagerInit()
+        pacer.layer = inProgressLayer
     }
 
     /**

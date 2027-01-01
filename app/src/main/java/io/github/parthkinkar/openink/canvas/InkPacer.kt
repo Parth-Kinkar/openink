@@ -68,8 +68,10 @@ class PaceQueue(private val limit: Int, private val quickLimit: Int, private val
  * builds up. Main thread only.
  */
 @OptIn(ExperimentalLatencyDataApi::class)
-class InkPacer(private val view: View, private val layer: InProgressStrokesView, private val predict: () -> MotionEvent?) {
+class InkPacer(private val view: View, layer: InProgressStrokesView, private val predict: () -> MotionEvent?) {
     private val paced = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    /** Only ever another one where [LAYER_FOR_ONE_WINDOW], so never while [paced]. */
+    var layer: InProgressStrokesView = layer
     private val queue = PaceQueue(LIMIT, QUICK_LIMIT, QUICK_MS, UNREAD, STALE_MS)
     private var held: MotionEvent? = null
     private var heldId: InProgressStrokeId? = null
@@ -164,17 +166,20 @@ class InkPacer(private val view: View, private val layer: InProgressStrokesView,
         sendHeld()
     }
 
-    private companion object {
-        /** Drawings under way at once: one being drawn, and the next one ready for the chip. */
-        const val LIMIT = 2
-        /** With a quick chip: measured on the Moto Pad, ink is then no later than without pacing. */
-        const val QUICK_LIMIT = 4
-        const val QUICK_MS = 16L
-        /** 1 leaves no empty drawings at all, but makes ink about a millisecond later on a quick chip. */
-        const val UNREAD = 2
-        const val STALE_MS = 200L
+    companion object {
+        /** The ink library's live layer can't come back on screen once it was taken off (Android 10 to 12). */
+        val LAYER_FOR_ONE_WINDOW = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
-        fun MotionEvent.onePointer(index: Int): MotionEvent {
+        /** Drawings under way at once: one being drawn, and the next one ready for the chip. */
+        private const val LIMIT = 2
+        /** With a quick chip: measured on the Moto Pad, ink is then no later than without pacing. */
+        private const val QUICK_LIMIT = 4
+        private const val QUICK_MS = 16L
+        /** 1 leaves no empty drawings at all, but makes ink about a millisecond later on a quick chip. */
+        private const val UNREAD = 2
+        private const val STALE_MS = 200L
+
+        private fun MotionEvent.onePointer(index: Int): MotionEvent {
             val props = arrayOf(MotionEvent.PointerProperties().also { getPointerProperties(index, it) })
             val c = MotionEvent.PointerCoords()
             val first = if (historySize > 0) getHistoricalEventTime(0) else eventTime
@@ -187,7 +192,7 @@ class InkPacer(private val view: View, private val layer: InProgressStrokesView,
             return copy
         }
 
-        fun MotionEvent.append(event: MotionEvent, index: Int, from: Int = 0) {
+        private fun MotionEvent.append(event: MotionEvent, index: Int, from: Int = 0) {
             val c = arrayOf(MotionEvent.PointerCoords())
             for (h in from until event.historySize) {
                 event.getHistoricalPointerCoords(index, h, c[0])
