@@ -30,6 +30,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -204,14 +205,17 @@ internal fun ClusterButton(sym: String, label: String, on: Boolean = false, enab
 internal fun ClusterPanel(alignEnd: Boolean, width: Dp, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val room = 24.dp
+    // Never taller than what's left below the cluster: it scrolls, rather than being pushed up over the cluster's own buttons.
+    var below by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val provider = remember(alignEnd, density) {
-        BelowCluster(alignEnd, gap = with(density) { 8.dp.roundToPx() }, pad = with(density) { room.roundToPx() })
+        BelowCluster(alignEnd, gap = with(density) { 8.dp.roundToPx() }, pad = with(density) { room.roundToPx() }) { below = it }
     }
     val c = Oi.colors
     val shape = RoundedCornerShape(24.dp)
     Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         Column(
             Modifier.padding(room).width(width)
+                .then(if (below == Int.MAX_VALUE) Modifier else Modifier.heightIn(max = (with(density) { below.toDp() } - 20.dp).coerceAtLeast(160.dp)))
                 .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.card).border(1.dp, c.outline, shape)
                 .verticalScroll(rememberScrollState())
@@ -222,8 +226,10 @@ internal fun ClusterPanel(alignEnd: Boolean, width: Dp, onDismiss: () -> Unit, c
     }
 }
 
-private class BelowCluster(val alignEnd: Boolean, val gap: Int, val pad: Int) : PopupPositionProvider {
+/** [onRoom]: how many pixels are left below the cluster. */
+private class BelowCluster(val alignEnd: Boolean, val gap: Int, val pad: Int, val onRoom: (Int) -> Unit) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        onRoom(windowSize.height - anchorBounds.bottom)
         val w = popupContentSize.width - 2 * pad
         val x = if (alignEnd) anchorBounds.right - w else anchorBounds.left
         return IntOffset(x.coerceIn(0, maxOf(0, windowSize.width - w)) - pad, anchorBounds.bottom + gap - pad)
