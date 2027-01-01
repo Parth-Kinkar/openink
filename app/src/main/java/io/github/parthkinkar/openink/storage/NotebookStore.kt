@@ -38,6 +38,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.stream.IntStream
 
 /**
  * Notebook contents on disk. Each notebook is a folder:
@@ -193,8 +194,8 @@ class NotebookStore(root: File) {
     /** What one page or tile holds. */
     data class RegionContent(val strokes: List<Stroke>, val elements: List<Element>)
 
-    /** Every tile of a canvas notebook: tile key ("tx_ty") → content, in canvas coordinates. */
-    fun readTiles(id: String): Map<String, RegionContent> {
+    /** Every tile of a canvas notebook: tile key ("tx_ty") → content, in canvas coordinates. [opening]: see [StrokeCodec.read]. */
+    fun readTiles(id: String, opening: () -> Boolean = { false }): Map<String, RegionContent> {
         val files = File(dir(id), "tiles").listFiles().orEmpty()
         val keys = files.mapNotNull { f ->
             when {
@@ -207,7 +208,7 @@ class NotebookStore(root: File) {
         return keys.associateWith { key ->
             val ink = tileFile(id, key)
             RegionContent(
-                strokes = if (ink.exists()) resolveStrokeLayers(ink.inputStream().buffered().use(StrokeCodec::read), layers) else emptyList(),
+                strokes = if (ink.exists()) resolveStrokeLayers(ink.inputStream().buffered().use { StrokeCodec.read(it, opening()) }, layers) else emptyList(),
                 elements = readElementsFile(id, File(dir(id), "tiles/$key$OBJECTS"), layers),
             )
         }
@@ -340,10 +341,11 @@ class NotebookStore(root: File) {
 
     data class ImportedImage(val name: String, val widthPx: Int, val heightPx: Int)
 
-    fun readStrokes(id: String, pageId: String): List<Stroke> {
+    /** [opening]: see [StrokeCodec.read]. */
+    fun readStrokes(id: String, pageId: String, opening: Boolean = false): List<Stroke> {
         val file = pageFile(id, pageId)
         if (!file.exists()) return emptyList()
-        return resolveStrokeLayers(file.inputStream().buffered().use(StrokeCodec::read), readLayers(id))
+        return resolveStrokeLayers(file.inputStream().buffered().use { StrokeCodec.read(it, opening) }, readLayers(id))
     }
 
     fun writeStrokes(id: String, pageId: String, strokes: List<Stroke>) {
@@ -388,6 +390,17 @@ class NotebookStore(root: File) {
 object StrokeCodec {
     private const val MAGIC = 0x544E5047 // "TNPG"
     private const val VERSION = 1
+    /** With fewer strokes, sharing out the work isn't worth it. */
+    private const val TOGETHER_FROM = 64
+
+    /** [make] of each of [items], in their order; [together] = on all processor cores. */
+    internal fun <T, R> inOrder(items: List<T>, together: Boolean, make: (T) -> R): List<R> {
+        if (!together) return items.map(make)
+        val made = arrayOfNulls<Any>(items.size)
+        IntStream.range(0, items.size).parallel().forEach { made[it] = make(items[it]) }
+        @Suppress("UNCHECKED_CAST")
+        return made.asList() as List<R>
+    }
 
     fun write(strokes: List<Stroke>, output: OutputStream) {
         val out = DataOutputStream(output)
@@ -416,20 +429,25 @@ object StrokeCodec {
         out.flush()
     }
 
-    fun read(input: InputStream): List<Stroke> = read(input, bounded = false)
+    /**
+     * [opening]: somebody waits for it, so the strokes are built on all processor cores (their shapes
+     * take nearly all the time). Not for work in the background, nor beside
+     * another note on the screen: it would slow down writing.
+     */
+    fun read(input: InputStream, opening: Boolean = false): List<Stroke> = read(input, bounded = false, opening)
 
     /** A sidecar is a bounded file slice with an accurate available() count. Do not allocate a
      * list or byte array larger than its remaining payload if a malformed header is encountered. */
-    internal fun readBounded(input: InputStream): List<Stroke> = read(input, bounded = true)
+    internal fun readBounded(input: InputStream): List<Stroke> = read(input, bounded = true, opening = false)
 
-    private fun read(input: InputStream, bounded: Boolean): List<Stroke> {
+    private fun read(input: InputStream, bounded: Boolean, opening: Boolean): List<Stroke> {
         val data = DataInputStream(if (input.markSupported()) input else input.buffered())
         require(data.readInt() == MAGIC) { "Not a Openink page file" }
         val version = data.readInt()
         require(version <= VERSION) { "Page was saved by a newer app version ($version)" }
         val count = data.readInt()
         if (bounded) require(count >= 0 && count <= data.available() / 18) { "Invalid stroke count" }
-        val strokes = List(count) {
+        val saved = List(count) {
             val family = Brushes.familyOf(data.readUTF())
             val color = data.readInt()
             val size = data.readFloat()
@@ -437,8 +455,10 @@ object StrokeCodec {
             val sizeBytes = data.readInt()
             if (bounded) require(sizeBytes >= 0 && sizeBytes <= data.available()) { "Invalid stroke payload length" }
             val bytes = ByteArray(sizeBytes).also(data::readFully)
-            val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
-            Stroke(Brush.createWithColorIntArgb(family, color, size, epsilon), inputs)
+            Brush.createWithColorIntArgb(family, color, size, epsilon) to bytes
+        }
+        val strokes = inOrder(saved, together = opening && count >= TOGETHER_FROM) { (brush, bytes) ->
+            Stroke(brush, StrokeInputBatch.decode(ByteArrayInputStream(bytes)))
         }
         for ((i, mark) in InkMarkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.set(it, mark) }
         for ((i, at) in InkDateBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setDate(it, at) }

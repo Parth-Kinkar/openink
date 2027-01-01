@@ -474,9 +474,11 @@ fun EditorScreen(
     /** Its tab was left a moment ago: the canvas is still there, with its undo steps. */
     val kept = remember(notebookId) { if (sideNotesOf == null) pane.ready.take(notebookId) else null }
     val session = remember(notebookId) {
-        kept?.session ?: EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
+        kept?.session ?: EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf, alone = { !split.split.open })
     }
     var loaded by remember(notebookId) { mutableStateOf(kept != null) }
+    /** The first pages are on screen, the others still loading: look and scroll, but don't edit yet. */
+    var firstPagesShown by remember(notebookId) { mutableStateOf(false) }
     var layerRevision by remember(notebookId) { mutableIntStateOf(0) }
     var showLayers by remember(notebookId) { mutableStateOf(false) }
     var moveLayers by remember(notebookId) { mutableStateOf<LayerMoveRequest?>(null) }
@@ -1186,12 +1188,13 @@ fun EditorScreen(
         // A kept tab still has its view, its zoom and its Pages bar.
         if (kept == null) {
             val saved = withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
-            session.load()
-            if (saved != null) {
-                zoomLocked = saved.zoomLocked
-                // Reopen where the notebook was left, unless a search result says where to go.
-                if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null && noteJump?.spot == null) surface.restoreView(saved)
-            }
+            // Reopen where the notebook was left, unless a search result says where to go.
+            val jump = searchJump != null || taskJump != null || noteJump?.pageId != null || noteJump?.pageIndex != null || noteJump?.spot != null
+            fun restore() { if (saved != null && !jump) surface.restoreView(saved) }
+            if (saved != null) zoomLocked = saved.zoomLocked
+            // Side by side, the pages wait for each other as before: writing on the other side comes first.
+            if (jump || surface !is PagedCanvasView || split.split.open) { session.load(); restore() }
+            else session.load(saved?.regionKey) { restore(); firstPagesShown = true }
             pagesRailOpen = surface is PagedCanvasView && saved?.pagesRailOpen == true
             railPreferenceLoaded = true
         }
@@ -2210,7 +2213,8 @@ fun EditorScreen(
           railHost = true,
       ) {
         if (!loaded) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (!firstPagesShown) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else LoadingPagesPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
 
         // The slim bar uses its own clipped, pane-local rectangle over the canvas.

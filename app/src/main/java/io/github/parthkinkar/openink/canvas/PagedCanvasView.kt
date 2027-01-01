@@ -29,7 +29,19 @@ import kotlin.math.abs
 @SuppressLint("ViewConstructor")
 class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
-    class PageState(var page: Page, val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf())
+    class PageState(var page: Page, val strokes: MutableList<Stroke>, val elements: MutableList<Element> = mutableListOf()) {
+        /** False until its ink and objects are read from disk (see [fillPage]); such a page is never saved. */
+        var filled = true
+            internal set
+
+        companion object {
+            /** [page] before it's read from disk. */
+            fun unread(page: Page) = PageState(page, mutableListOf()).apply { filled = false }
+
+            /** Of the pages [left] (numbers), the one to read next while page [at] is on screen: the nearest, the following one first. */
+            fun nextToRead(left: Collection<Int>, at: Int): Int? = left.minByOrNull { if (it >= at) (it - at) * 2 else (at - it) * 2 + 1 }
+        }
+    }
 
     private fun unlockedContent(state: PageState): Boolean =
         layerPolicy.notesOnly || state.strokes.all { isLayerUnlocked(it) } && state.elements.all { isLayerUnlocked(it) }
@@ -71,6 +83,19 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         resetViewport()
         redraw()
         onTransientPageListChanged()
+    }
+
+    /**
+     * While a notebook opens: what's on page [pageId], shown with [setPages] before it was read
+     * ([unread]). Only for a surface that can't be edited yet.
+     */
+    fun fillPage(pageId: String, strokes: List<Stroke>, elements: List<Element>) {
+        val state = pages.firstOrNull { it.page.id == pageId && !it.filled } ?: return
+        state.strokes += strokes
+        state.elements += elements
+        state.filled = true
+        passages = null
+        redraw()
     }
 
     /** Opening zoom: the widest page fills the free width (100% is defined by A4). */
@@ -250,10 +275,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     /** Copy of a page's strokes for saving on a background thread. */
-    fun strokesOf(pageId: String): List<Stroke>? = pages.firstOrNull { it.page.id == pageId }?.strokes?.toList()
+    fun strokesOf(pageId: String): List<Stroke>? = pages.firstOrNull { it.page.id == pageId && it.filled }?.strokes?.toList()
 
     /** Copy of a page's objects for saving on a background thread. */
-    fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId }?.elements?.toList()
+    fun elementsOf(pageId: String): List<Element>? = pages.firstOrNull { it.page.id == pageId && it.filled }?.elements?.toList()
 
     /** Snapshot of page 1 (the library thumbnail), rendered later on a background thread. */
     fun thumbnailJob(): ((CanvasStrokeRenderer, Int) -> Bitmap)? = pageThumbnailJob(pages.indexOfFirst { it !== draft }, coverPdf)
@@ -1080,7 +1105,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             val style = state.page.style
             pageRect.set(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height)
             docToScreen.mapRect(pageRect)
-            if (pageRect.bottom < 0 || pageRect.top > height) continue // off screen
+            if (pageRect.bottom < 0 || pageRect.top > height) { // off screen
+                if (!notesHidden) prepareInk(i, state)
+                continue
+            }
 
             canvas.drawRect(pageRect, pageBorder)
             if (state.page.bookmarked) ribbon.draw(canvas, pageRect.right, pageRect.top, Paper.GAP * scale, width.toFloat())
@@ -1103,13 +1131,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             drawElements(canvas, state.elements, night, pageToScreen)
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {
-                val ink = if (layerPolicy.notesOnly) {
-                    val dim = TaskMarks.dimmer(state.elements)
-                    val strokes = state.strokes.filter { !isHidden(it) }
-                    val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
-                    RegionInk(state.page.id, strokes, shown)
-                } else layeredRegion(state.page.id, state.strokes, state.elements, night)
-                drawFinished(canvas, listOf(ink), line, night, paperDark(state.page) != night, pageToScreen)
+                drawFinished(canvas, listOf(inkOf(state, night)), line, night, paperDark(state.page) != night, pageToScreen)
             }
             drawTapes(canvas, state.elements, night)
             canvas.restoreToCount(save)
@@ -1120,6 +1142,25 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             postDelayed(sharpenPdf, SHARPEN_DELAY_MS)
         }
     }
+
+    private fun inkOf(state: PageState, night: Boolean): RegionInk {
+        if (!layerPolicy.notesOnly) return layeredRegion(state.page.id, state.strokes, state.elements, night)
+        val dim = TaskMarks.dimmer(state.elements)
+        if (dim == null) sortedInk(state.page.id, state.strokes, night)?.let { return it }
+        val strokes = state.strokes.filter { !isHidden(it) }
+        val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
+        return RegionInk(state.page.id, strokes, shown)
+    }
+
+    /** Page [i] is off screen: when it's near, its ink is prepared for scrolling there. */
+    private fun prepareInk(i: Int, state: PageState) {
+        val far = height * InkTiles.AHEAD
+        if (pageRect.bottom < -far || pageRect.top > height + far) return
+        onScreen.set(toDocX(0f) - lefts[i], toDocY(0f) - tops[i], toDocX(width.toFloat()) - lefts[i], toDocY(height.toFloat()) - tops[i])
+        prepareFinished(state.page.id, state.strokes.size, onScreen) { inkOf(state, nightMode && !paperDark(state.page)) }
+    }
+
+    private val onScreen = RectF()
 
     private val sharpenPdf = Runnable {
         val pdf = pdfPages ?: return@Runnable

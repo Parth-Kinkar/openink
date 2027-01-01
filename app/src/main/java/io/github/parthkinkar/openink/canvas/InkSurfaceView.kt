@@ -841,7 +841,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** How far the document is drawn shifted up (the pull-to-add page slides the pages up). */
     protected open val contentSlide: Float get() = 0f
 
-    private val contentLayer = object : View(context) {
+    private val contentLayer: View = object : View(context) {
         override fun onDraw(canvas: Canvas) {
             val slide = contentSlide
             val saved = canvas.save()
@@ -858,8 +858,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 usedLayeredRegions.clear()
                 usedLayeredBands.clear()
             }
+            usedSortedInks.clear()
             inkCache.begin(scale, offsetX, offsetY)
             drawContent(canvas)
+            sortedInks.keys.retainAll(usedSortedInks)
             if (layered) {
                 // Projection lists also reference strokes (and tinted looks). Retain only visible
                 // regions, respecting the existing offscreen, full-notebook memory policy.
@@ -2919,10 +2921,39 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** The ink of one region to draw: its strokes as stored, and as they look now. */
-    protected class RegionInk(val key: String, val strokes: List<Stroke>, val shown: List<Stroke>)
+    protected class RegionInk(
+        val key: String, val strokes: List<Stroke>, val shown: List<Stroke>,
+        /** Highlighter and pen ink of [shown], when these lists are kept from frame to frame and never changed ([sortedInk]). */
+        val sorted: Pair<List<Stroke>, List<Stroke>>? = null,
+    )
 
-    private val inkCache = InkCache(renderer)
+    private class SortedInk(val night: Boolean, val blackPaper: Boolean, val blackInks: Map<Int, Int>, val ink: RegionInk)
+    private val sortedInks = HashMap<String, SortedInk>()
+    private val usedSortedInks = HashSet<String>()
+
+    /**
+     * The ink of a very full page without layers, sorted once and not for every frame. It's used
+     * again only while [strokes] holds exactly the same strokes. Null while some of them are hidden
+     * (dragged, lifted), for fuller checks.
+     */
+    protected fun sortedInk(key: String, strokes: List<Stroke>, night: Boolean): RegionInk? {
+        if (strokes.size < InkCache.TILES_FROM || hidden.isNotEmpty() || liftedInk.isNotEmpty()) return null
+        usedSortedInks += key
+        val blackPaper = night && NightMode.blackPaper
+        val blackInks = if (blackPaper) NightMode.blackInks else emptyMap()
+        sortedInks[key]?.let { c ->
+            if (c.night == night && c.blackPaper == blackPaper && c.blackInks == blackInks && InkCache.holds(c.ink.strokes, strokes, 0, strokes.size)) return c.ink
+        }
+        val all = strokes.toList()
+        val shown = if (night) all.map(NightMode::ink) else all
+        return RegionInk(key, all, shown, shown.partition(InkOrder::isHighlighter)).also { sortedInks[key] = SortedInk(night, blackPaper, blackInks.toMap(), it) }
+    }
+
+    private val inkCache = InkCache(renderer, onReady = ::inkReady)
     private var cachedLayeredInk = false
+
+    /** From a helper thread. */
+    private fun inkReady(): Unit = contentLayer.postInvalidateOnAnimation()
 
     private class LayeredRegionMemo(
         val source: List<Stroke>, val size: Int, val hiddenVersion: Long,
@@ -3022,15 +3053,25 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             return
         }
         val lineMarks = line != null && InkOrder.isHighlighter(line)
-        val (marks, pen) = regions.map { r -> r.key to r.shown.partition(InkOrder::isHighlighter) }
+        val kept = regions.all { it.sorted != null }
+        val (marks, pen) = regions.map { r -> r.key to (r.sorted ?: r.shown.partition(InkOrder::isHighlighter)) }
             .let { parts -> parts.map { it.first to it.second.first } to parts.map { it.first to it.second.second } }
         val total = regions.sumOf { it.shown.size }
         if (lineMarks || marks.any { it.second.isNotEmpty() }) InkOrder.highlights(canvas, dark) {
-            for ((key, strokes) in marks) inkCache.draw(canvas, "h|$key", strokes, scale, toScreen, total)
+            for ((key, strokes) in marks) inkCache.draw(canvas, "h|$key", strokes, scale, toScreen, total, immutableInput = kept)
             if (lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
         }
-        for ((key, strokes) in pen) inkCache.draw(canvas, key, strokes, scale, toScreen, total)
+        for ((key, strokes) in pen) inkCache.draw(canvas, key, strokes, scale, toScreen, total, immutableInput = kept)
         if (line != null && !lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
+    }
+
+    /** [region] isn't on screen but near: prepares its ink, so scrolling there doesn't stutter. [view] = what's on screen, in its own points. */
+    protected fun prepareFinished(key: String, strokes: Int, view: RectF, region: () -> RegionInk) {
+        if (playId != null || !InkCache.supported) return
+        inkCache.prepare(key, strokes, view) {
+            if (layerPolicy.notesOnly) region().let { it.sorted ?: it.shown.partition(InkOrder::isHighlighter) }
+            else orderedBands(key, listOf(region())).let { it.marks.looks to it.pen.looks }
+        }
     }
 
     /**

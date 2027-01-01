@@ -279,10 +279,12 @@ object Brushes {
     fun createOffscreenRenderer(): CanvasStrokeRenderer =
         ForgettingRenderer(keep = 6_000, betweenFrames = false) { CanvasStrokeRenderer.create(forcePathRendering = true) }
 
+    /** Whether finished ink on screen is drawn as paths: Android 10 to 13 can't draw meshes at all, and some chips draw them wrong ([MeshCheck]). */
+    val inkAsPaths get() = MeshCheck.broken || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
     /** Renderer for finished ink on screen: meshes, or paths where the chip draws meshes wrong ([MeshCheck]). */
     fun createScreenRenderer(): CanvasStrokeRenderer =
-        // Android 10 to 13 can't draw meshes at all: Ink uses paths there.
-        if (MeshCheck.broken || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        if (inkAsPaths)
             ForgettingRenderer(keep = 30_000, betweenFrames = true) { CanvasStrokeRenderer.create(forcePathRendering = true) }
         // Not on Android 14: a mesh let go of there may be freed while the last frame still uses it (see InkCache.supported).
         else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) CanvasStrokeRenderer.create(forcePathRendering = false)

@@ -11,6 +11,7 @@ import io.github.parthkinkar.openink.canvas.PendingLayerReads
 import io.github.parthkinkar.openink.canvas.readVisibilityKey
 import io.github.parthkinkar.openink.model.NOTES_LAYER_ID
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
@@ -39,6 +40,8 @@ class EditorSession(
     private val scope: CoroutineScope,
     /** Side notes: the notebook they belong to. They're listed in the library once something is written. */
     private val notesOf: String? = null,
+    /** Is no other note beside it? Then it may open with all the processor's power; otherwise writing there comes first. */
+    private val alone: () -> Boolean = { true },
 ) {
     lateinit var surface: InkSurfaceView
     /** Night mode of side notes that aren't in the library yet. */
@@ -59,8 +62,12 @@ class EditorSession(
     private var thumbnailDirty = false
     private var pending: Job? = null
 
-    /** Loads the notebook from disk (on the disk thread) into [surface]. */
-    suspend fun load() {
+    /**
+     * Loads the notebook from disk (on the disk thread) into [surface]. With [onFirstPages], the
+     * pages around [firstPage] (its id) are shown as soon as they're there, then it's called, and the
+     * others follow, the nearest first. Until this returns, nothing may be edited: the surface is view-only.
+     */
+    suspend fun load(firstPage: String? = null, onFirstPages: (() -> Unit)? = null) {
         val pendingAtLoad = PendingLayerReads.token(notebookId)
         val (info, layers) = withContext(DiskDispatcher) { store.readInfo(notebookId) to store.readLayers(notebookId) }
         // Resolve layer membership before any content or input reaches the surface. Loading is not an edit.
@@ -73,17 +80,40 @@ class EditorSession(
         }
         when (val s = surface) {
             is PagedCanvasView -> {
-                val pages = withContext(DiskDispatcher) {
-                    info.pages.map {
-                        val strokes = store.readStrokes(notebookId, it.id)
-                        val elements = LinkMarks.measured(store.readPageElements(notebookId, it.id), strokes, it.style.width)
-                        PagedCanvasView.PageState(it, strokes.toMutableList(), elements.toMutableList())
+                fun read(page: Page): PagedCanvasView.PageState {
+                    val strokes = store.readStrokes(notebookId, page.id, opening = alone())
+                    val elements = LinkMarks.measured(store.readPageElements(notebookId, page.id), strokes, page.style.width)
+                    return PagedCanvasView.PageState(page, strokes.toMutableList(), elements.toMutableList())
+                }
+                if (onFirstPages == null) s.setPages(withContext(DiskDispatcher) { info.pages.map(::read) })
+                else {
+                    val start = info.pages.indexOfFirst { it.id == firstPage }.coerceAtLeast(0)
+                    val left = info.pages.indices.toMutableSet()
+                    /** Reads pages around [at] for a short while, at least [atLeast]. */
+                    suspend fun some(at: Int, atLeast: Int) = withContext(DiskDispatcher) {
+                        val until = System.nanoTime() + READ_NS
+                        buildMap {
+                            while (size < atLeast || System.nanoTime() < until) {
+                                val next = PagedCanvasView.PageState.nextToRead(left - keys, at) ?: break
+                                put(next, read(info.pages[next]))
+                            }
+                        }
+                    }
+                    val first = some(start, 1)
+                    left -= first.keys
+                    s.viewOnly = true
+                    s.setPages(info.pages.mapIndexed { i, page -> first[i] ?: PagedCanvasView.PageState.unread(page) })
+                    onFirstPages()
+                    if (first.values.any { it.strokes.size >= MUCH_INK }) delay(DRAW_FIRST_MS)
+                    while (left.isNotEmpty()) {
+                        val more = some(if (s.width == 0) start else s.currentPageIndex(), 1)
+                        left -= more.keys
+                        for (state in more.values) s.fillPage(state.page.id, state.strokes, state.elements)
                     }
                 }
-                s.setPages(pages)
             }
             is InfiniteCanvasView -> {
-                val tiles = withContext(DiskDispatcher) { store.readTiles(notebookId) }
+                val tiles = withContext(DiskDispatcher) { store.readTiles(notebookId, alone) }
                 s.setContent(info.style, tiles)
             }
         }
@@ -263,6 +293,11 @@ class EditorSession(
 
     private companion object {
         const val SAVE_DELAY_MS = 1200L
+        /** A page with this much ink gets a moment to be drawn before the next ones are read. */
+        const val MUCH_INK = 300
+        const val DRAW_FIRST_MS = 200L
+        /** How long pages are read before what's there is shown. */
+        const val READ_NS = 40_000_000L
         const val THUMB_WIDTH_PX = 360
         const val THUMB_HEIGHT_PX = 509 // A4 proportions, like page thumbnails
         val offscreenRenderer by lazy { Brushes.createOffscreenRenderer() }

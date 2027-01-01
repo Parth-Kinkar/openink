@@ -25,7 +25,7 @@ import kotlin.math.floor
  * It checks itself: a recording is used only while it holds exactly the strokes asked for, at the
  * same zoom. So nothing needs to tell it about edits, undo or colour changes. Main thread only.
  */
-class InkCache(private val renderer: CanvasStrokeRenderer) {
+class InkCache(private val renderer: CanvasStrokeRenderer, onReady: () -> Unit) {
 
     private class Group {
         val node = RenderNode("ink")
@@ -48,9 +48,14 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
         /** Used instead of all the above while there's very much ink. */
         var tiles: InkTiles? = null
         var strokes = 0
+        /** How many strokes the region had (highlighter included) when it was prepared; see [prepare]. */
+        var prepared = -1
     }
 
+    /** Draws ink on helper threads before it comes into view, where drawing it is what takes the time; then calls [onReady] (on any thread). */
+    private val helpers = if (Brushes.inkAsPaths) InkWork(onReady) else null
     private val frame = InkTiles.Frame()
+    private var asked = false
     private var zoomedAt = 0L
     /** The ones used longest ago first. */
     private val regions = LinkedHashMap<String, Region>(32, 0.75f, true)
@@ -91,10 +96,41 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
         // Very full pages take tens of megabytes each: those scrolled past are forgotten sooner.
         val past = regions.filter { (key, r) -> r.tiles != null && key !in used }
         if (past.isNotEmpty()) past.keys.take(tooMany(past.values.map { it.strokes }, KEEP_STROKES)).forEach(regions::remove)
+        for ((key, r) in regions) if (key !in used) r.tiles?.rest()
+        helpers?.let {
+            val wanted = frame.wanted.entries.sortedBy { e -> e.value }.map { e -> e.key }
+            if (asked || wanted.isNotEmpty()) it.want(wanted)
+            asked = wanted.isNotEmpty()
+        }
         return if (frame.more) 0 else if (frame.stretched) REST_MS else null
     }
 
     fun clear() = regions.clear()
+
+    /**
+     * For a region with [total] strokes that isn't on screen but near: prepares its ink. [view] is
+     * the part of the document on screen, in the region's points. [ink] gives its highlighter and pen ink, in order; it's only asked
+     * when the number of strokes changed.
+     */
+    fun prepare(key: String, total: Int, view: RectF, ink: () -> Pair<List<Stroke>, List<Stroke>>) {
+        if (helpers == null || total < TILES_FROM) return
+        val marks = "h|$key"
+        if (regions[key]?.prepared != total || regions[key]?.tiles == null) {
+            val (highlighter, pen) = ink()
+            for ((k, strokes) in listOf(marks to highlighter, key to pen)) {
+                val region = regions.getOrPut(k) { Region() }
+                region.prepared = total
+                region.strokes = strokes.size
+                (region.tiles ?: newTiles(k).also { region.tiles = it }).take(strokes)
+            }
+        }
+        for (k in listOf(marks, key)) {
+            used += k
+            regions[k]?.tiles?.prepare(view, lastScale, frame)
+        }
+    }
+
+    private fun newTiles(key: String) = InkTiles(renderer, ahead = helpers != null, marks = key.startsWith("h|"))
 
     /**
      * Draws [strokes] in order on [canvas], which is in the region's coordinates at [scale] pixels
@@ -112,10 +148,11 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
             used += key
             val region = regions.getOrPut(key) { Region() }
             region.strokes = strokes.size
+            val shown = region.groups.isNotEmpty()
             region.groups.clear()
             region.shown = emptyList()
             region.picture.discardDisplayList()
-            (region.tiles ?: InkTiles(renderer).also { region.tiles = it }).draw(canvas, strokes, scale, toScreen, frame, immutableInput)
+            (region.tiles ?: newTiles(key).also { region.tiles = it }).draw(canvas, strokes, scale, toScreen, frame, immutableInput, shown)
             return
         }
         regions[key]?.tiles = null

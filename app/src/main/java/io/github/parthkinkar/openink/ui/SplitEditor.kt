@@ -505,6 +505,26 @@ internal fun LinkPlacePill(onHere: () -> Unit, onCancel: () -> Unit, modifier: M
     }
 }
 
+/** A big notebook is opening: its first pages are there, the others follow. Only shown if that takes a moment. */
+@Composable
+internal fun LoadingPagesPill(modifier: Modifier = Modifier) {
+    var slow by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(600); slow = true }
+    if (!slow) return
+    val c = Oi.colors
+    Box(modifier) {
+        FloatingBar(dock = true) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = c.primary, strokeWidth = 2.dp)
+                Text("Loading all pages, you can write in a moment", style = aiText(13f, FontWeight.Medium), color = c.textMuted)
+            }
+        }
+    }
+}
+
 /** Shown while the notes on a PDF are hidden; a tap shows them again. */
 @Composable
 internal fun NotesHiddenPill(onShow: () -> Unit, modifier: Modifier = Modifier) {
