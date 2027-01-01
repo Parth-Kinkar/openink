@@ -79,7 +79,7 @@ internal fun LibraryBar(
     val tile: @Composable (LibraryItem) -> Unit = { item ->
         val shape = RoundedCornerShape(10.dp)
         Box(
-            Modifier.hoverName(item.name).size(34.dp).clip(shape).background(ELEMENT_PAPER).border(1.dp, c.outline, shape)
+            Modifier.hoverName(item.name).size(34.dp).clip(shape).background(elementPaper()).border(1.dp, c.outline, shape)
                 .clickable { onInsert(item) }.semantics { contentDescription = "Insert ${item.name}" },
         ) { thumb(item, Modifier.fillMaxSize().padding(4.dp)) }
     }

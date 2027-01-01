@@ -129,10 +129,10 @@ private object ElementThumbs {
 }
 
 @Composable
-internal fun ElementThumb(item: LibraryItem, modifier: Modifier) {
+internal fun ElementThumb(item: LibraryItem, modifier: Modifier, on: Color = elementPaper()) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val bitmap by produceState(ElementThumbs.ready(item), item.id) { value = ElementThumbs.load(app, item) }
-    bitmap?.let { ElementPicture(it, item.name, modifier) }
+    bitmap?.let { ElementPicture(it, item.name, modifier, on) }
 }
 
 /** The dialogs of the panel. */
@@ -370,7 +370,8 @@ internal fun ElementsPanel(
         }
         dragged?.let { (item, at) ->
             val side = 96.dp
-            ElementThumb(item, Modifier.offset { IntOffset(at.x.roundToInt() - side.roundToPx() / 2, at.y.roundToInt() - side.roundToPx() / 2) }.size(side))
+            // Over the page, not on a tile: in its own ink.
+            ElementThumb(item, Modifier.offset { IntOffset(at.x.roundToInt() - side.roundToPx() / 2, at.y.roundToInt() - side.roundToPx() / 2) }.size(side), on = Color.White)
         }
     }
 
@@ -480,7 +481,7 @@ internal fun ElementTile(
                     }
                 },
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(ELEMENT_PAPER), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(elementPaper()), contentAlignment = Alignment.Center) {
                 thumb(Modifier.fillMaxSize().padding(8.dp))
                 val star = item.use.favourite
                 // On a spot of its own, to be seen on any picture. What was only copied can't be a favourite yet.
@@ -586,7 +587,7 @@ internal fun SaveToLibraryDialog(
     }
     OiDialog(onDismiss, gap = 14.dp) {
         OiDialogTitle("Add to library")
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(ELEMENT_PAPER).border(1.dp, c.outline, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(elementPaper()).border(1.dp, c.outline, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
             picture?.let { ElementPicture(it, "Preview", Modifier.fillMaxSize().padding(12.dp)) }
         }
         OiTextField(name, { name = it }, placeholder = "Name", onDone = ::save)

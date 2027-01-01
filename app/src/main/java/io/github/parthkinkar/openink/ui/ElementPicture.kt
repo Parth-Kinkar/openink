@@ -24,16 +24,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * A library element's picture, for a white tile ([ELEMENT_PAPER]) in both themes: like the paper it goes
- * on, and like the clipboard panel. What would be lost on white, such as ink for dark paper, gets a
- * thin edge that follows its shape.
+ * A library element's or a copy's picture, on a tile, or [on] another colour. What would be lost on it, such as light ink
+ * on a white tile, gets a thin edge that follows its shape; plain dark writing on a dark tile is shown
+ * light, as the page does at night.
  */
 @Composable
-internal fun ElementPicture(bitmap: Bitmap, name: String, modifier: Modifier) {
-    val picture = remember(bitmap) { bitmap.asImageBitmap() }
-    val lost = remember(bitmap) { PictureLook.isLost(bitmap, ELEMENT_PAPER.toArgb()) }
+internal fun ElementPicture(bitmap: Bitmap, name: String, modifier: Modifier, on: Color = elementPaper()) {
+    val paper = on.toArgb()
+    val light = remember(bitmap, paper) { PictureLook.lit(bitmap, paper) }
+    val picture = remember(bitmap, light) { (light ?: bitmap).asImageBitmap() }
+    val lost = remember(bitmap, paper) { light == null && PictureLook.isLost(bitmap, paper) }
     val edge = ColorFilter.tint(Color(0xFF8E93A3))
-    Canvas(modifier.semantics { contentDescription = name }) {
+    Canvas(if (name.isEmpty()) modifier else modifier.semantics { contentDescription = name }) {
         if (picture.width <= 0 || picture.height <= 0) return@Canvas
         val scale = min(size.width / picture.width, size.height / picture.height)
         val shown = IntSize(max(1, (picture.width * scale).roundToInt()), max(1, (picture.height * scale).roundToInt()))
@@ -52,7 +54,8 @@ internal fun ElementPicture(bitmap: Bitmap, name: String, modifier: Modifier) {
 }
 
 /** Behind the pictures of library elements. */
-internal val ELEMENT_PAPER = Color.White
+@Composable
+internal fun elementPaper(): Color = if (LocalDarkUi.current) Oi.colors.field else Color.White
 
 private const val EDGE_STEPS = 12
 
@@ -61,12 +64,49 @@ internal object PictureLook {
     /** At most about this many pixels are looked at in each direction. */
     private const val STEPS = 200
 
+    /** Hardware pictures can't be read. */
+    private fun readable(bitmap: Bitmap): Bitmap? = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+
+    /** [bitmap] in light ink, if it's nothing but dark, colourless ink on a dark [back]; otherwise null. */
+    fun lit(bitmap: Bitmap, back: Int): Bitmap? {
+        if (luminance(back) > 0.2 || bitmap.width <= 0 || bitmap.height <= 0) return null
+        val from = readable(bitmap) ?: return null
+        val pixels = IntArray(from.width * from.height)
+        from.getPixels(pixels, 0, from.width, 0, 0, from.width, from.height)
+        return if (lighten(pixels)) Bitmap.createBitmap(pixels, from.width, from.height, Bitmap.Config.ARGB_8888) else null
+    }
+
+    /** Turns dark ink light; a few coloured spots stay as they are. False, and nothing is changed, if there's more than that: colours, or a picture that fills its box. */
+    fun lighten(pixels: IntArray): Boolean {
+        var drawn = 0
+        var dark = 0
+        for (p in pixels) {
+            if ((p ushr 24) < 64) continue
+            drawn++
+            if (isDarkInk(p)) dark++
+        }
+        if (drawn == 0 || drawn > pixels.size * 0.7f || dark < drawn * 0.95f) return false
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            if (p ushr 24 == 0 || !isDarkInk(p)) continue
+            fun turned(shift: Int) = (0xF0 - ((p shr shift) and 0xFF)).coerceIn(0, 255) shl shift
+            pixels[i] = (p and 0xFF000000.toInt()) or turned(16) or turned(8) or turned(0)
+        }
+        return true
+    }
+
+    private fun isDarkInk(p: Int): Boolean {
+        val r = (p shr 16) and 0xFF
+        val g = (p shr 8) and 0xFF
+        val b = p and 0xFF
+        return maxOf(r, g, b) < 96 && maxOf(r, g, b) - minOf(r, g, b) < 40
+    }
+
     fun isLost(bitmap: Bitmap, back: Int): Boolean {
         val w = bitmap.width
         val h = bitmap.height
         if (w <= 0 || h <= 0) return false
-        // Hardware pictures can't be read.
-        val readable = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return false else bitmap
+        val readable = readable(bitmap) ?: return false
         val step = (max(w, h) + STEPS - 1) / STEPS
         val across = (w + step - 1) / step
         val down = (h + step - 1) / step

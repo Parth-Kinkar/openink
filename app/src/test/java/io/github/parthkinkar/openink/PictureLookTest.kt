@@ -1,6 +1,8 @@
 package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.ui.PictureLook
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +38,17 @@ class PictureLookTest {
         assertFalse("a pale box with a blue line", lost(box(blue, white), lightPanel))
         assertTrue("without one", lost(box(white, white), lightPanel))
         assertFalse("dark inside a bright line", lost(box(yellow, black), darkPanel))
+    }
+
+    @Test fun darkWritingTurnsLight() {
+        val p = box(black, 0)
+        assertTrue(PictureLook.lighten(p)); assertEquals(0xFFF0F0F0.toInt(), p.first { it != 0 }); assertFalse(lost(p, darkPanel))
+        for (other in listOf(box(blue, 0), box(black, yellow), box(black, black, 20), IntArray(400))) { val same = other.copyOf(); assertFalse(PictureLook.lighten(other)); assertArrayEquals(same, other) }
+    }
+
+    @Test fun aColouredSpotInDarkWritingStays() {
+        val p = box(black, 0, 18).also { it[210] = blue; it[211] = white }
+        assertTrue(PictureLook.lighten(p)); assertEquals(blue, p[210]); assertEquals(white, p[211]); assertEquals(0xFFF0F0F0.toInt(), p[21])
     }
 
     @Test fun photosAndEmptyPicturesNeedNothing() {
