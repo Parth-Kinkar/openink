@@ -1,1960 +1,1960 @@
-Roboto	N	400	700	400i	700i
 Google Sans	N	400	700	400i	700i
+Roboto	N	400	700	400i	700i
 Open Sans	N	400	700	400i	700i
 Inter	N	400	700	400i	700i
 Montserrat	N	400	700	400i	700i
+Noto Sans JP	N	400	700
 Poppins	N	400	700	400i	700i
 Lato	N	400	700	400i	700i
-Noto Sans JP	N	400	700
 Arimo	N	400	700	400i	700i
 Roboto Condensed	N	400	700	400i	700i
 Roboto Mono	M	400	700	400i	700i
+Playfair Display	S	400	700	400i	700i
 Oswald	N	400	700
 Noto Sans	N	400	700	400i	700i
 DM Sans	N	400	700	400i	700i
-Playfair Display	S	400	700	400i	700i
 Nunito	N	400	700	400i	700i
-Raleway	N	400	700	400i	700i
 Nunito Sans	N	400	700	400i	700i
 Manrope	N	400	700
 Roboto Slab	S	400	700
-Rubik	N	400	700	400i	700i
 Outfit	N	400	700
+Rubik	N	400	700	400i	700i
 Plus Jakarta Sans	N	400	700	400i	700i
 Noto Sans KR	N	400	700
-JetBrains Mono	M	400	700	400i	700i
+Raleway	N	400	700	400i	700i
 Figtree	N	400	700	400i	700i
-Kanit	N	400	700	400i	700i
+JetBrains Mono	M	400	700	400i	700i
 Merriweather	S	400	700	400i	700i
 Archivo	N	400	700	400i	700i
-Lora	S	400	700	400i	700i
-Barlow	N	400	700	400i	700i
+Kanit	N	400	700	400i	700i
 Ubuntu	N	400	700	400i	700i
+Lora	S	400	700	400i	700i
+Noto Sans TC	N	400	700
 Bebas Neue	N	400
 Work Sans	N	400	700	400i	700i
-Noto Sans TC	N	400	700
+Barlow	N	400	700	400i	700i
 IBM Plex Sans	N	400	700	400i	700i
-Archivo Black	N	400
 Jost	N	400	700	400i	700i
+Archivo Black	N	400
 Cormorant Garamond	S	400	700	400i	700i
 Prompt	N	400	700	400i	700i
-Mulish	N	400	700	400i	700i
-Source Sans 3	N	400	700	400i	700i
 Barlow Condensed	N	400	700	400i	700i
-Saira	N	400	700	400i	700i
+Mulish	N	400	700	400i	700i
 PT Sans	N	400	700	400i	700i
-Space Grotesk	N	400	700
+Saira	N	400	700	400i	700i
 Share Tech	N	400
-IBM Plex Mono	M	400	700	400i	700i
-Quicksand	N	400	700
 Black Ops One	D	400
+Quicksand	N	400	700
+IBM Plex Mono	M	400	700	400i	700i
+Source Sans 3	N	400	700	400i	700i
 Smooch Sans	N	400	700
-Fjalla One	N	400
+Space Grotesk	N	400	700
 Inter Tight	N	400	700	400i	700i
-Bricolage Grotesque	N	400	700
 PT Serif	S	400	700	400i	700i
-Fraunces	S	400	700	400i	700i
-Fira Sans	N	400	700	400i	700i
-Google Sans Flex	N	400	700
+Bricolage Grotesque	N	400	700
 Karla	N	400	700	400i	700i
 Anton	N	400
-Lobster Two	D	400	700	400i	700i
+Fjalla One	N	400
+Fraunces	S	400	700	400i	700i
+Noto Sans SC	N	400	700
+Hind Siliguri	N	400	700
 Heebo	N	400	700
 Titillium Web	N	400	700	400i	700i
-Inconsolata	M	400	700
-Noto Sans SC	N	400	700
+Fira Sans	N	400	700	400i	700i
+Google Sans Flex	N	400	700
 Schibsted Grotesk	N	400	700	400i	700i
 Geist	N	400	700	400i	700i
-Noto Serif	S	400	700	400i	700i
-EB Garamond	S	400	700	400i	700i
-Public Sans	N	400	700	400i	700i
-Noto Color Emoji	N	400
+Lobster Two	D	400	700	400i	700i
 Libre Baskerville	S	400	700	400i	700i
-Sora	N	400	700
-Changa One	D	400		400i
+Noto Color Emoji	N	400
+Public Sans	N	400	700	400i	700i
+Inconsolata	M	400	700
+EB Garamond	S	400	700	400i	700i
 Cairo	N	400	700
+Sora	N	400	700
 Dancing Script	H	400	700
 Libre Franklin	N	400	700	400i	700i
-Caveat	H	400	700
+Changa One	D	400		400i
+Noto Serif	S	400	700	400i	700i
 Noto Serif JP	S	400	700
 Newsreader	S	400	700	400i	700i
-Hind Siliguri	N	400	700
-Lexend	N	400	700
 Josefin Sans	N	400	700	400i	700i
-Source Serif 4	S	400	700	400i	700i
+Caveat	H	400	700
 Assistant	N	400	700
-DM Serif Display	S	400		400i
-Dosis	N	400	700
-Urbanist	N	400	700	400i	700i
-Instrument Sans	N	400	700	400i	700i
-Mukta	N	400	700
 Fredoka	N	400	700
-Cabin	N	400	700	400i	700i
-Source Code Pro	M	400	700	400i	700i
-Geist Mono	M	400	700	400i	700i
-Bungee	D	400
-Alfa Slab One	D	400
-Tajawal	N	400	700
-Hanken Grotesk	N	400	700	400i	700i
+Source Serif 4	S	400	700	400i	700i
+Mukta	N	400	700
 Nanum Gothic	N	400	700
+DM Serif Display	S	400		400i
+Instrument Sans	N	400	700	400i	700i
+Source Code Pro	M	400	700	400i	700i
+Lexend	N	400	700
+Chakra Petch	N	400	700	400i	700i
+Bungee	D	400
+Geist Mono	M	400	700	400i	700i
+M PLUS Rounded 1c	N	400	700
+Cinzel	S	400	700
 Onest	N	400	700
 Noto Sans Khmer	N	400	700
-Bitter	S	400	700	400i	700i
+Cabin	N	400	700	400i	700i
 Red Hat Display	N	400	700	400i	700i
-Cinzel	S	400	700
+Alfa Slab One	D	400
 Instrument Serif	S	400		400i
-M PLUS Rounded 1c	N	400	700
-Epilogue	N	400	700	400i	700i
-Zeyada	H	400
-Rajdhani	N	400	700
 Exo 2	N	400	700	400i	700i
-Noto Sans Arabic	N	400	700
-Barlow Semi Condensed	N	400	700	400i	700i
-Noto Sans Telugu	N	400	700
-Pacifico	H	400
-Hind	N	400	700
+Tajawal	N	400	700
 Lilita One	D	400
-Oxygen	N	400	700
+Dosis	N	400	700
+Noto Sans Arabic	N	400	700
+Bitter	S	400	700	400i	700i
+Hanken Grotesk	N	400	700	400i	700i
+Pacifico	H	400
+Barlow Semi Condensed	N	400	700	400i	700i
 Merriweather Sans	N	400	700	400i	700i
+Noto Sans Telugu	N	400	700
+Urbanist	N	400	700	400i	700i
+Hind	N	400	700
+Kalam	H	400	700
+LINE Seed JP	N	400	700
+Oxygen	N	400	700
+Rajdhani	N	400	700
 Orbitron	N	400	700
-Overpass	N	400	700	400i	700i
 Noto Sans Thai	N	400	700
-Chakra Petch	N	400	700	400i	700i
-DM Mono	M	400		400i
-Bodoni Moda	S	400	700	400i	700i
-Lobster	D	400
-Crimson Text	S	400	700	400i	700i
-Unbounded	N	400	700
-Zen Kaku Gothic New	N	400	700
+Zeyada	H	400
+Luckiest Guy	D	400
 Ramabhadra	N	400
+Crimson Text	S	400	700	400i	700i
+Bodoni Moda	S	400	700	400i	700i
 Anek Telugu	N	400	700
-Be Vietnam Pro	N	400	700	400i	700i
-IBM Plex Sans Arabic	N	400	700
+Zen Kaku Gothic New	N	400	700
+Epilogue	N	400	700	400i	700i
+Lobster	D	400
 Baloo 2	D	400	700
-Albert Sans	N	400	700	400i	700i
-Teko	N	400	700
 Arvo	S	400	700	400i	700i
-Gravitas One	D	400
-PT Sans Narrow	N	400	700
-Great Vibes	H	400
-Maven Pro	N	400	700
-Space Mono	M	400	700	400i	700i
 M PLUS 1p	N	400	700
-Marcellus	S	400
-Comfortaa	D	400	700
+DM Mono	M	400		400i
+Fugaz One	D	400
+Albert Sans	N	400	700	400i	700i
+IBM Plex Sans Arabic	N	400	700
+Unbounded	N	400	700
+Be Vietnam Pro	N	400	700	400i	700i
+Space Mono	M	400	700	400i	700i
+PT Sans Narrow	N	400	700
 Slabo 27px	S	400
-Abel	N	400
+Shadows Into Light	H	400
+Comfortaa	D	400	700
+Great Vibes	H	400
 Libre Caslon Text	S	400	700	400i
-Noto Serif TC	S	400	700
+Faustina	S	400	700	400i	700i
+Teko	N	400	700
+Frank Ruhl Libre	S	400	700
+Lexend Deca	N	400	700
 Almarai	N	400	700
 Archivo Narrow	N	400	700	400i	700i
-Noto Nastaliq Urdu	S	400	700
-Shadows Into Light	H	400
-Lexend Deca	N	400	700
-Asap	N	400	700	400i	700i
-Frank Ruhl Libre	S	400	700
-Noto Sans Devanagari	N	400	700
-Domine	S	400	700
-Questrial	N	400
-Cormorant	S	400	700	400i	700i
 Noto Serif KR	S	400	700
-Roboto Serif	S	400	700	400i	700i
-Hind Madurai	N	400	700
-Geologica	N	400	700
+Overpass	N	400	700	400i	700i
+Abel	N	400
+Noto Sans Devanagari	N	400	700
+Knewave	D	400
+Questrial	N	400
+Asap	N	400	700	400i	700i
+Marcellus	S	400
+Cormorant	S	400	700	400i	700i
+League Spartan	N	400	700
+Maven Pro	N	400	700
+Noto Serif TC	S	400	700
+Spectral	S	400	700	400i	700i
+Gravitas One	D	400
 Abril Fatface	D	400
 Noto Serif SC	S	400	700
-Exo	N	400	700	400i	700i
 Zen Maru Gothic	N	400	700
-League Spartan	N	400	700
-Faustina	S	400	700	400i	700i
-ABeeZee	N	400		400i
-Spectral	S	400	700	400i	700i
-Play	N	400	700
-Zilla Slab	S	400	700	400i	700i
-Nanum Myeongjo	S	400	700
-Amiri	S	400	700	400i	700i
-Syne	N	400	700
 IBM Plex Serif	S	400	700	400i	700i
-Permanent Marker	H	400
-Atkinson Hyperlegible	N	400	700	400i	700i
-Varela Round	N	400
-Alegreya Sans	N	400	700	400i	700i
+Exo	N	400	700	400i	700i
+Play	N	400	700
+Geologica	N	400	700
+Nanum Myeongjo	S	400	700
+ABeeZee	N	400		400i
+Amiri	S	400	700	400i	700i
 Noto Naskh Arabic	S	400	700
-Saira Condensed	N	400	700
-Kalam	H	400	700
-Sofia Sans	N	400	700	400i	700i
-Noto Sans Myanmar	N	400	700
-Montserrat Alternates	N	400	700	400i	700i
-Press Start 2P	D	400
-Sarabun	N	400	700	400i	700i
-Indie Flower	H	400
-LINE Seed JP	N	400	700
+Syne	N	400	700
+Domine	S	400	700
+Hind Madurai	N	400	700
+Permanent Marker	H	400
 Shippori Mincho	S	400	700
-Noto Kufi Arabic	N	400	700
-Literata	S	400	700	400i	700i
+Indie Flower	H	400
+Montserrat Alternates	N	400	700	400i	700i
 Readex Pro	N	400	700
-Luckiest Guy	D	400
-Rowdies	D	400	700
-Noto Sans Tamil	N	400	700
-Alata	N	400
-Alexandria	N	400	700
-Playfair	S	400	700	400i	700i
-Satisfy	H	400
-Courier Prime	M	400	700	400i	700i
-Vollkorn	S	400	700	400i	700i
-Comic Neue	H	400	700	400i	700i
-Crimson Pro	S	400	700	400i	700i
-News Cycle	N	400	700
-Yellowtail	H	400
-Fira Sans Condensed	N	400	700	400i	700i
-DM Serif Text	S	400		400i
-Golos Text	N	400	700
-Bangers	D	400
-Noto Sans Bengali	N	400	700
-Special Elite	D	400
 Nanum Gothic Coding	H	400	700
-Tinos	S	400	700	400i	700i
-Rethink Sans	N	400	700	400i	700i
-Tenor Sans	N	400
-Catamaran	N	400	700
-Righteous	D	400
+Varela Round	N	400
+Noto Kufi Arabic	N	400	700
+Comic Neue	H	400	700	400i	700i
+Literata	S	400	700	400i	700i
+Noto Nastaliq Urdu	S	400	700
+Satisfy	H	400
 Dela Gothic One	D	400
-Prata	S	400
-Patua One	D	400
+Press Start 2P	D	400
+Courier Prime	M	400	700	400i	700i
+Alegreya Sans	N	400	700	400i	700i
+News Cycle	N	400	700
+Atkinson Hyperlegible	N	400	700	400i	700i
+Rethink Sans	N	400	700	400i	700i
+Vollkorn	S	400	700	400i	700i
+Alata	N	400
+Catamaran	N	400	700
+Special Elite	D	400
+Alexandria	N	400	700
 Baskervville	S	400	700	400i	700i
-Google Sans Code	M	400	700	400i	700i
-Fira Code	M	400	700
+Noto Sans Myanmar	N	400	700
+Bangers	D	400
+Sofia Sans	N	400	700	400i	700i
 Alegreya	S	400	700	400i	700i
-Patrick Hand	H	400
-Red Hat Text	N	400	700	400i	700i
-Share Tech Mono	M	400
-Cardo	S	400	700	400i
-Hammersmith One	N	400
-Quantico	N	400	700	400i	700i
-Russo One	N	400
-Pinyon Script	H	400
+Noto Sans Tamil	N	400	700
+Prata	S	400
+Tinos	S	400	700	400i	700i
+Crete Round	S	400		400i
+Golos Text	N	400	700
 Acme	N	400
-Noto Sans Mono	N	400	700
-Chivo	N	400	700	400i	700i
-Gothic A1	N	400	700
-Encode Sans	N	400	700
+Rowdies	D	400	700
+Share Tech Mono	M	400
+Tenor Sans	N	400
+Red Hat Text	N	400	700	400i	700i
+Noto Sans Bengali	N	400	700
+Playfair	S	400	700	400i	700i
 Yanone Kaffeesatz	N	400	700
-Allura	H	400
-Aleo	S	400	700	400i	700i
-Bree Serif	S	400
-Signika	N	400	700
-Amatic SC	H	400	700
+Patua One	D	400
+Sarabun	N	400	700	400i	700i
+Yellowtail	H	400
+Crimson Pro	S	400	700	400i	700i
+Fira Code	M	400	700
+Zilla Slab	S	400	700	400i	700i
 Lexend Giga	N	400	700
-Viga	N	400
-IBM Plex Sans Condensed	N	400	700	400i	700i
+Allura	H	400
+Fira Sans Condensed	N	400	700	400i	700i
+Google Sans Code	M	400	700	400i	700i
+Saira Condensed	N	400	700
+Encode Sans	N	400	700
+Gothic A1	N	400	700
 Kaushan Script	H	400
+Righteous	D	400
+Amatic SC	H	400	700
+Kumbh Sans	N	400	700
+Patrick Hand	H	400
+Hammersmith One	N	400
+IBM Plex Sans Condensed	N	400	700	400i	700i
 Old Standard TT	S	400	700	400i
 Noto Sans Display	N	400	700	400i	700i
 Zen Old Mincho	S	400	700
-Cormorant Infant	S	400	700	400i	700i
-Khand	N	400	700
-Kumbh Sans	N	400	700
-Gabarito	D	400	700
-Sacramento	H	400
-Libre Caslon Display	S	400
-IBM Plex Sans Thai	N	400	700
-Antonio	N	400	700
+Viga	N	400
 Yantramanav	N	400	700
-Fugaz One	D	400
-Vazirmatn	N	400	700
-Cantarell	N	400	700	400i	700i
-Philosopher	N	400	700	400i	700i
-Black Han Sans	N	400
-Courgette	H	400
-Oxanium	D	400	700
-Crete Round	S	400		400i
-Libre Barcode 39	D	400
-Commissioner	N	400	700
-Rubik Mono One	N	400
-Noto Sans Hebrew	N	400	700
-Titan One	D	400
 Sanchez	S	400		400i
-BIZ UDPGothic	N	400	700
+Russo One	N	400
 STIX Two Text	S	400	700	400i	700i
-Noticia Text	S	400	700	400i	700i
-Sawarabi Mincho	S	400
-Annie Use Your Telescope	H	400
-Advent Pro	N	400	700	400i	700i
-Shippori Mincho B1	S	400	700
+Cormorant Infant	S	400	700	400i	700i
+Noto Sans Mono	N	400	700
+Black Han Sans	N	400
+Antonio	N	400	700
+Roboto Serif	S	400	700	400i	700i
 Pragati Narrow	N	400	700
+IBM Plex Sans Thai	N	400	700
+Cantarell	N	400	700	400i	700i
+Titan One	D	400
+Quantico	N	400	700	400i	700i
+Shippori Mincho B1	S	400	700
 VT323	M	400
-Bai Jamjuree	N	400	700	400i	700i
-Jua	N	400
+Oxanium	D	400	700
+Aleo	S	400	700	400i	700i
 Asap Condensed	N	400	700	400i	700i
-Changa	N	400	700
-Gilda Display	S	400
+Cardo	S	400	700	400i
+Commissioner	N	400	700
+Gabarito	D	400	700
+Libre Barcode 39	D	400
+DM Serif Text	S	400		400i
+Sacramento	H	400
+Annie Use Your Telescope	H	400
+Bree Serif	S	400
+Khand	N	400	700
 Nanum Pen Script	H	400
+Sawarabi Mincho	S	400
+Libre Caslon Display	S	400
 IBM Plex Sans KR	N	400	700
-Passion One	D	400	700
-Atkinson Hyperlegible Next	N	400	700	400i	700i
-Unna	S	400	700	400i	700i
-Host Grotesk	N	400	700	400i	700i
+Gilda Display	S	400
 Oleo Script	D	400	700
-Mona Sans	N	400	700	400i	700i
-M PLUS 1	N	400	700
-Josefin Slab	S	400	700	400i	700i
-Sofia Sans Condensed	N	400	700	400i	700i
-Antic Slab	S	400
+BIZ UDPGothic	N	400	700
+Courgette	H	400
 Radio Canada	N	400	700	400i	700i
-Sawarabi Gothic	N	400
-League Gothic	N	400
+Antic Slab	S	400
+Noto Sans Hebrew	N	400	700
 Biryani	N	400	700
-Tangerine	H	400	700
-Quattrocento	S	400	700
-Playfair Display SC	S	400	700	400i	700i
-Homemade Apple	H	400
-Poiret One	D	400
 Francois One	N	400
-Gelasio	S	400	700	400i	700i
-Istok Web	N	400	700	400i	700i
-Angkor	D	400
-Neuton	S	400	700	400i
+Host Grotesk	N	400	700	400i	700i
+Philosopher	N	400	700	400i	700i
+Mona Sans	N	400	700	400i	700i
 Noto Sans HK	N	400	700
-Corinthia	H	400	700
-El Messiri	N	400	700
-Playball	D	400
-Sen	N	400	700
-PT Mono	M	400
-Gruppo	N	400
-Metal Mania	D	400
-Creepster	D	400
-Forum	D	400
-Gloria Hallelujah	H	400
-Architects Daughter	H	400
-Fira Sans Extra Condensed	N	400	700	400i	700i
-PT Sans Caption	N	400	700
-Encode Sans Condensed	N	400	700
 Martel	S	400	700
-Gloock	S	400
+Neuton	S	400	700	400i
+Homemade Apple	H	400
+League Gothic	N	400
+Advent Pro	N	400	700	400i	700i
+Changa	N	400	700
+Encode Sans Condensed	N	400	700
+Sawarabi Gothic	N	400
+Atkinson Hyperlegible Next	N	400	700	400i	700i
+Istok Web	N	400	700	400i	700i
+Playfair Display SC	S	400	700	400i	700i
+Noto Sans Symbols	N	400	700
+Unna	S	400	700	400i	700i
+Forum	D	400
+Sen	N	400	700
+Quattrocento	S	400	700
 Amaranth	N	400	700	400i	700i
-Paytone One	N	400
-Quattrocento Sans	N	400	700	400i	700i
-Alex Brush	H	400
-Kosugi Maru	N	400
-Krub	N	400	700	400i	700i
-Staatliches	D	400
-Sofia Sans Extra Condensed	N	400	700	400i	700i
-Rammetto One	D	400
-Didact Gothic	N	400
+Bai Jamjuree	N	400	700	400i	700i
+Pinyon Script	H	400
 Rokkitt	S	400	700	400i	700i
-Yeseva One	D	400
-Lalezar	N	400
-Cinzel Decorative	D	400	700
-Pixelify Sans	D	400	700
-Unica One	D	400
-Michroma	N	400
-Actor	N	400
-Abhaya Libre	S	400	700
-Signika Negative	N	400	700
+Gruppo	N	400
+Chivo	N	400	700	400i	700i
+Poiret One	D	400
+Kosugi Maru	N	400
+Didact Gothic	N	400
+Josefin Slab	S	400	700	400i	700i
 Noto Serif Display	S	400	700	400i	700i
-Audiowide	D	400
-Monda	N	400	700
-Ubuntu Condensed	N	400
-Reenie Beanie	H	400
-Funnel Sans	N	400	700	400i	700i
-Cookie	H	400
-Familjen Grotesk	N	400	700	400i	700i
-Noto Sans Malayalam	N	400	700
+Krub	N	400	700	400i	700i
+Jua	N	400
+PT Mono	M	400
+Rammetto One	D	400
+Actor	N	400
+Gelasio	S	400	700	400i	700i
+Alex Brush	H	400
+Sofia Sans Extra Condensed	N	400	700	400i	700i
+Paytone One	N	400
 Anek Latin	N	400	700
+Playball	D	400
+Signika	N	400	700
+Sofia Sans Condensed	N	400	700	400i	700i
+Yeseva One	D	400
+Tangerine	H	400	700
+Ubuntu Condensed	N	400
 Belleza	N	400
-Mrs Saint Delafield	H	400
-Chango	D	400
-Goldman	D	400	700
-Mitr	N	400	700
-Arsenal	N	400	700	400i	700i
 Libre Bodoni	S	400	700	400i	700i
-Volkhov	S	400	700	400i	700i
-Do Hyeon	N	400
-GFS Didot	S	400
-Knewave	D	400
-Noto Serif Bengali	S	400	700
+El Messiri	N	400	700
+Funnel Sans	N	400	700	400i	700i
+M PLUS 1	N	400	700
+Gloock	S	400
 Kaisei Decol	S	400	700
-Racing Sans One	D	400
-Merienda	H	400	700
-Andika	N	400	700	400i	700i
-Gowun Batang	S	400	700
-Alumni Sans	N	400	700	400i	700i
+Angkor	D	400
+Gloria Hallelujah	H	400
+Chelsea Market	D	400
+Rubik Mono One	N	400
+Unica One	D	400
+Arsenal	N	400	700	400i	700i
+Volkhov	S	400	700	400i	700i
+Noto Sans Malayalam	N	400	700
+Staatliches	D	400
+Vazirmatn	N	400	700
+Funnel Display	D	400	700
+Familjen Grotesk	N	400	700	400i	700i
+Fira Sans Extra Condensed	N	400	700	400i	700i
+Goldman	D	400	700
+Passion One	D	400	700
+GFS Didot	S	400
+Metal Mania	D	400
 Arapey	S	400		400i
+Mitr	N	400	700
+Rock Salt	H	400
+Cinzel Decorative	D	400	700
+Concert One	D	400
+Pathway Gothic One	N	400
+Audiowide	D	400
+Itim	H	400
+Pixelify Sans	D	400	700
+Wix Madefor Display	N	400	700
+Racing Sans One	D	400
+Architects Daughter	H	400
+Lexend Zetta	N	400	700
+Sorts Mill Goudy	S	400		400i
+Merienda	H	400	700
+Italiana	N	400
+Radio Canada Big	N	400	700	400i	700i
+Abhaya Libre	S	400	700
+Creepster	D	400
+Gochi Hand	H	400
+Mr Dafoe	H	400
+Alumni Sans	N	400	700	400i	700i
+Lalezar	N	400
+Young Serif	S	400
+Vidaloka	S	400
+Kameron	S	400	700
+Fira Mono	M	400	700
+Noticia Text	S	400	700	400i	700i
+Tiro Devanagari Hindi	S	400		400i
+TikTok Sans	N	400	700
+Andika	N	400	700	400i	700i
+Nothing You Could Do	H	400
+Cousine	M	400	700	400i	700i
+Silkscreen	D	400	700
+Anonymous Pro	M	400	700	400i	700i
+Martian Mono	M	400	700
+Italianno	H	400
+Georama	N	400	700	400i	700i
+Noto Sans Coptic	N	400
+Monda	N	400	700
+Rampart One	D	400
+Aclonica	N	400
+Secular One	N	400
+Chango	D	400
+Grandstander	D	400	700	400i	700i
+Ms Madi	H	400
+Eater	D	400
+Pirata One	D	400
+Ubuntu Mono	M	400	700	400i	700i
+Berkshire Swash	H	400
+Gowun Batang	S	400	700
+Zen Kaku Gothic Antique	N	400	700
+Reem Kufi	N	400	700
+Afacad Flux	N	400	700
+Gantari	N	400	700	400i	700i
+Alice	S	400
+Do Hyeon	N	400
+Bevan	S	400		400i
+Six Caps	N	400
+Londrina Solid	D	400	900
+Lusitana	S	400	700
+Afacad	N	400	700	400i	700i
+Caveat Brush	H	400
+Carlito	N	400	700	400i	700i
+Saira Extra Condensed	N	400	700
+Big Shoulders	D	400	700
+Rufina	S	400	700
+Ultra	S	400
+Bad Script	H	400
 Parisienne	H	400
 Anek Bangla	N	400	700
-Chelsea Market	D	400
-Fira Mono	M	400	700
-Concert One	D	400
-Ubuntu Mono	M	400	700	400i	700i
-Wix Madefor Display	N	400	700
-Radio Canada Big	N	400	700	400i	700i
-Tektur	D	400	700
-Italiana	N	400
-Sorts Mill Goudy	S	400		400i
-Funnel Display	D	400	700
-Vidaloka	S	400
-Noto Sans Symbols	N	400	700
-Pathway Gothic One	N	400
-Saira Semi Condensed	N	400	700
-Caveat Brush	H	400
-Averia Serif Libre	D	400	700	400i	700i
+Belanosima	N	400	700
 Besley	S	400	700	400i	700i
-Nothing You Could Do	H	400
-Silkscreen	D	400	700
-TikTok Sans	N	400	700
-Anonymous Pro	M	400	700	400i	700i
-Anuphan	N	400	700
-Lusitana	S	400	700
-Murecho	N	400	700
-Rock Salt	H	400
-Carlito	N	400	700	400i	700i
-Rye	D	400
-Gochi Hand	H	400
-Georama	N	400	700	400i	700i
-Khula	N	400	700
-Martian Mono	M	400	700
-Young Serif	S	400
-Mr Dafoe	H	400
-Azeret Mono	M	400	700	400i	700i
-Noto Sans Georgian	N	400	700
-Bevan	S	400		400i
-Cousine	M	400	700	400i	700i
-Blinker	N	400	700
-Ms Madi	H	400
-Mate	S	400		400i
-Overpass Mono	M	400	700
-Gantari	N	400	700	400i	700i
-Tiro Devanagari Hindi	S	400		400i
-Varela	N	400
-Italianno	H	400
-Rampart One	D	400
-Afacad	N	400	700	400i	700i
-Zen Kaku Gothic Antique	N	400	700
-Saira Extra Condensed	N	400	700
-Ultra	S	400
-Berkshire Swash	H	400
-Reem Kufi	N	400	700
-IBM Plex Sans JP	N	400	700
-Alice	S	400
-Wix Madefor Text	N	400	700	400i	700i
-Bowlby One	D	400
-Itim	H	400
-Julius Sans One	N	400
-Secular One	N	400
-Caprasimo	D	400
-Bad Script	H	400
-Klee One	H	400	600
-Pirata One	D	400
-Spline Sans Mono	M	400	700	400i	700i
-Eater	D	400
 Noto Sans Sinhala	N	400	700
-Londrina Solid	D	400	900
-Amita	H	400	700
-Grandstander	D	400	700	400i	700i
-Cuprum	N	400	700	400i	700i
-Syncopate	N	400	700
 Lemonada	D	400	700
+Anuphan	N	400	700
 Noto Sans Gujarati	N	400	700
-Petrona	S	400	700	400i	700i
+Quattrocento Sans	N	400	700	400i	700i
+Bowlby One	D	400
+Syncopate	N	400	700
+Averia Serif Libre	D	400	700	400i	700i
+Wix Madefor Text	N	400	700	400i	700i
+Carter One	D	400
+Amita	H	400	700
+Monoton	D	400
+PT Sans Caption	N	400	700
+Mukta Malar	N	400	700
+Saira Semi Condensed	N	400	700
+Caprasimo	D	400
+Mada	N	400	700
+Azeret Mono	M	400	700	400i	700i
+Rye	D	400
+Shrikhand	D	400
 Baloo Bhaijaan 2	D	400	700
 Reddit Sans	N	400	700	400i	700i
-Big Shoulders	D	400	700
-Chewy	D	400
-Bowlby One SC	D	400
-Mada	N	400	700
-Mukta Malar	N	400	700
-Hahmlet	S	400	700
-Aboreto	D	400
-IM Fell English	S	400		400i
-Limelight	D	400
-DotGothic16	N	400
-Ma Shan Zheng	H	400
-Hind Vadodara	N	400	700
-Carter One	D	400
 Calistoga	D	400
-Delius	H	400
-Eczar	S	400	700
-Grenze Gotisch	D	400	700
-Monoton	D	400
-Faster One	D	400
-Belanosima	N	400	700
-Shrikhand	D	400
-Marck Script	H	400
-Pangolin	H	400
-Handlee	H	400
-Kameron	S	400	700
-Damion	H	400
-Aclonica	N	400
-M PLUS 2	N	400	700
-Cutive Mono	M	400
-Cabin Condensed	N	400	700
-Castoro	S	400	700	400i	700i
-Jura	N	400	700
-Shantell Sans	D	400	700	400i	700i
-Jersey 25	D	400
-Krona One	N	400
-Noto Sans Kannada	N	400	700
-Gowun Dodum	N	400
-Balsamiq Sans	D	400	700	400i	700i
-Sofia	H	400
-Sriracha	H	400
-REM	N	400	700	400i	700i
+Mate	S	400		400i
+Signika Negative	N	400	700
+Michroma	N	400
 Potta One	D	400
-Zalando Sans	N	400	700	400i	700i
-Alegreya Sans SC	N	400	700	400i	700i
-Allison	H	400
-Lexend Zetta	N	400	700
-Economica	N	400	700	400i	700i
-Geo	N	400		400i
-Gudea	N	400	700	400i
-Basic	N	400
-Taviraj	S	400	700	400i	700i
-Dongle	N	400	700
-Andada Pro	S	400	700	400i	700i
+Damion	H	400
+Eczar	S	400	700
+Noto Sans Georgian	N	400	700
 Hachi Maru Pop	H	400
-BenchNine	N	400	700
-Palanquin	N	400	700
-Baloo Bhai 2	D	400	700
-Adamina	S	400
-Proza Libre	N	400	700	400i	700i
-Six Caps	N	400
-Covered By Your Grace	H	400
-Palanquin Dark	N	400	700
-Baloo Da 2	D	400	700
-UnifrakturMaguntia	D	400
-Squada One	D	400
-Fragment Mono	M	400		400i
+Balsamiq Sans	D	400	700	400i	700i
+Marck Script	H	400
+Sriracha	H	400
+Mrs Saint Delafield	H	400
 Noto Sans Lao	N	400	700
-Lateef	S	400	700
-Leckerli One	H	400
-Zalando Sans Expanded	N	400	700	400i	700i
-Cedarville Cursive	H	400
-Marcellus SC	S	400
-Stardos Stencil	D	400	700
-Fahkwang	N	400	700	400i	700i
-Chivo Mono	M	400	700	400i	700i
-Rufina	S	400	700
-Charm	H	400	700
-ZCOOL KuaiLe	N	400
-Coda	D	400	800
+Hahmlet	S	400	700
+Delius	H	400
+Tektur	D	400	700
+Bowlby One SC	D	400
+Varela	N	400
+Gudea	N	400	700	400i
+Reenie Beanie	H	400
 Sunflower	N	300	700
-Niramit	N	400	700	400i	700i
-Tomorrow	N	400	700	400i	700i
-Aref Ruqaa	S	400	700
-Spline Sans	N	400	700
-Karma	S	400	700
-Special Gothic Expanded One	N	400
+IBM Plex Sans JP	N	400	700
+Krona One	N	400
+Aboreto	D	400
+Geo	N	400		400i
+Spline Sans Mono	M	400	700	400i	700i
+ZCOOL KuaiLe	N	400
+Adamina	S	400
+Cookie	H	400
+Leckerli One	H	400
+Jura	N	400	700
+Yuji Syuku	S	400
+Murecho	N	400	700
+Castoro	S	400	700	400i	700i
+Noto Serif Bengali	S	400	700
 Mochiy Pop One	N	400
-Parkinsans	N	400	700
-BIZ UDGothic	N	400	700
-Ropa Sans	N	400		400i
-Noto Serif Devanagari	S	400	700
+Corinthia	H	400	700
+Julius Sans One	N	400
+Lateef	S	400	700
+Taviraj	S	400	700	400i	700i
+Aref Ruqaa	S	400	700
+Dongle	N	400	700
+Squada One	D	400
+Faster One	D	400
+Baloo Da 2	D	400	700
+Zalando Sans	N	400	700	400i	700i
+Tomorrow	N	400	700	400i	700i
+Shippori Antique	N	400
 MuseoModerno	D	400	700	400i	700i
-Noto Sans Gurmukhi	N	400	700
-Rozha One	S	400
-La Belle Aurore	H	400
-Bellefair	S	400
-Martel Sans	N	400	700
-Inria Serif	S	400	700	400i	700i
-Ruda	N	400	700
-Ovo	S	400
-Darker Grotesque	N	400	700
-Anybody	D	400	700	400i	700i
-Fustat	N	400	700
+Covered By Your Grace	H	400
+Proza Libre	N	400	700	400i	700i
+Stardos Stencil	D	400	700
+BIZ UDGothic	N	400	700
+Limelight	D	400
+Khula	N	400	700
 Yuji Mai	S	400
-Afacad Flux	N	400	700
-Sansita	N	400	700	400i	700i
-Doto	N	400	700
+Coda	D	400	800
+Cedarville Cursive	H	400
+Grenze Gotisch	D	400	700
+Rozha One	S	400
+Inria Serif	S	400	700	400i	700i
+Fahkwang	N	400	700	400i	700i
+Pangolin	H	400
+Alegreya Sans SC	N	400	700	400i	700i
+Blinker	N	400	700
+Cuprum	N	400	700	400i	700i
+Zalando Sans Expanded	N	400	700	400i	700i
+Special Gothic Expanded One	N	400
+Bellefair	S	400
+Fragment Mono	M	400		400i
+Ma Shan Zheng	H	400
+Handlee	H	400
+Hind Vadodara	N	400	700
 Pontano Sans	N	400	700
-Bagel Fat One	D	400
+Encode Sans Semi Expanded	N	400	700
+Petrona	S	400	700	400i	700i
+Sofia	H	400
+REM	N	400	700	400i	700i
+Fustat	N	400	700
+Darker Grotesque	N	400	700
+Mountains of Christmas	D	400	700
+DotGothic16	N	400
+La Belle Aurore	H	400
+UnifrakturMaguntia	D	400
+Sansita	N	400	700	400i	700i
+Cutive Mono	M	400
+Ropa Sans	N	400		400i
+Niramit	N	400	700	400i	700i
+Baloo Bhai 2	D	400	700
+IM Fell English	S	400		400i
+Noto Sans Gurmukhi	N	400	700
+Akshar	N	400	700
+Anaheim	N	400	700
+Marcellus SC	S	400
+Libre Barcode 39 Extended Text	D	400
+Nixie One	D	400
+Karma	S	400	700
+Sintony	N	400	700
+Anybody	D	400	700	400i	700i
+Basic	N	400
+IBM Plex Sans Hebrew	N	400	700
 Pridi	S	400	700
+Bagel Fat One	D	400
+Cabin Condensed	N	400	700
+Jersey 25	D	400
+Sofia Sans Semi Condensed	N	400	700	400i	700i
+Trirong	S	400	700	400i	700i
+Mali	H	400	700	400i	700i
+Economica	N	400	700	400i	700i
+Pattaya	N	400
+BenchNine	N	400	700
+Graduate	S	400
+Fjord One	S	400
+Klee One	H	400	600
+Anek Devanagari	N	400	700
+Shantell Sans	D	400	700	400i	700i
+Barriecito	D	400
+Neucha	H	400
+Tiro Bangla	S	400		400i
+Gaegu	H	400	700
+Doto	N	400	700
+Noto Sans Kannada	N	400	700
+DynaPuff	D	400	700
+Special Gothic	N	400	700
+Livvic	N	400	700	400i	700i
+Noto Serif Devanagari	S	400	700
+Mandali	N	400
+Red Hat Mono	M	400	700	400i	700i
+Jersey 10	D	400
+Spline Sans	N	400	700
+Style Script	H	400
+Cabin Sketch	D	400	700
+Noto Sans Meetei Mayek	N	400	700
+PT Serif Caption	S	400		400i
+Ruda	N	400	700
+Andada Pro	S	400	700	400i	700i
+Bona Nova SC	S	400	700	400i
 Cormorant SC	S	400	700
 Cal Sans	N	400
-Glory	N	400	700	400i	700i
-Trirong	S	400	700	400i	700i
-Sofia Sans Semi Condensed	N	400	700	400i	700i
-Bentham	S	400
-IBM Plex Sans Hebrew	N	400	700
-Whisper	H	400
-Sarala	N	400	700
-Pattaya	N	400
-Oooh Baby	H	400
-Nixie One	D	400
-Suez One	S	400
-Hind Guntur	N	400	700
-Kreon	S	400	700
-Neucha	H	400
-Spinnaker	N	400
-Corben	D	400	700
-Kantumruy Pro	N	400	700	400i	700i
-IM Fell English SC	S	400
-Oranienbaum	S	400
-Mali	H	400	700	400i	700i
-Red Hat Mono	M	400	700	400i	700i
-Akshar	N	400	700
-Kiwi Maru	S	400
-Alegreya SC	S	400	700	400i	700i
-Noto Sans Meetei Mayek	N	400	700
-Jersey 10	D	400
-Cabin Sketch	D	400	700
-Barriecito	D	400
-Tiro Bangla	S	400		400i
-Boogaloo	D	400
-Prosto One	D	400
-Gaegu	H	400	700
-Mountains of Christmas	D	400	700
-Graduate	S	400
-Shadows Into Light Two	H	400
-Yatra One	D	400
-Anek Devanagari	N	400	700
-Style Script	H	400
-Noto Emoji	N	400	700
-Sintony	N	400	700
-Mandali	N	400
-Share	N	400	700	400i	700i
-LXGW WenKai TC	H	400	700
-Days One	N	400
-Libre Barcode 39 Extended Text	D	400
-Anaheim	N	400	700
-Brygada 1918	S	400	700	400i	700i
-Livvic	N	400	700	400i	700i
-Koulen	D	400
-Nova Square	D	400
-Just Another Hand	H	400
-Yuji Syuku	S	400
-Noto Sans Oriya	N	400	700
-Noto Sans Ethiopic	N	400	700
-K2D	N	400	700	400i	700i
-Markazi Text	S	400	700
-Fjord One	S	400
-Averia Libre	D	400	700	400i	700i
-Montagu Slab	S	400	700
-Petit Formal Script	H	400
-Platypi	S	400	700	400i	700i
-Lexend Exa	N	400	700
-Fondamento	H	400		400i
-Vina Sans	D	400
-Antic Didone	S	400
-Bona Nova SC	S	400	700	400i
-Cantata One	S	400
-Electrolize	N	400
-Ysabeau Office	N	400	700	400i	700i
-Sedgwick Ave Display	H	400
-Aldrich	N	400
-STIX Two Math	S	400
-Rakkas	D	400
-Fredericka the Great	D	400
-Sarpanch	N	400	700
-DynaPuff	D	400	700
 Tilt Warp	D	400
-PT Serif Caption	S	400		400i
-Armata	N	400
-Nanum Brush Script	H	400
-Yrsa	S	400	700	400i	700i
-Poller One	D	400
+Koulen	D	400
+Overpass Mono	M	400	700
+Glory	N	400	700	400i	700i
+Shadows Into Light Two	H	400
+Petit Formal Script	H	400
 ZCOOL XiaoWei	N	400
+Noto Sans Ethiopic	N	400	700
+LXGW WenKai TC	H	400	700
+Scheherazade New	S	400	700
+Chewy	D	400
+Nanum Brush Script	H	400
+Ovo	S	400
+Cantata One	S	400
+Boogaloo	D	400
+Trocchi	S	400
+Fondamento	H	400		400i
 Libre Barcode 128	D	400
-Rosario	N	400	700	400i	700i
+Markazi Text	S	400	700
+Aldrich	N	400
+Brygada 1918	S	400	700	400i	700i
+ADLaM Display	D	400
+Corben	D	400	700
+Yrsa	S	400	700	400i	700i
+Noto Sans Oriya	N	400	700
+Parkinsans	N	400	700
+Hina Mincho	S	400
+Noto Emoji	N	400	700
+Chivo Mono	M	400	700	400i	700i
+Lexend Exa	N	400	700
 Playpen Sans	H	400	700
 Alef	N	400	700
-Chiron GoRound TC	N	400	700
-Herr Von Muellerhoff	H	400
-Niconne	H	400
-B612 Mono	M	400	700	400i	700i
-Glegoo	S	400	700
-Kosugi	N	400
-Athiti	N	400	700
-Trocchi	S	400
-Allerta Stencil	N	400
-Yusei Magic	N	400
-Ubuntu Sans	N	400	700	400i	700i
-Sansita Swashed	D	400	700
-Caudex	S	400	700	400i	700i
-Grand Hotel	H	400
+Just Another Hand	H	400
+Rakkas	D	400
+Armata	N	400
 AR One Sans	N	400	700
-Hedvig Letters Serif	S	400
-Chonburi	D	400
+Gowun Dodum	N	400
 Ephesis	H	400
-Atkinson Hyperlegible Mono	N	400	700	400i	700i
-KoHo	N	400	700	400i	700i
+Antic Didone	S	400
+Athiti	N	400	700
+Platypi	S	400	700	400i	700i
+Chonburi	D	400
+Ubuntu Sans	N	400	700	400i	700i
+B612 Mono	M	400	700	400i	700i
+Kreon	S	400	700
 RocknRoll One	N	400
-Special Gothic	N	400	700
-ADLaM Display	D	400
-Mozilla Headline	N	400	700
-B612	N	400	700	400i	700i
-Comic Relief	D	400	700
-Noto Sans Armenian	N	400	700
-Zain	N	400	700	400i
-Grenze	S	400	700	400i	700i
-Norican	H	400
-Noto Serif Tamil	S	400	700	400i	700i
-Science Gothic	N	400	700
-Radley	S	400		400i
-Caladea	S	400	700	400i	700i
 Hepta Slab	S	400	700
-Hina Mincho	S	400
-Jersey 15	D	400
-Inria Sans	N	400	700	400i	700i
-BIZ UDPMincho	S	400	700
-Scheherazade New	S	400	700
-Pathway Extreme	N	400	700	400i	700i
-Zen Antique	S	400
-Mouse Memoirs	N	400
-Alatsi	N	400
-Judson	S	400	700	400i
-Ibarra Real Nova	S	400	700	400i	700i
-Noto Serif Thai	S	400	700
-Noto Sans Ol Chiki	N	400	700
-Irish Grover	D	400
+Comic Relief	D	400	700
 Song Myung	S	400
-Monofett	M	400
+Hind Guntur	N	400	700
+Mozilla Headline	N	400	700
+BIZ UDPMincho	S	400	700
+IM Fell English SC	S	400
+Chiron GoRound TC	N	400	700
+K2D	N	400	700	400i	700i
+Radley	S	400		400i
+Share	N	400	700	400i	700i
+Allison	H	400
+Noto Serif Thai	S	400	700
+Irish Grover	D	400
+Grenze	S	400	700	400i	700i
+Alegreya SC	S	400	700	400i	700i
+Fredericka the Great	D	400
+Pathway Extreme	N	400	700	400i	700i
 Metrophobic	N	400
-Halant	S	400	700
-Bayon	N	400
-Kodchasan	N	400	700	400i	700i
-Inclusive Sans	N	400	700	400i	700i
-Qwitcher Grypen	H	400	700
-Noto Sans Symbols 2	N	400
-Podkova	S	400	700
-Lustria	S	400
-Kristi	H	400
-Yuji Boku	S	400
-Monsieur La Doulaise	H	400
-Yesteryear	H	400
-Libre Barcode 39 Text	D	400
-Aoboshi One	S	400
-Amiri Quran	S	400
-Arizonia	H	400
-Arbutus Slab	S	400
-Square Peg	H	400
-Cormorant Unicase	S	400	700
-Anton SC	N	400
-Sniglet	D	400	800
-Gabriela	S	400
-Bitcount Grid Double	D	400	700
-Enriqueta	S	400	700
-Huninn	N	400
-Baloo Thambi 2	D	400	700
-BioRhyme	S	400	700
-Cormorant Upright	S	400	700
-Charis SIL	S	400	700	400i	700i
-Noto Sans Thai Looped	N	400	700
-Zalando Sans SemiExpanded	N	400	700	400i	700i
-Sigmar One	D	400
-Sumana	S	400	700
-Coming Soon	H	400
-Oxygen Mono	M	400
-Hurricane	H	400
-Shippori Antique	N	400
-Candal	N	400
+Alatsi	N	400
+Kantumruy Pro	N	400	700	400i	700i
+KoHo	N	400	700	400i	700i
+Hedvig Letters Serif	S	400
+Caladea	S	400	700	400i	700i
+Atkinson Hyperlegible Mono	N	400	700	400i	700i
+Oooh Baby	H	400
 Nobile	N	400	700	400i	700i
-Rancho	H	400
-IBM Plex Sans Thai Looped	N	400	700
-Love Ya Like A Sister	D	400
-Karantina	D	400	700
-Goudy Bookletter 1911	S	400
-Calligraffitti	H	400
-Hi Melody	H	400
-Lexend Peta	N	400	700
-David Libre	S	400	700
-Amiko	N	400	700
-Copse	S	400
-Allerta	N	400
-ZCOOL QingKe HuangYou	N	400
-Fanwood Text	S	400		400i
-Rubik Doodle Shadow	D	400
-Libertinus Serif	S	400	700	400i	700i
-Red Rose	D	400	700
-Vollkorn SC	S	400	700
-Fauna One	S	400
-Syne Mono	M	400
-Encode Sans Semi Expanded	N	400	700
-Marvel	N	400	700	400i	700i
-Birthstone	H	400
-Overlock	D	400	700	400i	700i
-Baloo Tamma 2	D	400	700
-Turret Road	D	400	700
-Wallpoet	D	400
-Average Sans	N	400
-Croissant One	D	400
-Almendra	S	400	700	400i	700i
-Recursive	N	400	700
-Marmelad	N	400
-Zen Kurenaido	N	400
-Sometype Mono	M	400	700	400i	700i
-Vujahday Script	H	400
-Monomaniac One	N	400
-Flow Circular	D	400
-Farro	N	400	700
-Yomogi	H	400
-Schoolbell	H	400
+Oranienbaum	S	400
+Nova Square	D	400
+Qwitcher Grypen	H	400	700
+Judson	S	400	700	400i
+Charm	H	400	700
+Ibarra Real Nova	S	400	700	400i	700i
+Yatra One	D	400
+Cormorant Unicase	S	400	700
+Allerta Stencil	N	400
+Zain	N	400	700	400i
+Gabriela	S	400
+Halant	S	400	700
+Days One	N	400
+Poller One	D	400
+B612	N	400	700	400i	700i
+Martel Sans	N	400	700
+Mouse Memoirs	N	400
+Baloo Thambi 2	D	400	700
+Sigmar One	D	400
+Aoboshi One	S	400
+Sarala	N	400	700
+Montagu Slab	S	400	700
 Bubblegum Sans	D	400
-Meow Script	H	400
-Seaweed Script	D	400
-Frijole	D	400
-Akatab	N	400	700
-Gotu	N	400
-Zen Dots	D	400
-Noto Serif Georgian	S	400	700
-Coustard	S	400	900
-Mansalva	H	400
-Rouge Script	H	400
-Hanuman	S	400	700
-Telex	N	400
-Quintessential	H	400
-Libertinus Math	D	400
-Special Gothic Condensed One	N	400
-Meddon	H	400
-Moon Dance	H	400
-BBH Hegarty	N	400
-Dawning of a New Day	H	400
-Bungee Inline	D	400
-Piazzolla	S	400	700	400i	700i
-Contrail One	D	400
-Manjari	N	400	700
-Teachers	N	400	700	400i	700i
-Borel	H	400
-Finlandica Text	N	400	700	400i	700i
-Kufam	N	400	700	400i	700i
-Cambay	N	400	700	400i	700i
-Mukta Mahee	N	400	700
-Agbalumo	D	400
-Over the Rainbow	H	400
-Asta Sans	N	400	700
-Battambang	D	400	700
-Della Respira	S	400
-Trade Winds	D	400
-Just Me Again Down Here	H	400
-Beth Ellen	H	400
-Ruslan Display	D	400
-Cherry Bomb One	D	400
-Spectral SC	S	400	700	400i	700i
-Metamorphous	D	400
-Encode Sans Expanded	N	400	700
-Tilt Neon	D	400
-National Park	N	400	700
-Inknut Antiqua	S	400	700
-Poetsen One	D	400
-Pompiere	D	400
-Rochester	H	400
+M PLUS 2	N	400	700
+Monsieur La Doulaise	H	400
+Kodchasan	N	400	700	400i	700i
+Palanquin	N	400	700
+Noto Sans Thai Looped	N	400	700
+Palanquin Dark	N	400	700
+Kaisei Tokumin	S	400	700
+Bayon	N	400
+Noto Sans Ol Chiki	N	400	700
+Averia Libre	D	400	700	400i	700i
+Lustria	S	400
+Oxygen Mono	M	400
+Rosario	N	400	700	400i	700i
+Spinnaker	N	400
+Amiri Quran	S	400
+Rubik Doodle Shadow	D	400
+Vina Sans	D	400
+Caudex	S	400	700	400i	700i
+Zalando Sans SemiExpanded	N	400	700	400i	700i
+Sansita Swashed	D	400	700
+Sniglet	D	400	800
+Anton SC	N	400
+Sedgwick Ave Display	H	400
+Arizonia	H	400
+BioRhyme	S	400	700
+Hi Melody	H	400
+Zen Kurenaido	N	400
+Square Peg	H	400
+Fanwood Text	S	400		400i
+Suez One	S	400
+Yesteryear	H	400
+Zen Antique	S	400
+Goudy Bookletter 1911	S	400
+Syne Mono	M	400
+Candal	N	400
+Copse	S	400
+Grand Hotel	H	400
+Charis SIL	S	400	700	400i	700i
+Hurricane	H	400
+Niconne	H	400
+Birthstone	H	400
+Croissant One	D	400
+Calligraffitti	H	400
+Wallpoet	D	400
+David Libre	S	400	700
 Major Mono Display	M	400
-Modak	D	400
-Gayathri	N	400	700
-Phudu	D	400	700
-Sour Gummy	N	400	700	400i	700i
+Norican	H	400
+Yuji Boku	S	400
+Monomaniac One	N	400
+Telex	N	400
+Karantina	D	400	700
+Seaweed Script	D	400
+Podkova	S	400	700
+Yomogi	H	400
+Bentham	S	400
+Flow Circular	D	400
+Kiwi Maru	S	400
+Red Rose	D	400	700
+Rancho	H	400
+Ysabeau Office	N	400	700	400i	700i
+Frijole	D	400
+Turret Road	D	400	700
+IBM Plex Sans Thai Looped	N	400	700
+Farro	N	400	700
+Almendra	S	400	700	400i	700i
+Marmelad	N	400
+Meow Script	H	400
+Agbalumo	D	400
+Kosugi	N	400
+Overlock	D	400	700	400i	700i
+Gasoek One	N	400
+Stick No Bills	N	400	700
+Gotu	N	400
+Trade Winds	D	400
+Metamorphous	D	400
+Contrail One	D	400
+Jersey 15	D	400
+Noto Serif Tamil	S	400	700	400i	700i
+Rouge Script	H	400
+Asul	S	400	700
 UnifrakturCook	D	700
-Stack Sans Headline	N	400	700
-Bellota Text	D	400	700	400i	700i
 Xanh Mono	M	400		400i
-Bungee Shade	D	400
-Momo Signature	N	400
+Galada	D	400
+Spectral SC	S	400	700	400i	700i
+Reggae One	D	400
+Special Gothic Condensed One	N	400
+Coming Soon	H	400
 Miriam Libre	N	400	700
+Akatab	N	400	700
+Science Gothic	N	400	700
+Poetsen One	D	400
+Cormorant Upright	S	400	700
+Inclusive Sans	N	400	700	400i	700i
+Tilt Neon	D	400
+Hanuman	S	400	700
+Voltaire	N	400
+Average Sans	N	400
+Glegoo	S	400	700
 Sulphur Point	N	400	700
 Gluten	D	400	700
-Quando	S	400
-Megrim	D	400
-Amarante	D	400
+M PLUS U	N	400	700
+Huninn	N	400
+Piazzolla	S	400	700	400i	700i
+Libertinus Serif	S	400	700	400i	700i
+Mansalva	H	400
+Meddon	H	400
+Sarpanch	N	400	700
+ZCOOL QingKe HuangYou	N	400
+Electrolize	N	400
+Modak	D	400
+Bellota Text	D	400	700	400i	700i
+Libre Barcode 39 Text	D	400
+Sour Gummy	N	400	700	400i	700i
+Noto Sans Symbols 2	N	400
+Battambang	D	400	700
+Momo Signature	N	400
+Arbutus Slab	S	400
+Phudu	D	400	700
+Rochester	H	400
 Lekton	M	400	700	400i
-Freehand	D	400
-Waiting for the Sunrise	H	400
-Atma	D	400	700
-Capriola	N	400
-Galada	D	400
-Noto Sans Coptic	N	400
+Over the Rainbow	H	400
+Yusei Magic	N	400
+Mukta Mahee	N	400	700
+Prosto One	D	400
+Asta Sans	N	400	700
+Ruwudu	S	400	700
+MonteCarlo	H	400
+Poltawski Nowy	S	400	700	400i	700i
+Dawning of a New Day	H	400
+Gayathri	N	400	700
+Recursive	N	400	700
+Sekuya	D	400
+Vujahday Script	H	400
+MedievalSharp	D	400
+Ruslan Display	D	400
+Laila	S	400	700
+Aguafina Script	H	400
 Germania One	D	400
-Voltaire	N	400
-Numans	N	400
 Finger Paint	D	400
 Rosarivo	S	400		400i
-Train One	D	400
-Poltawski Nowy	S	400	700	400i	700i
-Asul	S	400	700
-Imbue	S	400	700
-Mukta Vaani	N	400	700
-Carrois Gothic	N	400
-MonteCarlo	H	400
-Gasoek One	N	400
-Kode Mono	M	400	700
-Aguafina Script	H	400
-Mr De Haviland	H	400
-Stick No Bills	N	400	700
-Reddit Sans Condensed	N	400	700
-Ruwudu	S	400	700
-Delicious Handrawn	H	400
-Kaisei Tokumin	S	400	700
-M PLUS 1 Code	M	400	700
-Protest Revolution	D	400
-Freeman	D	400
-Luxurious Script	H	400
-Reggae One	D	400
-Harmattan	N	400	700
-Skranji	D	400	700
-Kaisei Opti	S	400	700
-Qwigley	H	400
-Lily Script One	D	400
-Laila	S	400	700
-MedievalSharp	D	400
-Anek Malayalam	N	400	700
-Protest Strike	D	400
-Stack Sans Text	N	400	700
-Aladin	D	400
-Tiny5	D	400	700	400i	700i
-Anta	N	400
-Nova Mono	M	400
 Lacquer	D	400
-Scada	N	400	700	400i	700i
+Lexend Peta	N	400	700
+Amarante	D	400
+Finlandica Text	N	400	700	400i	700i
+Luxurious Script	H	400
+Lily Script One	D	400
+Freeman	D	400
+Love Ya Like A Sister	D	400
+Atma	D	400	700
+Carrois Gothic	N	400
+Coustard	S	400	900
+Inria Sans	N	400	700	400i	700i
 Alike	S	400
-Mallanna	N	400
-Tienne	S	400	700
-Jockey One	N	400
-Maitree	S	400	700
-IM Fell DW Pica	S	400		400i
-Fuzzy Bubbles	H	400	700
-Noto Serif HK	S	400	700
-Baloo Chettan 2	D	400	700
-Mozilla Text	N	400	700
-Orelega One	D	400
-Kurale	S	400
-Cutive	S	400
-Federo	N	400
-Average	S	400
-Sarina	D	400
-Rubik Glitch	D	400
-Rasa	S	400	700	400i	700i
-Fuggles	H	400
-Kadwa	S	400	700
-Inder	N	400
-Encode Sans Semi Condensed	N	400	700
-Federant	D	400
-Licorice	H	400
-Euphoria Script	H	400
-Rubik Dirt	D	400
-Jaldi	N	400	700
-Elsie	D	400	900
-Zen Antique Soft	S	400
-Mate SC	S	400
-Sekuya	D	400
-Carattere	H	400
-Supermercado One	D	400
-New Rocker	D	400
-Noto Serif Hebrew	S	400	700
-Tiro Devanagari Sanskrit	S	400		400i
-Reddit Mono	M	400	700
-Gulzar	S	400
-Arima	D	400	700
-Coiny	D	400
-Uncial Antiqua	D	400
-Anek Tamil	N	400	700
-Darumadrop One	D	400
-Waterfall	H	400
-Original Surfer	D	400
-Gupter	S	400	700
-Charmonman	H	400	700
-Oleo Script Swash Caps	D	400	700
-BhuTuka Expanded One	S	400
-Suranna	S	400
-Cambo	S	400
-Bakbak One	D	400
-Buenard	S	400	700
-Handjet	D	400	700
-Montaga	S	400
-Bona Nova	S	400	700	400i
-Asar	S	400
-Poly	S	400		400i
-Rambla	N	400	700	400i	700i
-Grape Nuts	H	400
-Abyssinica SIL	S	400
-Imprima	N	400
-Nokora	N	400	700
-Balthazar	S	400
-Happy Monkey	D	400
-Mochiy Pop P One	N	400
-Thasadith	N	400	700	400i	700i
-WindSong	H	400
-Vesper Libre	S	400	700
-Kalnia	S	400	700
-Oregano	D	400		400i
-Scope One	S	400
-Allan	D	400	700
-Magra	N	400	700
-Give You Glory	H	400
-Baloo Paaji 2	D	400	700
-TASA Orbiter	N	400	700
-Noto Serif Khmer	S	400	700
-Shojumaru	D	400
-Gamja Flower	H	400
-Gurajada	N	400
-Montez	H	400
-Sail	D	400
-Salsa	D	400
-Vast Shadow	S	400
-Clicker Script	H	400
-Bilbo Swash Caps	H	400
-Dynalight	D	400
-Mooli	N	400
-McLaren	D	400
-Padauk	N	400	700
-Expletus Sans	D	400	700	400i	700i
-Boldonse	D	400
-Imperial Script	H	400
+Manjari	N	400	700
+Stack Sans Headline	N	400	700
 Slackey	D	400
-Viaoda Libre	D	400
-Bodoni Moda SC	S	400	700	400i	700i
-Ledger	S	400
-Mirza	S	400	700
-Kelly Slab	D	400
-Zhi Mang Xing	H	400
-Jomhuria	D	400
-Noto Serif Malayalam	S	400	700
-Redressed	H	400
-Gentium Plus	S	400	700	400i	700i
-Vibur	H	400
-Antic	N	400
-Lemon	D	400
-Henny Penny	D	400
-Tenali Ramakrishna	N	400
-Bitcount Single	D	400	700
-Bokor	D	400
-Noto Serif Kannada	S	400	700
-Gentium Book Plus	S	400	700	400i	700i
-Cherry Cream Soda	D	400
-East Sea Dokdo	H	400
-Brawler	S	400	700
-Sancreek	D	400
-Life Savers	D	400	700
-League Script	H	400
-Long Cang	H	400
-Sedgwick Ave	H	400
-IBM Plex Sans Devanagari	N	400	700
-Holtwood One SC	S	400
-Solway	S	400	700
-Averia Sans Libre	D	400	700	400i	700i
-Cherry Swash	D	400	700
-SN Pro	N	400	700	400i	700i
-Vend Sans	N	400	700	400i	700i
-Odibee Sans	D	400
-Nata Sans	N	400	700
-Nosifer	D	400
-Patrick Hand SC	H	400
-Edu NSW ACT Cursive	H	400	700
-Peralta	S	400
-Noto Sans Math	N	400
-Hedvig Letters Sans	N	400
-Arya	N	400	700
-Cactus Classical Serif	S	400
-Meie Script	H	400
-Sue Ellen Francisco	H	400
-Marhey	D	400	700
-Noto Serif Tibetan	S	400	700
-Moul	D	400
-Noto Sans Warang Citi	N	400
-Prociono	S	400
-Mohave	N	400	700	400i	700i
-Noto Sans Samaritan	N	400
-Slabo 13px	S	400
-Fontdiner Swanky	D	400
-Ranchers	D	400
-Alan Sans	N	400	700
-NTR	N	400
-Iceland	D	400
-Dangrek	D	400
-Chau Philomene One	N	400		400i
-Lavishly Yours	H	400
-Unkempt	D	400	700
-Ysabeau	N	400	700	400i	700i
-Mina	N	400	700
-Ballet	H	400
-Artifika	S	400
-Carme	N	400
-Beiruti	N	400	700
-Ceviche One	D	400
-Alike Angular	S	400
-Molengo	N	400
-Tourney	D	400	700	400i	700i
-Homenaje	N	400
-Faculty Glyphic	N	400
-Alkalami	S	400
-Protest Riot	D	400
-SUSE	N	400	700	400i	700i
-Medula One	D	400
-Ysabeau SC	N	400	700
-Mynerve	H	400
-Playwrite US Trad	H	400
-IM Fell Double Pica	S	400		400i
-Siemreap	N	400
-Kavoon	D	400
-Varta	N	400	700
-Puritan	N	400	700	400i	700i
-Denk One	N	400
-Walter Turncoat	H	400
-Doppio One	N	400
-Amethysta	S	400
-Codystar	D	400
-Genos	N	400	700	400i	700i
-Duru Sans	N	400
-Nova Round	D	400
-Birthstone Bounce	H	400
-Baloo Tammudu 2	D	400	700
-Agdasima	N	400	700
-Noto Serif Telugu	S	400	700
-Bonheur Royale	H	400
-Caesar Dressing	D	400
-Qahiri	N	400
-Anek Gujarati	N	400	700
-Chicle	D	400
-Eagle Lake	H	400
-Alkatra	D	400	700
-Story Script	N	400
-Fenix	S	400
-Comme	N	400	700
-Koh Santepheap	S	400	700
-Julee	H	400
-Elsie Swash Caps	D	400	900
-Atomic Age	D	400
-Sree Krushnadevaraya	S	400
-Joan	S	400
-Delius Swash Caps	H	400
-Iansui	H	400
-Dokdo	D	400
-Orienta	N	400
-Bigshot One	D	400
-Rubik Bubbles	D	400
-Chocolate Classical Sans	N	400
-Ribeye	D	400
-The Girl Next Door	H	400
-Habibi	S	400
-Crafty Girls	H	400
-Libre Barcode 128 Text	D	400
-Bellota	D	400	700	400i	700i
-Shippori Antique B1	N	400
-Truculenta	N	400	700
-Rubik Wet Paint	D	400
-Libre Caslon Condensed	S	400	700	400i	700i
-Noto Sans Mongolian	N	400
-Lexend Mega	N	400	700
-Kranky	D	400
-Libertinus Sans	N	400	700	400i
-Cute Font	D	400
-Spicy Rice	D	400
-Raleway Dots	D	400
-Solitreo	H	400
-Gugi	D	400
-Stick	N	400
-Noto Music	N	400
-Convergence	N	400
-Macondo Swash Caps	D	400
-Yeon Sung	D	400
-Momo Trust Display	N	400
-Mako	N	400
-Kablammo	D	400
-Ancizar Serif	S	400	700	400i	700i
-Gafata	N	400
-Emilys Candy	D	400
-Festive	H	400
-Devonshire	H	400
-Baskervville SC	S	400	700
-Kulim Park	N	400	700	400i	700i
-Comforter	H	400
-Victor Mono	M	400	700	400i	700i
-Rubik Moonrocks	D	400
-Liter	N	400
-Noto Serif Gujarati	S	400	700
-Baumans	D	400
-Unlock	D	400
-Macondo	D	400
-Manufacturing Consent	D	400
-Miniver	D	400
-Maiden Orange	S	400
-Anek Kannada	N	400	700
-Risque	D	400
-Esteban	S	400
-Jolly Lodger	D	400
-Edu TAS Beginner	H	400	700
-Jacquard 24	D	400
-Khmer	N	400
-Stylish	N	400
-Freckle Face	D	400
-Srisakdi	D	400	700
-Baloo Bhaina 2	D	400	700
-Beau Rivage	H	400
-Timmana	N	400
-Gemunu Libre	N	400	700
-Geom	N	400	700	400i	700i
-Jersey 20	D	400
-Fasthand	D	400
-Momo Trust Sans	N	400	700
-Sunshiney	H	400
-Wire One	N	400
-Libre Barcode 39 Extended	D	400
-Road Rage	D	400
-Mea Culpa	H	400
-Sansation	N	400	700	400i	700i
-Castoro Titling	D	400
-BIZ UDMincho	S	400	700
-Overlock SC	D	400
-Port Lligat Sans	N	400
-Hubot Sans	N	400	700	400i	700i
-Akaya Kanadaka	D	400
-Pavanam	N	400
-Honk	D	400
-Goblin One	D	400
-Short Stack	H	400
-Headland One	S	400
-Stack Sans Notch	N	400	700
-Jaro	N	400
-Loved by the King	H	400
-Climate Crisis	D	400
-Big Shoulders Stencil	D	400	700
-Iceberg	D	400
-The Nautigal	H	400	700
-Noto Serif Armenian	S	400	700
-Wendy One	N	400
-Shanti	N	400
-Milonga	D	400
-Liu Jian Mao Cao	H	400
-Zen Tokyo Zoo	D	400
-Smooch	H	400
-Spirax	D	400
-Strait	N	400
+Enriqueta	S	400	700
+Teachers	N	400	700	400i	700i
+Darumadrop One	D	400
+Fauna One	S	400
+IM Fell DW Pica	S	400		400i
+Fuggles	H	400
+Megrim	D	400
+Kurale	S	400
+Cambay	N	400	700	400i	700i
+Cutive	S	400
+Nova Mono	M	400
+TASA Orbiter	N	400	700
+National Park	N	400	700
+Noto Serif HK	S	400	700
+Schoolbell	H	400
+Average	S	400
+Original Surfer	D	400
+Rasa	S	400	700	400i	700i
+Kadwa	S	400	700
 Sevillana	D	400
-Poor Story	D	400
-IM Fell French Canon	S	400		400i
-Delius Unicase	H	400	700
-Swanky and Moo Moo	H	400
-Voces	N	400
-Modern Antiqua	D	400
-Elms Sans	N	400	700	400i	700i
-Suwannaphum	S	400	700
-Monomakh	D	400
-Tiro Devanagari Marathi	S	400		400i
-Bungee Spice	D	400
-Trispace	N	400	700
-Geostar Fill	D	400
-Moderustic	N	400	700
-Notable	N	400
-Noto Serif Khojki	S	400	700
-Kavivanar	H	400
-IM Fell Great Primer	S	400		400i
-Stint Ultra Condensed	S	400
-Manuale	S	400	700	400i	700i
-Ruthie	H	400
-Crushed	D	400
-Pliant	N	400	700	400i	700i
-Single Day	D	400
-Sono	N	400	700
-Playpen Sans Arabic	H	400	700
-Rationale	N	400
-Mystery Quest	D	400
-Montserrat Underline	N	400	700	400i	700i
-Kdam Thmor Pro	N	400
-Playwrite NO	H	400
-Inika	S	400	700
-Margarine	D	400
-Londrina Outline	D	400
-Ramaraja	S	400
-Katibeh	D	400
-Asimovian	N	400
-Nabla	D	400
-Dorsa	N	400
-Purple Purse	D	400
-Playwrite AU VIC Guides	H	400
-Zilla Slab Highlight	S	400	700
-Jomolhari	S	400
-Stalemate	H	400
-Lovers Quarrel	H	400
-Nova Flat	D	400
-Chilanka	H	400
-Akaya Telivigala	D	400
-Madimi One	N	400
-Erica One	D	400
-Playwrite IN	H	400
-Fresca	N	400
-Belgrano	S	400
-Gveret Levin	H	400
-Tillana	D	400	700
-Noto Sans Tagalog	N	400
-Anek Gurmukhi	N	400	700
-Content	D	400	700
-Kenia	D	400
-Linden Hill	S	400		400i
-Rum Raisin	N	400
-Nova Slim	D	400
-Chiron Sung HK	S	400	700	400i	700i
-Playwrite CU	H	400
-Junge	S	400
-Akronim	D	400
-Dhurjati	N	400
-Engagement	H	400
-Kotta One	S	400
-Shalimar	H	400
-Cascadia Mono	N	400	700	400i	700i
-Texturina	S	400	700	400i	700i
-Passions Conflict	H	400
-Noto Sans Thaana	N	400	700
-Redacted	D	400
-Rubik Spray Paint	D	400
-Stoke	S	400
-Paprika	D	400
-Noto Sans PhagsPa	N	400
-Barrio	D	400
-IM Fell DW Pica SC	S	400
-Fascinate	D	400
-Sura	S	400	700
-Girassol	D	400
-Griffy	D	400
-Kaisei HarunoUmi	S	400	700
-Carrois Gothic SC	N	400
-Bigelow Rules	D	400
-Gwendolyn	H	400	700
-Chiron Hei HK	N	400	700	400i	700i
-Winky Sans	N	400	700	400i	700i
-Jacquard 12	D	400
-Wittgenstein	S	400	700	400i	700i
-Playwrite DE Grund	H	400
-Braah One	N	400
-Sofadi One	D	400
-Water Brush	H	400
-Comforter Brush	H	400
-Yaldevi	N	400	700
-Dekko	H	400
-Englebert	N	400
+Rubik Glitch	D	400
+Antic	N	400
+Imbue	S	400	700
 Mogra	D	400
-Metal	D	400
-Nerko One	H	400
-Keania One	D	400
-Bruno Ace SC	D	400
-Butcherman	D	400
-Linefont	D	400	700
-Almendra SC	S	400
-Ysabeau Infant	N	400	700	400i	700i
-Cascadia Code	N	400	700	400i	700i
-Noto Sans Elbasan	N	400
-Gidugu	N	400
-Nova Oval	D	400
-IM Fell Double Pica SC	S	400
-Glass Antiqua	D	400
-Port Lligat Slab	S	400
-Galindo	D	400
-Miranda Sans	N	400	700	400i	700i
+Beth Ellen	H	400
+Rubik Dirt	D	400
+Anta	N	400
+Maitree	S	400	700
+BhuTuka Expanded One	S	400
+Herr Von Muellerhoff	H	400
+Just Me Again Down Here	H	400
+Sail	D	400
+Federant	D	400
+Carattere	H	400
+Mozilla Text	N	400	700
+New Rocker	D	400
+Marvel	N	400	700	400i	700i
+Uncial Antiqua	D	400
+Bungee Shade	D	400
+Fuzzy Bubbles	H	400	700
+Anek Malayalam	N	400	700
+Inknut Antiqua	S	400	700
+Borel	H	400
+Gamja Flower	H	400
+Stack Sans Text	N	400	700
+Federo	N	400
+Quando	S	400
+Mallanna	N	400
+Jaldi	N	400	700
+Zen Dots	D	400
+Kufam	N	400	700	400i	700i
+Noto Serif Hebrew	S	400	700
+Bungee Inline	D	400
+Coiny	D	400
+Happy Monkey	D	400
+Encode Sans Expanded	N	400	700
+Expletus Sans	D	400	700	400i	700i
+STIX Two Math	S	400
+Bakbak One	D	400
+Capriola	N	400
+Cambo	S	400
+Gulzar	S	400
+Handjet	D	400	700
+Balthazar	S	400
+Waiting for the Sunrise	H	400
+Protest Revolution	D	400
+Tienne	S	400	700
+Cherry Bomb One	D	400
+Noto Serif Khmer	S	400	700
+Charmonman	H	400	700
+Imprima	N	400
+Noto Sans Armenian	N	400	700
+Qwigley	H	400
+Rambla	N	400	700	400i	700i
+Ledger	S	400
+Mukta Vaani	N	400	700
+Padauk	N	400	700
+Asar	S	400
+Baloo Tamma 2	D	400	700
+Libre Barcode 128 Text	D	400
+Kalnia	S	400	700
+Tenali Ramakrishna	N	400
+Vesper Libre	S	400	700
+Bokor	D	400
+Buenard	S	400	700
+Oregano	D	400		400i
+Allan	D	400	700
+Kaisei Opti	S	400	700
+M PLUS 1 Code	M	400	700
+Mr De Haviland	H	400
+Bilbo Swash Caps	H	400
+WindSong	H	400
+Poly	S	400		400i
+Train One	D	400
+Della Respira	S	400
+Harmattan	N	400	700
+Long Cang	H	400
+Mooli	N	400
+Noto Sans Warang Citi	N	400
+Salsa	D	400
+Sancreek	D	400
+Vast Shadow	S	400
+Orienta	N	400
+Kode Mono	M	400	700
+Zhi Mang Xing	H	400
+Kristi	H	400
+Nova Round	D	400
+Nokora	N	400	700
+Noto Serif Kannada	S	400	700
+McLaren	D	400
+Sarina	D	400
+Patrick Hand SC	H	400
+Ysabeau	N	400	700	400i	700i
+Shojumaru	D	400
+Freehand	D	400
+Give You Glory	H	400
+Imperial Script	H	400
+Tiro Devanagari Sanskrit	S	400		400i
+Gentium Book Plus	S	400	700	400i	700i
+Mochiy Pop P One	N	400
+Redressed	H	400
+Kelly Slab	D	400
+Mohave	N	400	700	400i	700i
+Sumana	S	400	700
+Holtwood One SC	S	400
+Orelega One	D	400
+Nata Sans	N	400	700
+Medula One	D	400
+Averia Sans Libre	D	400	700	400i	700i
+Magra	N	400	700
+Monofett	M	400
+Ysabeau SC	N	400	700
+Cactus Classical Serif	S	400
+Dynalight	D	400
+Boldonse	D	400
+NTR	N	400
+League Script	H	400
+Lemon	D	400
+Noto Sans Math	N	400
+Zen Antique Soft	S	400
+Allerta	N	400
+SN Pro	N	400	700	400i	700i
+Peralta	S	400
+Alike Angular	S	400
+Scada	N	400	700	400i	700i
+Amiko	N	400	700
+Noto Sans Mongolian	N	400
+Noto Serif Telugu	S	400	700
+Solway	S	400	700
+Meie Script	H	400
+Reddit Sans Condensed	N	400	700
+Baloo Chettan 2	D	400	700
+Kavoon	D	400
+Noto Serif Georgian	S	400	700
+Sometype Mono	M	400	700	400i	700i
+Cherry Swash	D	400	700
+Encode Sans Semi Condensed	N	400	700
+Oleo Script Swash Caps	D	400	700
+Carme	N	400
+Dangrek	D	400
+Whisper	H	400
+Life Savers	D	400	700
+IM Fell Double Pica	S	400		400i
+Quintessential	H	400
+Waterfall	H	400
+Caesar Dressing	D	400
+Fontdiner Swanky	D	400
+Goblin One	D	400
+Amethysta	S	400
+Arima	D	400	700
+Molengo	N	400
+Protest Riot	D	400
+Skranji	D	400	700
+Abyssinica SIL	S	400
+Unkempt	D	400	700
+Chau Philomene One	N	400		400i
+Supermercado One	D	400
+Doppio One	N	400
+Sedgwick Ave	H	400
+Suwannaphum	S	400	700
+Agdasima	N	400	700
+Licorice	H	400
+Suranna	S	400
+Pompiere	D	400
+Ribeye	D	400
+Macondo Swash Caps	D	400
+Codystar	D	400
+Mate SC	S	400
+Playwrite US Trad	H	400
+IBM Plex Sans Devanagari	N	400	700
+Puritan	N	400	700	400i	700i
+Euphoria Script	H	400
+Noto Serif Gujarati	S	400	700
+Alkatra	D	400	700
+Rubik Bubbles	D	400
+Miniver	D	400
+Truculenta	N	400	700
+Bigshot One	D	400
+Eagle Lake	H	400
+Julee	H	400
+Reddit Mono	M	400	700
+Anek Tamil	N	400	700
+Numans	N	400
+Rubik Wet Paint	D	400
+Bona Nova	S	400	700	400i
+Stylish	N	400
+Cute Font	D	400
+Moon Dance	H	400
+Big Shoulders Stencil	D	400	700
+Jaro	N	400
+Spicy Rice	D	400
+Dokdo	D	400
+Tiny5	D	400	700	400i	700i
+Baloo Paaji 2	D	400	700
+Gugi	D	400
+Odibee Sans	D	400
+Elsie	D	400	900
+Momo Trust Display	N	400
+Gafata	N	400
+Convergence	N	400
+Playwrite NO	H	400
+The Girl Next Door	H	400
+Comme	N	400	700
+Macondo	D	400
+Montez	H	400
+Denk One	N	400
+Fenix	S	400
+Gurajada	N	400
+Libertinus Sans	N	400	700	400i
+Jersey 20	D	400
+Cherry Cream Soda	D	400
+Victor Mono	M	400	700	400i	700i
+Jolly Lodger	D	400
+Jomhuria	D	400
+Edu TAS Beginner	H	400	700
+Emilys Candy	D	400
+Habibi	S	400
+Bellota	D	400	700	400i	700i
+Fasthand	D	400
+Devonshire	H	400
+Noto Music	N	400
+Gentium Plus	S	400	700	400i	700i
+Geostar Fill	D	400
+The Nautigal	H	400	700
+Unlock	D	400
+Vibur	H	400
+Noto Serif Khojki	S	400	700
+Esteban	S	400
+Lexend Mega	N	400	700
+Viaoda Libre	D	400
+Shippori Antique B1	N	400
+Sue Ellen Francisco	H	400
+Geom	N	400	700	400i	700i
+Sree Krushnadevaraya	S	400
+Mirza	S	400	700
+Road Rage	D	400
+Sansation	N	400	700	400i	700i
+Bodoni Moda SC	S	400	700	400i	700i
+Mea Culpa	H	400
+Brawler	S	400	700
+Maiden Orange	S	400
+Thasadith	N	400	700	400i	700i
+Baloo Bhaina 2	D	400	700
+Risque	D	400
+Raleway Dots	D	400
+BIZ UDMincho	S	400	700
+SUSE	N	400	700	400i	700i
+Qahiri	N	400
+Pavanam	N	400
+Wire One	N	400
+Anek Gujarati	N	400	700
+Iceland	D	400
+Sunshiney	H	400
+Bungee Spice	D	400
+Spirax	D	400
+Ballet	H	400
+Delicious Handrawn	H	400
+Faculty Glyphic	N	400
+Strait	N	400
+Arya	N	400	700
+Poor Story	D	400
+Jomolhari	S	400
+Henny Penny	D	400
+Libre Barcode 39 Extended	D	400
+Comforter	H	400
+Ranchers	D	400
 Jacques Francois Shadow	D	400
-Badeen Display	D	400
-Tauri	N	400
-Jacques Francois	S	400
-Bilbo	H	400
-Cairo Play	N	400	700
-Tiro Telugu	S	400		400i
-IM Fell French Canon SC	S	400
+Wendy One	N	400
+Bitcount Grid Double	D	400	700
+Lavishly Yours	H	400
+Baskervville SC	S	400	700
+Belgrano	S	400
+Aladin	D	400
+Montaga	S	400
+Stalemate	H	400
+Loved by the King	H	400
+East Sea Dokdo	H	400
+Notable	N	400
+Tourney	D	400	700	400i	700i
+Girassol	D	400
+Dorsa	N	400
+Noto Serif Malayalam	S	400	700
+Jacquard 24	D	400
+Walter Turncoat	H	400
+Artifika	S	400
+Moderustic	N	400	700
+Crafty Girls	H	400
+Protest Strike	D	400
+Smooch	H	400
+Manuale	S	400	700	400i	700i
+Akaya Kanadaka	D	400
+Delius Swash Caps	H	400
+Joan	S	400
+Jockey One	N	400
+IM Fell Great Primer	S	400		400i
+Grape Nuts	H	400
+Gupter	S	400	700
+Stint Ultra Condensed	S	400
+Alkalami	S	400
+Castoro Titling	D	400
+Crushed	D	400
+Nova Flat	D	400
+Freckle Face	D	400
+Prociono	S	400
+Momo Trust Sans	N	400	700
+Duru Sans	N	400
+Ramaraja	S	400
+Clicker Script	H	400
+Kavivanar	H	400
+Moul	D	400
+Yeon Sung	D	400
+Bonheur Royale	H	400
+Mystery Quest	D	400
+Atomic Age	D	400
+Dekko	H	400
+Cascadia Mono	N	400	700	400i	700i
+Nosifer	D	400
+Asimovian	N	400
+Noto Sans Samaritan	N	400
+Beiruti	N	400	700
+Rubik Spray Paint	D	400
+Iansui	H	400
+Libertinus Math	D	400
+Lovers Quarrel	H	400
+Varta	N	400	700
+Genos	N	400	700	400i	700i
+Inika	S	400	700
+Gveret Levin	H	400
+Chicle	D	400
+Content	D	400	700
+Homenaje	N	400
+Chiron Sung HK	S	400	700	400i	700i
+Kotta One	S	400
+Marhey	D	400	700
+Erica One	D	400
+Mina	N	400	700
+Stoke	S	400
+Fresca	N	400
+Akronim	D	400
+Noto Sans Thaana	N	400	700
+Noto Sans Tagalog	N	400
+Slabo 13px	S	400
+IM Fell DW Pica SC	S	400
+Koh Santepheap	S	400	700
+Engagement	H	400
 Noto Serif Gurmukhi	S	400	700
-Gideon Roman	D	400
-Estedad	N	400	700
-Joti One	D	400
-Smokum	D	400
-Underdog	D	400
-Playwrite IS	H	400
-Asset	D	400
-Noto Serif Ethiopic	S	400	700
-Playwrite FR Trad Guides	H	400
-Alyamama	S	400	700
-BBH Bartle	N	400
-Sigmar	D	400
-Cantora One	N	400
-Orbit	N	400
-Noto Sans Javanese	N	400	700
-Anek Odia	N	400	700
-Reem Kufi Fun	N	400	700
-Playpen Sans Hebrew	H	400	700
-Diphylleia	S	400
-Intel One Mono	M	400	700	400i	700i
-Playwrite NZ Guides	H	400
-Epunda Sans	N	400	700	400i	700i
-WDXL Lubrifont JP N	N	400
-Smythe	D	400
-Bruno Ace	D	400
-LXGW WenKai Mono TC	M	400	700
-Chela One	D	400
-Marko One	S	400
-Miltonian	D	400
+Passions Conflict	H	400
+Tillana	D	400	700
+Barrio	D	400
+Wittgenstein	S	400	700	400i	700i
 Lugrasimo	H	400
-Offside	D	400
-Sonsie One	D	400
-Noto Sans Linear A	N	400
-Playwrite AU NSW	H	400
-Cagliostro	N	400
-Dai Banna SIL	S	400	700	400i	700i
-Flamenco	D	400
-Luxurious Roman	D	400
-Kapakana	H	400
-Averia Gruesa Libre	D	400
-Noto Sans Gothic	N	400
-Piedra	D	400
-Princess Sofia	H	400
-Galdeano	N	400
-New Tegomin	S	400
-Sirin Stencil	D	400
+Vend Sans	N	400	700	400i	700i
+Dhurjati	N	400
+Linefont	D	400	700
+Braah One	N	400
+Badeen Display	D	400
+Gwendolyn	H	400	700
+Vollkorn SC	S	400	700
+Ceviche One	D	400
+Redacted	D	400
+Pliant	N	400	700	400i	700i
+Jacques Francois	S	400
+Water Brush	H	400
+Edu NSW ACT Cursive	H	400	700
 Neonderthaw	H	400
-Fleur De Leah	H	400
-Text Me One	N	400
-Gidole	N	400
-Jaini	D	400
-Stint Ultra Expanded	S	400
-Clarity City	N	400	700	400i	700i
-Edu QLD Hand	H	400	700
-Noto Sans Canadian Aboriginal	N	400	700
-IM Fell Great Primer SC	S	400
-Encode Sans SC	N	400	700
-Island Moments	H	400
-Autour One	D	400
-Benne	S	400
-Simonetta	D	400	900	400i	900i
-Akt	N	400	700
-WDXL Lubrifont TC	N	400
-Lexend Tera	N	400	700
-Noto Sans Sora Sompeng	N	400	700
-Nova Cut	D	400
-Konkhmer Sleokchher	D	400
-Libre Barcode EAN13 Text	D	400
-Arbutus	S	400
-Farsan	D	400
-Emblema One	D	400
-Seymour One	N	400
-Tilt Prism	D	400
-Gorditas	D	400	700
-Alumni Sans Pinstripe	N	400		400i
-Bitcount Prop Single	D	400	700
-Ojuju	N	400	700
-Ravi Prakash	D	400
-Romanesco	H	400
-Reem Kufi Ink	N	400
-Noto Sans Carian	N	400
-Updock	H	400
-Noto Sans Bhaiksuki	N	400
-Bungee Outline	D	400
+Birthstone Bounce	H	400
+Fascinate	D	400
+Scope One	S	400
+Alyamama	S	400	700
+Linden Hill	S	400		400i
+Carrois Gothic SC	N	400
+Stack Sans Notch	N	400	700
+Winky Sans	N	400	700	400i	700i
+Anek Kannada	N	400	700
+Libre Caslon Condensed	S	400	700	400i	700i
+Noto Sans Elbasan	N	400
+Nerko One	H	400
+Gidugu	N	400
+Hedvig Letters Sans	N	400
+Story Script	N	400
+Bigelow Rules	D	400
+Noto Sans Gothic	N	400
+Metal	D	400
+Baloo Tammudu 2	D	400	700
+Nova Oval	D	400
+Chocolate Classical Sans	N	400
+Playpen Sans Hebrew	H	400	700
+Port Lligat Slab	S	400
+Siemreap	N	400
+Trispace	N	400	700
+Asset	D	400
+Baumans	D	400
+IM Fell Double Pica SC	S	400
+BBH Bartle	N	400
+Bitcount Single	D	400	700
+Cascadia Code	N	400	700	400i	700i
+Galindo	D	400
+Liu Jian Mao Cao	H	400
+Sonsie One	D	400
+Almendra SC	S	400
+Flamenco	D	400
+Milonga	D	400
+Tauri	N	400
+Noto Serif Tibetan	S	400	700
+Playwrite AU VIC Guides	H	400
 Ewert	D	400
-Jim Nightshade	H	400
-Hubballi	N	400
-Arsenal SC	N	400	700	400i	700i
-New Amsterdam	N	400
-Ubuntu Sans Mono	M	400	700	400i	700i
-Nuosu SIL	N	400
-Kripa	N	400	700
-Lakki Reddy	H	400
-Noto Sans Tangsa	N	400	700
-Are You Serious	H	400
-Noto Sans Lao Looped	N	400	700
-Praise	H	400
-Fruktur	D	400		400i
-Inspiration	H	400
-Felipa	H	400
-Noto Sans Osmanya	N	400
-Almendra Display	D	400
-Chathura	N	400	700
-Edu AU VIC WA NT Hand	H	400	700
-Ruluko	N	400
+Rubik Moonrocks	D	400
+WDXL Lubrifont TC	N	400
+Glass Antiqua	D	400
+Chela One	D	400
+Akt	N	400	700
+Playpen Sans Arabic	H	400	700
+Comforter Brush	H	400
+Khmer	N	400
+Dai Banna SIL	S	400	700	400i	700i
+Kulim Park	N	400	700	400i	700i
+Overlock SC	D	400
+Playwrite IS	H	400
+Autour One	D	400
+Timmana	N	400
+Inder	N	400
+Diphylleia	S	400
+Smythe	D	400
+Hubot Sans	N	400	700	400i	700i
+Miltonian	D	400
+Zen Tokyo Zoo	D	400
+Encode Sans SC	N	400	700
+Averia Gruesa Libre	D	400
+Kablammo	D	400
+Bruno Ace	D	400
+Short Stack	H	400
+Noto Serif Armenian	S	400	700
+Sono	N	400	700
+Text Me One	N	400
+Playwrite FR Trad Guides	H	400
+Beau Rivage	H	400
+Island Moments	H	400
+Princess Sofia	H	400
+Offside	D	400
+Honk	D	400
+Piedra	D	400
+Noto Sans Bhaiksuki	N	400
+LXGW WenKai Mono TC	M	400	700
+Intel One Mono	M	400	700	400i	700i
+Nova Slim	D	400
+Jaini	D	400
+Arbutus	S	400
+Climate Crisis	D	400
 Odor Mean Chey	S	400
+Voces	N	400
+Marko One	S	400
+Iceberg	D	400
+Seymour One	N	400
+Single Day	D	400
+Solitreo	H	400
+Swanky and Moo Moo	H	400
+Tiro Telugu	S	400		400i
 Donegal One	S	400
-Noto Rashi Hebrew	S	400	700
-Kite One	N	400
+Sirin Stencil	D	400
+Noto Sans Lao Looped	N	400	700
+IM Fell Great Primer SC	S	400
+Ojuju	N	400	700
+Joti One	D	400
+Alumni Sans Pinstripe	N	400		400i
+Ancizar Serif	S	400	700	400i	700i
 Black And White Picture	D	400
-Playwrite FR Moderne	H	400
-Snowburst One	D	400
-Londrina Shadow	D	400
+Margarine	D	400
 Meera Inimai	N	400
-Astloch	D	400	700
-SUSE Mono	N	400	700	400i	700i
-Tiro Kannada	S	400		400i
-My Soul	H	400
+Mynerve	H	400
+Nabla	D	400
+Noto Rashi Hebrew	S	400	700
+New Amsterdam	N	400
+Elms Sans	N	400	700	400i	700i
+IM Fell French Canon	S	400		400i
+Kranky	D	400
 Sedan	S	400		400i
-Shizuru	D	400
+Modern Antiqua	D	400
+WDXL Lubrifont JP N	N	400
+Farsan	D	400
+Tiro Devanagari Marathi	S	400		400i
+Gemunu Libre	N	400	700
+Noto Sans Canadian Aboriginal	N	400	700
+Nuosu SIL	N	400
+Felipa	H	400
+Shanti	N	400
+Delius Unicase	H	400	700
+Praise	H	400
 Sixtyfour	M	400
-Oi	D	400
-Caramel	H	400
-Preahvihear	N	400
-Buda	D	300
-Noto Serif Sinhala	S	400	700
-TASA Explorer	N	400	700
-Miltonian Tattoo	D	400
-Edu SA Beginner	H	400	700
-Condiment	H	400
-Rubik Distressed	D	400
-Diplomata SC	D	400
-Fascinate Inline	D	400
-Send Flowers	H	400
-Lunasima	N	400	700
-Bacasime Antique	S	400
-GFS Neohellenic	N	400	700	400i	700i
-Ancizar Sans	N	400	700	400i	700i
-Geist Pixel	D	400
-Menbere	N	400	700
-Vampiro One	D	400
-Playwrite PL	H	400
-Sahitya	S	400	700
-Grey Qo	H	400
-Playwrite MX Guides	H	400
-Noto Sans Runic	N	400
-Miss Fajardose	H	400
-Wellfleet	S	400
-Trykker	S	400
-Noto Sans Pahawh Hmong	N	400
-Noto Sans Phoenician	N	400
-Molle	H	400i
-Nova Script	D	400
-Dr Sugiyama	H	400
-Hind Mysuru	N	400	700
-Foldit	D	400	700
-Babylonica	H	400
-Cossette Titre	N	400	700
-Kumar One	D	400
-Snippet	N	400
-Stalinist One	D	400
-LXGW Marker Gothic	N	400
-Noto Sans Lisu	N	400	700
-Playwrite VN Guides	H	400
-Bubbler One	N	400
-BBH Bogle	N	400
-WDXL Lubrifont SC	N	400
-BioRhyme Expanded	S	400	700
-Playwrite IE	H	400
-Tulpen One	D	400
-Mr Bedfort	H	400
-Love Light	H	400
-Bonbon	H	400
-Chenla	D	400
-Tuffy	N	400	700	400i	700i
-Alumni Sans Inline One	D	400		400i
-Noto Serif Lao	S	400	700
-Flow Block	D	400
-Kirang Haerang	D	400
-Playwrite AU QLD	H	400
-Iosevka Charon Mono	M	400	700	400i	700i
-Playwrite RO	H	400
-Passero One	D	400
-Bungee Hairline	D	400
-Uchen	S	400
-Twinkle Star	H	400
-Londrina Sketch	D	400
-Playwrite CA	H	400
-Sedan SC	S	400
-Edu NSW ACT Foundation	H	400	700
-Lancelot	D	400
-Cossette Texte	N	400	700
-Valley Sans	N	400	700	400i	700i
-Playwrite US Modern	H	400
 Amarna	N	400	700	400i	700i
-Micro 5	D	400
-Iosevka Charon	M	400	700	400i	700i
-Playwrite HR	H	400
-Jacquarda Bastarda 9	D	400
-Playpen Sans Thai	H	400	700
-Noto Sans Vithkuqi	N	400	700
-Tsukimi Rounded	N	400	700
-Tai Heritage Pro	S	400	700
-Aref Ruqaa Ink	S	400	700
-Annapurna SIL	S	400	700
-Rubik Iso	D	400
-Cause	H	400	700
-Ranga	D	400	700
-Noto Sans Cherokee	N	400	700
-Tiro Gurmukhi	S	400		400i
-Mrs Sheppards	H	400
-Sixtyfour Convergence	M	400
-Oldenburg	D	400
-Ribeye Marrow	D	400
-Noto Sans Bamum	N	400	700
-Playwrite AU SA	H	400
-Bitcount Grid Single	D	400	700
-Diplomata	D	400
-Noto Sans Tai Viet	N	400
-UoqMunThenKhung	S	400
-Peddana	S	400
-Kolker Brush	H	400
-Bahiana	D	400
-Kings	H	400
-Redacted Script	D	400	700
-Alumni Sans Collegiate One	N	400		400i
-Playwrite AT	H	400		400i
-Noto Sans Anatolian Hieroglyphs	N	400
-Noto Sans Syriac	N	400	700
-Blaka	D	400
-Big Shoulders Inline	D	400	700
-Plaster	D	400
-Agu Display	D	400
-Lilex	M	400	700	400i	700i
-Flavors	D	400
-Noto Sans Adlam	N	400	700
-Rubik Storm	D	400
-Tiro Tamil	S	400		400i
-Datatype	M	400	700
-Noto Sans Nag Mundari	N	400	700
-Noto Serif Dives Akuru	S	400
-Noto Serif Tangut	S	400
-Geomini	N	400	700
-Bungee Tint	D	400
-Rhodium Libre	S	400
-Noto Serif Myanmar	S	400	700
-Playwrite GB S	H	400		400i
-Kedebideri	N	400	700
-Moulpali	N	400
-Noto Sans Tifinagh	N	400
-Hanalei Fill	D	400
-Noto Sans Egyptian Hieroglyphs	N	400
-Noto Sans Hanunoo	N	400
-Gajraj One	D	400
-Suravaram	S	400
-Explora	H	400
-Triodion	D	400
-Rubik Gemstones	D	400
+Noto Sans Lisu	N	400	700
+Gorditas	D	400	700
+Zilla Slab Highlight	S	400	700
+Rationale	N	400
+Ruluko	N	400
+Stick	N	400
+Updock	H	400
+Noto Serif Sinhala	S	400	700
+Tilt Prism	D	400
+Buda	D	300
+Rubik Distressed	D	400
+Fruktur	D	400		400i
+Cairo Play	N	400	700
+Love Light	H	400
+Bungee Outline	D	400
+Monomakh	D	400
+Playwrite FR Moderne	H	400
+Caramel	H	400
+Griffy	D	400
+Noto Sans Osmanya	N	400
+Babylonica	H	400
+Reem Kufi Ink	N	400
+Galdeano	N	400
+Chathura	N	400	700
+Jacquard 12	D	400
+Katibeh	D	400
+Alan Sans	N	400	700
+Gideon Roman	D	400
+Konkhmer Sleokchher	D	400
+Miltonian Tattoo	D	400
+Montserrat Underline	N	400	700	400i	700i
+SUSE Mono	N	400	700	400i	700i
+Noto Sans Linear A	N	400
+Tuffy	N	400	700	400i	700i
+Liter	N	400
+Send Flowers	H	400
+Libre Barcode EAN13 Text	D	400
+Madimi One	N	400
+Playwrite DE Grund	H	400
+Playwrite IN	H	400
+Bacasime Antique	S	400
+Rum Raisin	N	400
+Menbere	N	400	700
+Playwrite VN Guides	H	400
+Lunasima	N	400	700
+Nova Cut	D	400
+Keania One	D	400
+Noto Sans Runic	N	400
+Chiron Hei HK	N	400	700	400i	700i
+Edu AU VIC WA NT Hand	H	400	700
+BBH Hegarty	N	400
+Grey Qo	H	400
+Festive	H	400
+Jim Nightshade	H	400
+Trykker	S	400
+Noto Serif Lao	S	400	700
+Stalinist One	D	400
+Playwrite CU	H	400
+Shizuru	D	400
+Nova Script	D	400
+Sura	S	400	700
+Kumar One	D	400
+Wellfleet	S	400
+Kripa	N	400	700
+BBH Bogle	N	400
+Smokum	D	400
+Kenia	D	400
+Vampiro One	D	400
+Junge	S	400
+Twinkle Star	H	400
+Butcherman	D	400
 Ga Maamli	D	400
-Langar	D	400
-Sassy Frass	H	400
-Vibes	D	400
-Ponomar	D	400
-Rubik Scribble	D	400
-Noto Sans Vai	N	400
-M PLUS U	N	400	700
-Firjar	N	400	700
-Trochut	D	400	700	400i
-Noto Sans Hatran	N	400
-Revalia	D	400
-Lumanosimo	H	400
-Grandiflora One	S	400
-Ole	H	400
-Rubik Burned	D	400
-Alumni Sans SC	N	400	700	400i	700i
-Rubik Pixels	D	400
-Workbench	M	400
-Savate	N	400	700	400i	700i
-Edu VIC WA NT Beginner	H	400	700
-Edu SA Hand	H	400	700
-Butterfly Kids	H	400
-Grechen Fuemen	H	400
-Sankofa Display	N	400
-Noto Sans Kaithi	N	400
-Playwrite ES	H	400
-Bitcount Ink	D	400	700
-Aubrey	D	400
-Protest Guerrilla	D	400
-Winky Rough	N	400	700	400i	700i
-Syne Tactile	D	400
-Noto Serif Old Uyghur	S	400
-Noto Sans Sunuwar	N	400
-Slackside One	H	400
-Rubik Vinyl	D	400
-Labrada	S	400	700	400i	700i
-Taprom	D	400
-Playwrite VN	H	400
-Playwrite HU	H	400
+Chenla	D	400
+Chilanka	H	400
+Mako	N	400
+Mr Bedfort	H	400
+Englebert	N	400
+Miss Fajardose	H	400
+Edu NSW ACT Foundation	H	400	700
+Elsie Swash Caps	D	400	900
+Molle	H	400i
+Hind Mysuru	N	400	700
+Sedan SC	S	400
+Bilbo	H	400
+Datatype	M	400	700
+Playwrite IE	H	400
+BioRhyme Expanded	S	400	700
+Anek Odia	N	400	700
+Dr Sugiyama	H	400
+Kapakana	H	400
+Iosevka Charon	M	400	700	400i	700i
+Snippet	N	400
+Noto Sans Cherokee	N	400	700
+Paprika	D	400
+WDXL Lubrifont SC	N	400
+Alumni Sans Inline One	D	400		400i
+Bruno Ace SC	D	400
+Lancelot	D	400
+Oldenburg	D	400
+Ysabeau Infant	N	400	700	400i	700i
+Cause	H	400	700
+Manufacturing Consent	D	400
+Noto Sans Anatolian Hieroglyphs	N	400
+Noto Sans Javanese	N	400	700
+Aref Ruqaa Ink	S	400	700
+Miranda Sans	N	400	700	400i	700i
+Noto Sans PhagsPa	N	400
+Playwrite AT	H	400		400i
+Ranga	D	400	700
+Valley Sans	N	400	700	400i	700i
+Edu SA Beginner	H	400	700
+Noto Sans Adlam	N	400	700
+Tiro Gurmukhi	S	400		400i
+Yaldevi	N	400	700
+IM Fell French Canon SC	S	400
+Sixtyfour Convergence	M	400
+Gidole	N	400
+Noto Sans Syriac	N	400	700
+Reem Kufi Fun	N	400	700
+Kolker Brush	H	400
+Triodion	D	400
+Noto Sans Egyptian Hieroglyphs	N	400
+Bahiana	D	400
+Sofadi One	D	400
+UoqMunThenKhung	S	400
+Noto Serif Tangut	S	400
+Playwrite AU QLD	H	400
+Jacquarda Bastarda 9	D	400
+Alumni Sans Collegiate One	N	400		400i
+Cantora One	N	400
+Blaka	D	400
+Ravi Prakash	D	400
+Rubik Iso	D	400
 Playwrite ZA	H	400
-Rubik Beastly	D	400
-Noto Sans Shavian	N	400
-Rubik 80s Fade	D	400
-Rubik Glitch Pop	D	400
-Noto Sans Old Italic	N	400
-Splash	H	400
-Rubik Puddles	D	400
-Bpmf Huninn	N	400
-Noto Serif Oriya	S	400	700
-Noto Serif Dogra	S	400
-Epunda Slab	S	400	700	400i	700i
-Libertinus Serif Display	D	400
-Phetsarath	N	400	700
-Jaini Purva	D	400
-Noto Sans Marchen	N	400
-Noto Sans Multani	N	400
 Noto Sans NKo	N	400
-Bahianita	D	400
-Noto Sans Takri	N	400
-Bytesized	N	400
-Namdhinggo	S	400	700
-Noto Sans Cuneiform	N	400
-Parastoo	S	400	700
-Tirra	N	400	700
+Orbit	N	400
+Tiro Tamil	S	400		400i
+Peddana	S	400
+Noto Serif Ethiopic	S	400	700
+Sigmar	D	400
+Londrina Sketch	D	400
+Ancizar Sans	N	400	700	400i	700i
+Plaster	D	400
+Rubik Storm	D	400
+Noto Sans Nag Mundari	N	400	700
 Bitcount	D	400	700
-Ingrid Darling	H	400
-Noto Sans Old Permic	N	400
-Noto Serif Balinese	S	400
-Combo	D	400
-Noto Serif Toto	S	400	700
-Rubik Broken Fax	D	400
-Noto Sans Batak	N	400
-Libertinus Mono	M	400
-Bpmf Iansui	H	400
-Rubik Microbe	D	400
-Zen Loop	D	400		400i
-Matemasie	N	400
-Scoutie Sans	N	400	700	400i	700i
-Petemoss	H	400
-Playwrite DK Loopet	H	400
-Cherish	H	400
-Playwrite FR Trad	H	400
-Kumar One Outline	D	400
-Geostar	D	400
-Kalnia Glaze	D	400	700
-Playwrite DK Uloopet	H	400
-Narnoor	N	400	700
-Noto Sans Ugaritic	N	400
-Edu VIC WA NT Hand	H	400	700
-Noto Sans Grantha	N	400
-Noto Sans Cypro Minoan	N	400
-Noto Serif Ahom	S	400
-Playwrite BE VLG	H	400
-Chokokutai	D	400
-Noto Sans Balinese	N	400	700
-Estonia	H	400
-M PLUS Code Latin	N	400	700
-Playpen Sans Deva	H	400	700
-Playwrite AR	H	400
-Playwrite BR	H	400
-Coral Pixels	D	400
-Playwrite NL	H	400
-Noto Sans Old Turkic	N	400
-Noto Sans Old Persian	N	400
-Playwrite IT Moderna	H	400
-Noto Sans Syloti Nagri	N	400
-Finlandica Headline	N	400	700	400i	700i
-Hibur Mono	M	400
-Playwrite DE SAS	H	400
-Noto Sans Glagolitic	N	400
-Isometra	S	400
-Saira Stencil	D	400	700	400i	700i
-Noto Sans Indic Siyaq Numbers	N	400
-Ruge Boogie	H	400
-Matangi	N	400	700
-Rock 3D	D	400
-Playwrite NZ Basic	H	400
-Noto Sans Syriac Eastern	N	400	700
-Noto Sans Duployan	N	400	700
-Danfo	S	400
-Noto Sans Yi	N	400
-Playwrite GB J	H	400		400i
-Tapestry	H	400
-Noto Serif Vithkuqi	S	400	700
-Noto Sans Chakma	N	400
-Edu NSW ACT Hand Pre	H	400	700
-Flow Rounded	D	400
+Bungee Tint	D	400
+Noto Sans Carian	N	400
+Emblema One	D	400
+Playwrite HR	H	400
+Shalimar	H	400
+Redacted Script	D	400	700
+Alumni Sans SC	N	400	700	400i	700i
 Sirivennela	N	400
-Lisu Bosa	S	400	700	400i	700i
-Moirai One	D	400
-Edu AU VIC WA NT Guides	H	400	700
-Noto Sans Medefaidrin	N	400	700
-Palette Mosaic	D	400
-Tagesschrift	D	400
-Exile	D	400
-Edu QLD Beginner	H	400	700
-Asap Sharp	N	400	700	400i	700i
-Playwrite PT	H	400
-Shafarik	D	400
-Playwrite ID	H	400
-Playwrite AU TAS	H	400
-Yuji Hentaigana Akari	H	400
-Bpmf Zihi Kai Std	N	400
-Strichpunkt Sans	N	400	700
-Noto Serif Yezidi	S	400	700
-Noto Sans Nandinagari	N	400
-Playwrite HR Lijeva	H	400
-Noto Sans Sundanese	N	400	700
+Noto Sans Hatran	N	400
+Playwrite AU SA	H	400
+Anek Gurmukhi	N	400	700
+Langar	D	400
+Bahianita	D	400
+Fleur De Leah	H	400
+Fascinate Inline	D	400
+LXGW Marker Gothic	N	400
+Lilex	M	400	700	400i	700i
+Firjar	N	400	700
+Playwrite RO	H	400
+Flow Block	D	400
+Rubik Pixels	D	400
+Cossette Texte	N	400	700
+Rhodium Libre	S	400
+Noto Sans Tifinagh	N	400
+Are You Serious	H	400
+Hanalei Fill	D	400
+Lumanosimo	H	400
+Noto Serif Myanmar	S	400	700
+Underdog	D	400
+Stint Ultra Expanded	S	400
+Noto Sans Cuneiform	N	400
+Workbench	M	400
+Noto Sans Hanunoo	N	400
+Bitcount Ink	D	400	700
+Kedebideri	N	400	700
+Annapurna SIL	S	400	700
+Rubik Gemstones	D	400
+Kalnia Glaze	D	400	700
+Playwrite NZ Guides	H	400
+Tapestry	H	400
+Slackside One	H	400
+Playwrite GB S	H	400		400i
+Edu QLD Hand	H	400	700
+Playwrite DK Uloopet	H	400
+Noto Serif Old Uyghur	S	400
+Edu VIC WA NT Beginner	H	400	700
+Butterfly Kids	H	400
+Clarity City	N	400	700	400i	700i
+Grechen Fuemen	H	400
+Namdhinggo	S	400	700
+Grandiflora One	S	400
+Snowburst One	D	400
+Ponomar	D	400
+Kite One	N	400
+Protest Guerrilla	D	400
+Ruthie	H	400
+Splash	H	400
+Noto Sans Kaithi	N	400
+Noto Sans Tangsa	N	400	700
+Suravaram	S	400
+Phetsarath	N	400	700
+Epunda Sans	N	400	700	400i	700i
+Headland One	S	400
+Rubik 80s Fade	D	400
+Preahvihear	N	400
+Arsenal SC	N	400	700	400i	700i
+Rubik Beastly	D	400
+Noto Sans Marchen	N	400
+Savate	N	400	700	400i	700i
+Playwrite VN	H	400
+Rubik Glitch Pop	D	400
+Noto Sans Phoenician	N	400
+Noto Serif Oriya	S	400	700
+Parastoo	S	400	700
+Rubik Vinyl	D	400
+Bpmf Huninn	N	400
+Libertinus Serif Display	D	400
+Playwrite HU	H	400
+Cagliostro	N	400
+Noto Sans Batak	N	400
+Noto Sans Cypro Minoan	N	400
+Labrada	S	400	700	400i	700i
+Inspiration	H	400
+Rubik Scribble	D	400
+Rubik Microbe	D	400
+Syne Tactile	D	400
+Bpmf Iansui	H	400
+Diplomata SC	D	400
+Noto Serif Toto	S	400	700
+Noto Serif Balinese	S	400
+Astloch	D	400	700
+Noto Sans Old Persian	N	400
+Geostar	D	400
+Cherish	H	400
+Petemoss	H	400
+Narnoor	N	400	700
+Saira Stencil	D	400	700	400i	700i
+Ubuntu Sans Mono	M	400	700	400i	700i
+Matemasie	N	400
+Noto Sans Duployan	N	400	700
+Kumar One Outline	D	400
+Sahitya	S	400	700
+Srisakdi	D	400	700
+TASA Explorer	N	400	700
+Playwrite DK Loopet	H	400
+Londrina Shadow	D	400
+Ruge Boogie	H	400
+Kirang Haerang	D	400
+Noto Serif Ahom	S	400
 Karla Tamil Upright	N	400	700
-Ponnala	D	400
-Noto Serif Makasar	S	400
-Rubik Maps	D	400
-Noto Traditional Nushu	N	400	700
-Rubik Doodle Triangles	D	400
-Edu AU VIC WA NT Dots	H	400	700
-Playwrite CL Guides	H	400
-Noto Sans Wancho	N	400
-Playwrite CZ	H	400
-Noto Sans Old Hungarian	N	400
+Noto Sans Balinese	N	400	700
+Port Lligat Sans	N	400
+Noto Sans Old Turkic	N	400
+Lexend Tera	N	400	700
+Noto Serif Dogra	S	400
+Playwrite NL	H	400
+Playpen Sans Deva	H	400	700
+Playwrite MX Guides	H	400
+Rock 3D	D	400
+Noto Sans Chakma	N	400
+Playwrite GB J	H	400		400i
+Playwrite IT Moderna	H	400
+Noto Sans Vai	N	400
+Bubbler One	N	400
+Sankofa Display	N	400
+Tiro Kannada	S	400		400i
+Playwrite CA	H	400
+Condiment	H	400
+Playwrite AR	H	400
+Playwrite NZ Basic	H	400
+Tsukimi Rounded	N	400	700
+Noto Sans Indic Siyaq Numbers	N	400
+Asap Sharp	N	400	700	400i	700i
+Playwrite HR Lijeva	H	400
+Hibur Mono	M	400
 Noto Sans Tai Le	N	400
-Rubik Maze	D	400
-Rubik Marker Hatch	D	400
-Playwrite MX	H	400
-Noto Sans Brahmi	N	400
-Tiny5 Duo	D	400	700	400i	700i
-Alien Block	D	400
-Karla Tamil Inclined	N	400	700
-Bitcount Single Ink	D	400	700
-Noto Sans Nabataean	N	400
-Blaka Ink	D	400
-Noto Sans Kawi	N	400	700
-Agrave Pro	H	400	700
-Padyakke Expanded One	S	400
-Bitcount Prop Double	D	400	700
-Noto Serif Hentaigana	S	400	700
-Mingzat	N	400
-Blaka Hollow	D	400
-Allkin	D	400
-Rubik Lines	D	400
-Noto Sans Khojki	N	400
-Playwrite BE WAL	H	400
-Montenegrin Gothic One	S	400
-Noto Serif NP Hmong	S	400	700
-Noto Serif Ottoman Siyaq	S	400
-Noto Sans Sharada	N	400
-Noto Sans Cham	N	400	700
-Hanalei	D	400
-Moo Lah Lah	D	400
-Puppies Play	H	400
-Maname	S	400
+Noto Sans Medefaidrin	N	400	700
+Bytesized	N	400
+Iosevka Charon Mono	M	400	700	400i	700i
+Akaya Telivigala	D	400
+Edu VIC WA NT Hand	H	400	700
+Geist Pixel	D	400
 Noto Sans Buginese	N	400
-Playwrite US Trad Guides	H	400
-Caacupe One	D	400
-Edu AU VIC WA NT Pre	H	400	700
-Noto Sans Adlam Unjoined	N	400	700
-Noto Sans Osage	N	400
-Playwrite NG Modern	H	400
-Betania Patmos	H	400
+Playwrite PL	H	400
+Flow Rounded	D	400
+Londrina Outline	D	400
+Chokokutai	D	400
+Moirai One	D	400
+Playwrite PT	H	400
+Yuji Hentaigana Akari	H	400
+Cossette Titre	N	400	700
+Rubik Maze	D	400
+Edu QLD Beginner	H	400	700
+Ponnala	D	400
+Rubik Marker Hatch	D	400
+Playwrite FR Trad	H	400
+Bitcount Prop Double	D	400	700
+Edu AU VIC WA NT Dots	H	400	700
+Micro 5	D	400
+Texturina	S	400	700	400i	700i
+Noto Serif Dives Akuru	S	400
+Playwrite MX	H	400
 Playwrite AU TAS Guides	H	400
-Noto Sans Avestan	N	400
-Noto Sans Siddham	N	400
-Noto Sans Caucasian Albanian	N	400
-Yuyu Short	H	400
-Noto Serif Grantha	S	400
-Noto Sans Mahajani	N	400
-Edu AU VIC WA NT Arrows	H	400	700
-Noto Sans Syriac Western	N	400	700
-Wavefont	D	400	700
+New Tegomin	S	400
+Tiny5 Duo	D	400	700	400i	700i
+Agrave Pro	H	400	700
+Bonbon	H	400
+Mingzat	N	400
+Noto Serif Yezidi	S	400	700
+Purple Purse	D	400
+Noto Sans Old Hungarian	N	400
+Playwrite NG Modern	H	400
+Kdam Thmor Pro	N	400
+Passero One	D	400
+Shafarik	D	400
+Noto Serif Ottoman Siyaq	S	400
+Playwrite AU NSW	H	400
+Noto Sans Khojki	N	400
+Noto Sans Sharada	N	400
+Noto Sans Nabataean	N	400
+Ribeye Marrow	D	400
+Kaisei HarunoUmi	S	400	700
+Playwrite US Modern	H	400
 Tac One	N	400
-Pochaevsk	D	400
-Noto Sans Old North Arabian	N	400
-Noto Sans Tai Tham	N	400	700
-Xmind	N	400	700	400i	700i
-Noto Sans Inscriptional Pahlavi	N	400
-Yarndings 20 Charted	D	400
-Playwrite CL	H	400
+Bitcount Grid Single	D	400	700
+Caacupe One	D	400
+Noto Sans Osage	N	400
+Strichpunkt Sans	N	400	700
+Padyakke Expanded One	S	400
+Blaka Ink	D	400
+Kings	H	400
+Bitcount Single Ink	D	400	700
 Playwrite AU VIC	H	400
-Yuyu	H	400
-Redaction	S	400	700	400i
-Playwrite NZ	H	400
-Playwrite CO	H	400
-BJCree	S	400	700
-Noto Sans Tagbanwa	N	400
-Noto Sans Deseret	N	400
-Noto Sans Imperial Aramaic	N	400
-Playwrite SK	H	400
-Redaction 70	D	400	700	400i
+Big Shoulders Inline	D	400	700
+Rubik Lines	D	400
+Playwrite BE WAL	H	400
+Noto Serif Hentaigana	S	400	700
+Bungee Hairline	D	400
+Moo Lah Lah	D	400
+Edu AU VIC WA NT Pre	H	400	700
+Uchen	S	400
 Noto Sans NKo Unjoined	N	400	700
-Bitcount Grid Single Ink	D	400	700
-Noto Sans Cypriot	N	400
-Playwrite DE LA	H	400
-Warnes	D	400
+Noto Sans Adlam Unjoined	N	400	700
+Playpen Sans Thai	H	400	700
+Tai Heritage Pro	S	400	700
+Puppies Play	H	400
+Mrs Sheppards	H	400
+Noto Sans Mahajani	N	400
+Noto Sans Imperial Aramaic	N	400
+Pochaevsk	D	400
 Playwrite AU NSW Guides	H	400
+Noto Sans Old North Arabian	N	400
 Noto Sans Limbu	N	400
-Playwrite ES Deco	H	400
-Playwrite DE VA	H	400
-Noto Serif Todhri	S	400
-Kay Pho Du	S	400	700
-Kanchenjunga	N	400	700
-Noto Sans Kayah Li	N	400	700
-Noto Sans Kharoshthi	N	400
-Noto Sans Inscriptional Parthian	N	400
-Bitcount Prop Double Ink	D	400	700
-Noto Sans New Tai Lue	N	400	700
-Noto Sans Lydian	N	400
 Noto Sans Newa	N	400
-Noto Sans Mayan Numerals	N	400
+BJCree	S	400	700
+Noto Sans Shavian	N	400
+Playwrite CO	H	400
+Bitcount Grid Single Ink	D	400	700
+Diplomata	D	400
+Redaction 70	D	400	700	400i
+Tulpen One	D	400
+Wavefont	D	400	700
+Playwrite DE LA	H	400
+Noto Serif Grantha	S	400
+Warnes	D	400
+Flavors	D	400
+Yuyu Short	H	400
+Noto Sans Tagbanwa	N	400
+Noto Sans Tai Viet	N	400
+Estedad	N	400	700
+Noto Sans Siddham	N	400
 Playwrite IT Trad	H	400
+Kanchenjunga	N	400	700
+Noto Serif Todhri	S	400
+Explora	H	400
+Noto Sans Inscriptional Parthian	N	400
+Noto Sans New Tai Lue	N	400	700
+Moulpali	N	400
+Playwrite US Trad Guides	H	400
 Libertinus Keyboard	D	400
-Noto Sans Mro	N	400
-Noto Sans Ogham	N	400
-Jacquard 12 Charted	D	400
-Bitcount Prop Single Ink	D	400	700
-Noto Sans Zanabazar Square	N	400
-Playwrite CO Guides	H	400
-Playwrite IS Guides	H	400
-Noto Sans Old South Arabian	N	400
-Noto Sans Miao	N	400
-Noto Serif Khitan Small Script	S	400
 Bitcount Grid Double Ink	D	400	700
-Noto Sans Palmyrene	N	400
-Jersey 15 Charted	D	400
-Noto Sans Tirhuta	N	400
-Noto Znamenny Musical Notation	N	400
-Yuji Hentaigana Akebono	H	400
-Redaction 50	D	400	700	400i
-Playwrite ZA Guides	H	400
-Redaction 20	S	400	700	400i
-Noto Sans Sogdian	N	400
-Noto Sans SignWriting	N	400
-Redaction 100	D	400	700	400i
-Playwrite NL Guides	H	400
-Micro 5 Charted	D	400
-Noto Sans Hanifi Rohingya	N	400	700
-Idiqlat	S	400
-Jersey 20 Charted	D	400
-Playwrite PE	H	400
-Jacquard 24 Charted	D	400
-Noto Sans Soyombo	N	400
-Jersey 25 Charted	D	400
+Bitcount Prop Single Ink	D	400	700
 Noto Sans Rejang	N	400
-Noto Sans Meroitic	N	400
-Noto Sans Nushu	N	400
-Jersey 10 Charted	D	400
-Noto Sans Gunjala Gondi	N	400	700
+Jacquard 12 Charted	D	400
+Playwrite CO Guides	H	400
+Noto Sans SignWriting	N	400
+Noto Serif Khitan Small Script	S	400
+Noto Sans Lydian	N	400
+Noto Sans Sogdian	N	400
 Noto Sans Buhid	N	400
-Playwrite ID Guides	H	400
-Noto Sans Linear B	N	400
-Playwrite BE WAL Guides	H	400
+Trochut	D	400	700	400i
+Redaction 100	D	400	700	400i
+Luxurious Roman	D	400
+Noto Sans Soyombo	N	400
+Noto Sans Sunuwar	N	400
+Noto Sans Cypriot	N	400
+Noto Sans Kawi	N	400	700
+Noto Sans Miao	N	400
+Vibes	D	400
+Noto Sans Meroitic	N	400
+Jersey 20 Charted	D	400
+Sassy Frass	H	400
+Playwrite CL	H	400
+Jersey 10 Charted	D	400
+Jacquard 24 Charted	D	400
 Noto Sans Bassa Vah	N	400	700
-Redaction 35	D	400	700	400i
 Yarndings 12	D	400
-Noto Sans Elymaic	N	400
+Noto Sans Hanifi Rohingya	N	400	700
+Geomini	N	400	700
+Noto Sans Nushu	N	400
 Edu VIC WA NT Hand Pre	H	400	700
-Betania Patmos In	H	400
-Betania Patmos GDL	H	400
-Betania Patmos In GDL	H	400
-Playwrite AU SA Guides	H	400
-Noto Sans Tamil Supplement	N	400
-Yarndings 20	D	400
+Winky Rough	N	400	700	400i	700i
 Noto Sans Lepcha	N	400
-Noto Sans Chorasmian	N	400
-Noto Sans Old Sogdian	N	400
-Noto Sans Mende Kikakui	N	400
-Ramsina	S	400
-Noto Sans Masaram Gondi	N	400
-Playwrite TZ	H	400
-Jacquarda Bastarda 9 Charted	D	400
+Betania Patmos In GDL	H	400
+Yarndings 20	D	400
+Betania Patmos GDL	H	400
+Revalia	D	400
+Almendra Display	D	400
+Epunda Slab	S	400	700	400i	700i
 Noto Sans Khudawadi	N	400
-Noto Sans Psalter Pahlavi	N	400
-Playwrite IN Guides	H	400
+Playwrite AU SA Guides	H	400
+Noto Sans Mende Kikakui	N	400
+Playwrite DE VA	H	400
+Combo	D	400
+Rubik Burned	D	400
+Yarndings 12 Charted	D	400
 Noto Sans Saurashtra	N	400
+Tirra	N	400	700
+Noto Sans Old Sogdian	N	400
+Ramsina	S	400
+Noto Sans Gunjala Gondi	N	400	700
+Noto Sans Old Italic	N	400
+Gajraj One	D	400
+Noto Sans Tamil Supplement	N	400
+Simonetta	D	400	900	400i	900i
 Noto Sans Lycian	N	400
-Noto Sans Mandaic	N	400
-Playwrite DE Grund Guides	H	400
-Playwrite AU QLD Guides	H	400
+Rubik Puddles	D	400
+Noto Sans Psalter Pahlavi	N	400
+Bitcount Prop Single	D	400	700
 Playwrite BR Guides	H	400
+Jacquarda Bastarda 9 Charted	D	400
+Noto Sans Bamum	N	400	700
+Playwrite TZ	H	400
+Playwrite AU QLD Guides	H	400
+Noto Sans Multani	N	400
+Playwrite IN Guides	H	400
+Noto Sans Mandaic	N	400
+Playwrite BE VLG Guides	H	400
+Taprom	D	400
+Noto Sans Takri	N	400
+Playwrite DE Grund Guides	H	400
+Noto Sans Mro	N	400
+Edu SA Hand	H	400	700
+Playwrite PT Guides	H	400
+Playwrite TZ Guides	H	400
+Danfo	S	400
+Playwrite GB J Guides	H	400		400i
+Playwrite PL Guides	H	400
+Noto Sans Old Permic	N	400
+Playwrite CU Guides	H	400
+Playwrite AR Guides	H	400
+Foldit	D	400	700
+Playwrite BR	H	400
+Playwrite DE VA Guides	H	400
+Romanesco	H	400
+GFS Neohellenic	N	400	700	400i	700i
+Agu Display	D	400
+Playwrite FR Moderne Guides	H	400
+Playwrite ES Deco Guides	H	400
+Noto Sans Ugaritic	N	400
+Playwrite NZ Basic Guides	H	400
+Zen Loop	D	400		400i
+Playwrite ZA Guides	H	400
+Playwrite IT Trad Guides	H	400
+Ingrid Darling	H	400
+Playwrite IT Moderna Guides	H	400
+Benne	S	400
+Playwrite US Modern Guides	H	400
+Aubrey	D	400
+Jaini Purva	D	400
+Noto Sans Sora Sompeng	N	400	700
+Matangi	N	400	700
+Playwrite AT Guides	H	400		400i
+Playwrite NG Modern Guides	H	400
+Playwrite ES	H	400
+Playwrite HR Lijeva Guides	H	400
+Playwrite HR Guides	H	400
+Libertinus Mono	M	400
+Playwrite HU Guides	H	400
+Playwrite CZ Guides	H	400
+Hubballi	N	400
+Coral Pixels	D	400
+Noto Sans Syloti Nagri	N	400
+Noto Sans Glagolitic	N	400
+Playwrite BE VLG	H	400
+Edu NSW ACT Hand Pre	H	400	700
+Noto Sans Yi	N	400
+Noto Sans Syriac Eastern	N	400	700
+Playwrite DE SAS	H	400
+Palette Mosaic	D	400
+Noto Serif Vithkuqi	S	400	700
+Karla Tamil Inclined	N	400	700
+Bpmf Zihi Kai Std	N	400
+Isometra	S	400
+My Soul	H	400
+Playwrite AU TAS	H	400
+Lakki Reddy	H	400
+Noto Sans Sundanese	N	400	700
+Noto Serif Makasar	S	400
+Edu AU VIC WA NT Guides	H	400	700
+Blaka Hollow	D	400
+Finlandica Headline	N	400	700	400i	700i
+Rubik Doodle Triangles	D	400
+Noto Sans Wancho	N	400
+Montenegrin Gothic One	S	400
+Alien Block	D	400
+M PLUS Code Latin	N	400	700
+Exile	D	400
+Xmind	N	400	700	400i	700i
+Maname	S	400
+Oi	D	400
+Noto Sans Inscriptional Pahlavi	N	400
+Noto Serif NP Hmong	S	400	700
+Playwrite ID	H	400
+Hanalei	D	400
+Noto Sans Cham	N	400	700
+Noto Sans Pahawh Hmong	N	400
+Noto Sans Ogham	N	400
+Noto Sans Caucasian Albanian	N	400
+Noto Sans Kharoshthi	N	400
+Noto Sans Nandinagari	N	400
+Yarndings 20 Charted	D	400
+Noto Sans Syriac Western	N	400	700
+Noto Sans Avestan	N	400
+Betania Patmos	H	400
+Jersey 25 Charted	D	400
+Redaction	S	400	700	400i
+Noto Sans Deseret	N	400
+Kay Pho Du	S	400	700
+Playwrite ES Deco	H	400
+Bitcount Prop Double Ink	D	400	700
+Redaction 20	S	400	700	400i
+Noto Sans Zanabazar Square	N	400
+Yuji Hentaigana Akebono	H	400
+Noto Sans Old South Arabian	N	400
+Redaction 50	D	400	700	400i
+Noto Sans Kayah Li	N	400	700
+Micro 5 Charted	D	400
+Jersey 15 Charted	D	400
+Ole	H	400
+Noto Znamenny Musical Notation	N	400
+Playwrite NL Guides	H	400
+Noto Sans Palmyrene	N	400
+Idiqlat	S	400
+Noto Sans Elymaic	N	400
+Betania Patmos In	H	400
+Playwrite PE Guides	H	400
+Noto Sans Vithkuqi	N	400	700
+Playwrite GB S Guides	H	400		400i
+Playwrite BE WAL Guides	H	400
+Redaction 35	D	400	700	400i
+Noto Sans Modi	N	400
 Noto Sans Pau Cin Hau	N	400
 Redaction 10	S	400	700	400i
 Noto Sans Manichaean	N	400
-Noto Sans Modi	N	400
-Playwrite BE VLG Guides	H	400
-Yarndings 12 Charted	D	400
-Playwrite PT Guides	H	400
-Playwrite TZ Guides	H	400
-Playwrite PL Guides	H	400
-Playwrite PE Guides	H	400
-Playwrite GB J Guides	H	400		400i
-Playwrite DK Uloopet Guides	H	400
-Playwrite CA Guides	H	400
-Playwrite CU Guides	H	400
-Playwrite AR Guides	H	400
-Playwrite GB S Guides	H	400		400i
 Playwrite DK Loopet Guides	H	400
-Playwrite IE Guides	H	400
-Playwrite FR Moderne Guides	H	400
-Playwrite NZ Basic Guides	H	400
-Playwrite DE VA Guides	H	400
-Playwrite RO Guides	H	400
 Playwrite DE LA Guides	H	400
-Playwrite ES Deco Guides	H	400
-Playwrite AT Guides	H	400		400i
-Playwrite US Modern Guides	H	400
+Playwrite DK Uloopet Guides	H	400
+Playwrite RO Guides	H	400
+Playwrite IE Guides	H	400
 Playwrite NO Guides	H	400
-Playwrite IT Moderna Guides	H	400
-Playwrite IT Trad Guides	H	400
-Playwrite SK Guides	H	400
-Playwrite CZ Guides	H	400
-Playwrite DE SAS Guides	H	400
-Playwrite HU Guides	H	400
-Playwrite NG Modern Guides	H	400
-Playwrite HR Lijeva Guides	H	400
-Playwrite HR Guides	H	400
 Playwrite ES Guides	H	400
+Playwrite ID Guides	H	400
+Playwrite SK Guides	H	400
+Estonia	H	400
+Tagesschrift	D	400
+Noto Sans Grantha	N	400
+Rubik Broken Fax	D	400
+Lisu Bosa	S	400	700	400i	700i
+Noto Traditional Nushu	N	400	700
+Scoutie Sans	N	400	700	400i	700i
+Playwrite CL Guides	H	400
+Rubik Maps	D	400
+Playwrite CZ	H	400
+Allkin	D	400
+Noto Sans Brahmi	N	400
+Noto Sans Tai Tham	N	400	700
+Playwrite PE	H	400
+Edu AU VIC WA NT Arrows	H	400	700
+Playwrite NZ	H	400
+Playwrite SK	H	400
+Yuyu	H	400
+Noto Sans Mayan Numerals	N	400
+Noto Sans Tirhuta	N	400
+Noto Sans Linear B	N	400
+Noto Sans Chorasmian	N	400
+Noto Sans Masaram Gondi	N	400
+Playwrite CA Guides	H	400
+Playwrite IS Guides	H	400
+Playwrite DE SAS Guides	H	400

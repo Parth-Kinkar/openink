@@ -1,3 +1,10 @@
+# 2.29.1
+- Very full notes open much faster: you can read the page you left right away, and write as soon as all pages are loaded
+- Very full notes scroll and zoom more smoothly, above all on Android 10 to 13, and need less memory there
+- Fixed: on Android 10 to 12 the app could close when you went back to the tab you just left
+- Notes folder: pictures from your notes no longer show up in the gallery. Made by SixEyedVixen on GitHub, thank you!
+- Thanks to miguelscm on GitHub for the report and the test note!
+
 # 2.29.0
 - Happy New Year, and thank you for using Openink!
 - Layers: write on separate layers and hide, lock, reorder or rename each one. The three dots -> Layers. Hidden layers stay out of exports, covers and search. Made by ankitchanki on GitHub, thank you!
