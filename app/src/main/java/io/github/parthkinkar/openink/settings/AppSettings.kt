@@ -88,6 +88,8 @@ data class AppSettings(
     /** Every tool, in the user's order. Tools added in a later app version are appended. */
     val toolOrder: List<ToolId> = ToolId.entries,
     val hiddenTools: Set<ToolId> = emptySet(),
+    /** Reset was pressed: the editor still has to put Undo and Redo, which aren't in Settings, back in their places. */
+    val toolbarReset: Boolean = false,
     /** Recently opened notebooks, newest first (for the note picker). */
     val recentNotebooks: List<String> = emptyList(),
     /** Starred in the template library, in the order they were starred. */
@@ -217,6 +219,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyToolbar = stringPreferencesKey("toolbar_position")
     private val keyOrder = stringPreferencesKey("tool_order")
     private val keyHidden = stringPreferencesKey("hidden_tools")
+    private val keyToolbarReset = booleanPreferencesKey("toolbar_reset")
     private val keyRecent = stringPreferencesKey("recent_notebooks")
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyPenLinks = booleanPreferencesKey("pen_opens_links")
@@ -298,6 +301,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             theme = ThemeMode.entries.firstOrNull { it.name == this[keyTheme] } ?: ThemeMode.SYSTEM,
             toolbarPosition = ToolbarPosition.entries.firstOrNull { it.name == this[keyToolbar] } ?: ToolbarPosition.TOP,
             toolOrder = order,
+            toolbarReset = this[keyToolbarReset] ?: false,
             hiddenTools = this[keyHidden].orEmpty().split(',')
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
@@ -549,7 +553,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         it.remove(keyOrder)
         it.remove(keyHidden)
         it.remove(keyToolbar)
+        it[keyToolbarReset] = true
     }
+
+    fun toolbarResetDone() = save { it.remove(keyToolbarReset) }
 
     private fun save(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         scope.launch { store.edit(change) }

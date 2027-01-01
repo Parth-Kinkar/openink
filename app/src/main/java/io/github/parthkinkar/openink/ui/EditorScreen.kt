@@ -1478,6 +1478,7 @@ fun EditorScreen(
 
     // If the current tool was hidden in Settings, switch to the first visible drawing tool.
     LaunchedEffect(settings.toolOrder, settings.hiddenTools) { tools.toolsNow = null }
+    LaunchedEffect(settings.toolbarReset) { if (settings.toolbarReset) { tools.bar(EditorBar.TOOLS).onLayout(null); app.settings.toolbarResetDone() } }
     val toolOrder = tools.toolsNow?.first ?: settings.toolOrder
     val hiddenTools = tools.toolsNow?.second ?: settings.hiddenTools
     val visibleTools = toolOrder.filter { it !in hiddenTools }
