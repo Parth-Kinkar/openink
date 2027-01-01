@@ -1860,6 +1860,18 @@ fun EditorScreen(
         }
     }
 
+    // Where the library's panel is on the screen, while it's open.
+    val panelAt = remember { arrayOf<androidx.compose.ui.geometry.Rect?>(null) }
+
+    /** Something was dragged from the library bar and let go [at] this place on the screen: the page takes it, the panel over it doesn't. */
+    fun dropFromLibrary(item: io.github.parthkinkar.openink.storage.LibraryItem, at: androidx.compose.ui.geometry.Offset) {
+        if (panelAt[0]?.contains(at) == true) return
+        val corner = IntArray(2).also(surface::getLocationOnScreen)
+        val x = at.x - corner[0]
+        val y = at.y - corner[1]
+        if (x >= 0 && y >= 0 && x < surface.width && y < surface.height) insertFromLibrary(item, androidx.compose.ui.geometry.Offset(x, y))
+    }
+
     // The "Paste" bubble after a long press on empty paper: where, and what it would paste.
     var pasteOffer by remember { mutableStateOf<Pair<FloatArray, PasteSource>?>(null) }
     LaunchedEffect(layerRevision) { pasteOffer = null }
@@ -2012,7 +2024,7 @@ fun EditorScreen(
         elementsOpen = elementsBar || elementsPanel,
         onElements = { commitTyping(); elementsBar = !(elementsBar || elementsPanel); elementsPanel = false },
         onElementsPanel = { elementsBar = true; showElements(true) },
-        elementsBar = if (!library) null else { vertical -> LibraryBar(vertical, elementsPanel, onInsert = { insertFromLibrary(it, null) }, onPanel = { showElements(!elementsPanel) }) },
+        elementsBar = if (!library) null else { vertical -> LibraryBar(vertical, elementsPanel, onInsert = { insertFromLibrary(it, null) }, onDrop = ::dropFromLibrary, onPanel = { showElements(!elementsPanel) }) },
         onInsertImage = { if (surface.activeLayerId != null) pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         canPasteImage = {
             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -2347,7 +2359,7 @@ fun EditorScreen(
                 tab = tools.elementsTab, onTab = { tools.elementsTab = it },
                 place = tools.elementsPlace, onPlace = { tools.elementsPlace = it },
                 left = position == ToolbarPosition.RIGHT, top = panelTop, bottom = chrome.bottom + 6.dp,
-                onInsert = ::insertFromLibrary, onClose = { elementsPanel = false },
+                onInsert = ::insertFromLibrary, onPlaced = { panelAt[0] = it }, onClose = { elementsPanel = false },
             )
         }
         if (tasksPanel && !searching) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -163,6 +164,8 @@ internal fun ElementsPanel(
     bottom: Dp,
     /** [at]: where it was dropped, in pixels of the pane; null = in the middle. */
     onInsert: (LibraryItem, at: Offset?) -> Unit,
+    /** Where the panel is on the screen; null once it's gone. */
+    onPlaced: (Rect?) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -237,6 +240,7 @@ internal fun ElementsPanel(
         }
     }
 
+    DisposableEffect(Unit) { onDispose { onPlaced(null) } }
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { pane = it }) {
         val density = LocalDensity.current
@@ -257,6 +261,7 @@ internal fun ElementsPanel(
                 .padding(horizontal = margin)
                 .offset { IntOffset(x.roundToInt(), y.roundToInt() + top.roundToPx()) }
                 .size(width, height)
+                .onGloballyPositioned { onPlaced(it.onScreen()) }
                 .shadow(20.dp, shape)
                 .blockTouches()
                 .clip(shape)
