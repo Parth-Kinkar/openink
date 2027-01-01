@@ -1,4 +1,13 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import java.util.Properties
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
     alias(libs.plugins.android.application)
@@ -65,6 +74,78 @@ android {
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+/**
+ * Adds missing closes to androidx.graphics (1.0.4, which Ink draws the live line with on Android 10 to 12);
+ * why: canvas/LiveInkBuffers.kt. Stops the build if the library's code has changed: look whether a newer
+ * version closes its buffers itself, then this can go.
+ */
+abstract class CloseLiveInkBuffers : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private companion object {
+        const val RENDERER = "androidx/graphics/CanvasBufferedRendererV29"
+        const val REDRAWS = "$RENDERER\$RedrawBufferStrategy"
+        const val KEEPS = "$RENDERER\$SingleBufferedStrategy"
+        const val BUFFER = "Landroid/hardware/HardwareBuffer;"
+        const val OURS = "io/github/parthkinkar/openink/canvas/LiveInkBuffers"
+    }
+
+    override fun isInstrumentable(classData: ClassData) = classData.className.replace('.', '/').let { it == RENDERER || it == REDRAWS }
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor {
+        val redraws = classContext.currentClassData.className.endsWith("RedrawBufferStrategy")
+        return object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            private var patched = 0
+
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): MethodVisitor {
+                val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                if (name !in if (redraws) setOf("onRenderComplete", "restoreContents") else setOf("releaseBuffer")) return method
+                return object : MethodVisitor(Opcodes.ASM9, method) {
+                    // mHardwareBuffer = hardwareBuffer  ->  LiveInkBuffers.drawn(mHardwareBuffer, hardwareBuffer) before it
+                    override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {
+                        if (redraws && opcode == Opcodes.PUTFIELD && name == "mHardwareBuffer") {
+                            super.visitVarInsn(Opcodes.ALOAD, 0)
+                            super.visitFieldInsn(Opcodes.GETFIELD, REDRAWS, name, BUFFER)
+                            super.visitVarInsn(Opcodes.ALOAD, 1)
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, OURS, "drawn", "($BUFFER$BUFFER)V", false)
+                            patched++
+                        }
+                        super.visitFieldInsn(opcode, owner, name, descriptor)
+                    }
+
+                    // mAllocatedBuffers.remove(buffer)  ->  LiveInkBuffers.remove(mAllocatedBuffers, buffer, strategy is Single…)
+                    // Bitmap.wrapHardwareBuffer(buffer, colors)  ->  LiveInkBuffers.wrap(buffer, colors, this)
+                    override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
+                        if (redraws && name == "wrapHardwareBuffer") {
+                            super.visitVarInsn(Opcodes.ALOAD, 0)
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, OURS, "wrap", descriptor.replace(")", "Ljava/lang/Object;)"), false)
+                            patched++
+                            return
+                        }
+                        if (redraws || owner != "java/util/HashMap" || name != "remove") return super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                        super.visitVarInsn(Opcodes.ALOAD, 0)
+                        super.visitFieldInsn(Opcodes.GETFIELD, RENDERER, "mPreservedRenderStrategy", "L$RENDERER\$PreservedRenderStrategy;")
+                        super.visitTypeInsn(Opcodes.INSTANCEOF, KEEPS)
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, OURS, "remove", "(Ljava/util/HashMap;Ljava/lang/Object;Z)Ljava/lang/Object;", false)
+                        patched++
+                    }
+
+                    // One or two values more on the stack than before.
+                    override fun visitMaxs(maxStack: Int, maxLocals: Int) = super.visitMaxs(maxStack + 2, maxLocals)
+                }
+            }
+
+            override fun visitEnd() {
+                check(patched == if (redraws) 2 else 1) { "androidx.graphics has changed: see CloseLiveInkBuffers in app/build.gradle.kts" }
+                super.visitEnd()
+            }
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.instrumentation.transformClassesWith(CloseLiveInkBuffers::class.java, InstrumentationScope.ALL) {}
+    variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
 }
 
 dependencies {
