@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,13 +54,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import io.github.parthkinkar.openink.canvas.MAX_SHAPE_PINS
 import io.github.parthkinkar.openink.canvas.ShapeColours
+import io.github.parthkinkar.openink.canvas.ShapeLooks
+import io.github.parthkinkar.openink.canvas.ShapeMemory
+import io.github.parthkinkar.openink.canvas.ShapePages
+import io.github.parthkinkar.openink.canvas.togglePin
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.LineStyle
@@ -314,7 +323,16 @@ internal fun IconSegmented(items: List<Triple<String, String, Boolean>>, onClick
 
 /** Joined text choices in one `field` pill, one picked ("Metric | Imperial"). */
 @Composable
-internal fun TextSegmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun TextSegmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) =
+    TextSegmented(labels, selected, 12.dp, 12.5.sp, singleLine = false, onPick = onPick)
+
+@Composable
+internal fun TextSegmented(
+    labels: List<String>, selected: Int,
+    horizontalPadding: Dp, fontSize: TextUnit,
+    singleLine: Boolean = false,
+    onPick: (Int) -> Unit,
+) {
     val c = Oi.colors
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(c.field).padding(3.dp),
@@ -324,9 +342,17 @@ internal fun TextSegmented(labels: List<String>, selected: Int, onPick: (Int) ->
             val on = i == selected
             Box(
                 Modifier.fillMaxHeight().clip(RoundedCornerShape(15.dp)).background(if (on) c.primarySoft else Color.Transparent)
-                    .clickable { onPick(i) }.padding(horizontal = 12.dp),
+                    .clickable { onPick(i) }.padding(horizontal = horizontalPadding),
                 contentAlignment = Alignment.Center,
-            ) { Text(l, style = if (on) SmallStrong.copy(fontSize = 12.5.sp) else SmallStyle.copy(fontSize = 12.5.sp), color = if (on) c.onPrimarySoft else c.textMuted) }
+            ) {
+                Text(
+                    l,
+                    style = if (on) SmallStrong.copy(fontSize = fontSize) else SmallStyle.copy(fontSize = fontSize),
+                    color = if (on) c.onPrimarySoft else c.textMuted,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    softWrap = !singleLine,
+                )
+            }
         }
     }
 }
@@ -729,40 +755,70 @@ private val WideIcons = setOf(
 )
 
 /** The shape kinds in the toolbar itself. */
-internal val QuickShapes = listOf(ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.RECTANGLE, ShapeKind.ELLIPSE)
+internal val QuickShapes = ShapeLooks.DEFAULT_PINS
 
-/** The toolbar's shapes: the usual four, then the one picked last from [AllShapes], if any. */
-internal fun shapesInBar(recent: ShapeKind?): List<ShapeKind> = (QuickShapes + listOfNotNull(recent)).distinct()
+/** The toolbar's shapes: the pinned ones in order, then the one picked last that isn't pinned, if any. */
+internal fun shapesInBar(recent: ShapeKind?, pins: List<ShapeKind> = QuickShapes): List<ShapeKind> =
+    (pins + listOfNotNull(recent?.takeIf { it !in pins })).distinct()
 
-/** The shape that stays in the bar after [picked]: one of the usual four doesn't push out the last other one. */
-internal fun recentShape(picked: ShapeKind, before: ShapeKind?): ShapeKind? = if (picked in QuickShapes) before else picked
+/** The shape that stays in the bar after [picked]: a pinned one doesn't push out the last other one. */
+internal fun recentShape(picked: ShapeKind, before: ShapeKind?, pins: List<ShapeKind> = QuickShapes): ShapeKind? =
+    if (picked in pins) before else picked
 
-/** All shape kinds as the card shows them: flat ones, lines, solids, graphs, bubbles. */
-internal val AllShapes = listOf(
-    ShapeKind.ELLIPSE, ShapeKind.TRIANGLE, ShapeKind.RECTANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
-    ShapeKind.BLOCK_ARROW, ShapeKind.POLYGON, ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.STAR, ShapeKind.HEART, ShapeKind.SEMICIRCLE,
-    ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.DOUBLE_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.BRACE, ShapeKind.ARC,
-    ShapeKind.SPHERE, ShapeKind.CONE, ShapeKind.CYLINDER, ShapeKind.CUBOID, ShapeKind.PYRAMID, ShapeKind.PRISM, ShapeKind.HEMISPHERES,
-    ShapeKind.SINE, ShapeKind.COSINE, ShapeKind.AXES_2D, ShapeKind.AXES, ShapeKind.PARABOLA, ShapeKind.CUBIC,
-    ShapeKind.SPEECH_BOX, ShapeKind.SPEECH_BUBBLE, ShapeKind.THOUGHT,
-)
+private val ShapeGridTileHeight = 54.dp
+private val ShapeGridSpacing = 6.dp
+// Keeps the card from jumping when switching between groups with different row counts.
+private val ShapeGridHeight = ShapePages.maxOf { (it.second.size + 3) / 4 }.let { rows ->
+    ShapeGridTileHeight * rows + ShapeGridSpacing * (rows - 1)
+}
 
-/** The name of the picked shape and all kinds to pick from. */
+private fun shapePageOf(kind: ShapeKind): Int =
+    ShapePages.indexOfFirst { kind in it.second }.coerceAtLeast(0)
+
+/** The name of the picked shape and its group's kinds; each tile's pin keeps it on the bar. */
 @Composable
-private fun ShapeGrid(kind: ShapeKind, onKind: (ShapeKind) -> Unit) {
+private fun ShapeGrid(kind: ShapeKind, onKind: (ShapeKind) -> Unit, pins: List<ShapeKind>, onPins: (List<ShapeKind>) -> Unit) {
+    val c = Oi.colors
+    val full = pins.size >= MAX_SHAPE_PINS
+    var page by remember { mutableIntStateOf(shapePageOf(kind)) }
+    LaunchedEffect(kind) { page = shapePageOf(kind) }
     CardLabel(kind.label)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AllShapes.chunked(6).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TextSegmented(ShapePages.map { it.first }, page, 7.dp, 11.5.sp, singleLine = true) { page = it }
+    }
+    Column(Modifier.height(ShapeGridHeight), verticalArrangement = Arrangement.spacedBy(ShapeGridSpacing)) {
+        ShapePages[page].second.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShapeGridSpacing)) {
                 row.forEach { k ->
-                    CardTile(k == kind, Modifier.weight(1f).hoverName(k.label).semantics { contentDescription = k.label }, height = 44.dp, radius = 12.dp, onClick = { onKind(k) }) {
-                        ShapeKindIcon(k, if (k == kind) Oi.colors.onPrimarySoft else Oi.colors.text, 24.dp)
+                    val on = k == kind
+                    val kept = k in pins
+                    val last = kept && pins.size <= 1
+                    val canTapPin = (kept && !last) || (!kept && !full)
+                    Box(Modifier.weight(1f)) {
+                        CardTile(on, Modifier.fillMaxWidth().hoverName(k.label).semantics { contentDescription = k.label }, height = ShapeGridTileHeight, radius = 12.dp, onClick = { onKind(k) }) {
+                            ShapeKindIcon(k, if (on) c.onPrimarySoft else c.text, 24.dp)
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = canTapPin) { onPins(togglePin(pins, k)) }
+                                .alpha(if (canTapPin) 1f else 0.35f)
+                                .semantics { contentDescription = if (kept) "Take ${k.label} off the bar" else "Keep ${k.label} on the bar" },
+                            contentAlignment = Alignment.Center,
+                        ) { PinIcon(if (kept) c.primary else c.textFaint, filled = kept, size = 14.dp) }
                     }
                 }
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
+    CardHint(when {
+        full -> "The bar is full ($MAX_SHAPE_PINS shapes). Take one off to add another."
+        pins.size == 1 -> "At least one shape stays on the bar. Tap a pin to add another."
+        else -> "Tap a pin to keep a shape on the bar or take it off."
+    })
 }
 
 @Composable
@@ -772,6 +828,8 @@ internal fun ShapesCardContent(
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
     fill: Int?, border: Boolean, onColours: (ShapeColours) -> Unit,
+    pins: List<ShapeKind>, onPins: (List<ShapeKind>) -> Unit,
+    memory: ShapeMemory, onMemory: (ShapeMemory) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val closed = ShapeOutlines.fillable(kind)
@@ -808,7 +866,7 @@ internal fun ShapesCardContent(
             }
         }
     }
-    ShapeGrid(kind, onKind)
+    ShapeGrid(kind, onKind, pins, onPins)
     if (kind in ShapeOutlines.POINT_KINDS) {
         CardHint("Drag to draw the first line, then tap where each next point goes. Tap the last point again to finish.")
     }
@@ -822,6 +880,15 @@ internal fun ShapesCardContent(
     if (closed) {
         CardColourBlock("Fill", fill?.let { Color(it) }, PaletteId.TABLE_FILL, none = true) { onColours(colours.withFill(it?.toArgb())) }
     }
+    CardDivider()
+    SettingRow("Remember the look") {
+        TextSegmented(ShapeMemory.entries.map { it.label }, memory.ordinal) { onMemory(ShapeMemory.entries[it]) }
+    }
+    CardHint(when (memory) {
+        ShapeMemory.OFF -> "All shapes share the same colour, border, fill, width and line type."
+        ShapeMemory.PINNED -> "Each shape on the bar keeps its own look. Other shapes share the usual one."
+        ShapeMemory.ALL -> "Every shape keeps its own colour, border, fill, width and line type."
+    })
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })
 }
 

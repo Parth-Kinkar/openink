@@ -42,3 +42,15 @@ internal fun EyedropperIcon(tint: Color, size: Dp = 18.dp) = DrawnIcon(size) { u
         drawPath(tube, tint, style = line(u, 1.7f))
     }
 }
+
+/** A pin, [filled] once something is pinned. */
+@Composable
+internal fun PinIcon(tint: Color, filled: Boolean, size: Dp = 14.dp) = DrawnIcon(size) { u ->
+    val head = Path().apply {
+        moveTo(8 * u, 3 * u); lineTo(16 * u, 3 * u); lineTo(15 * u, 5 * u); lineTo(15 * u, 10.5f * u); lineTo(18 * u, 14 * u)
+        lineTo(6 * u, 14 * u); lineTo(9 * u, 10.5f * u); lineTo(9 * u, 5 * u); close()
+    }
+    if (filled) drawPath(head, tint)
+    drawPath(head, tint, style = line(u, 2f))
+    drawLine(tint, Offset(12 * u, 14 * u), Offset(12 * u, 21 * u), 2 * u, StrokeCap.Round)
+}

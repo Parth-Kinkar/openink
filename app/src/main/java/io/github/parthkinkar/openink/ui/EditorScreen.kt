@@ -107,7 +107,9 @@ import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.InkClipboard
 import io.github.parthkinkar.openink.canvas.FastScroll
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
-import io.github.parthkinkar.openink.canvas.ShapeOutlines
+import io.github.parthkinkar.openink.canvas.ShapeLook
+import io.github.parthkinkar.openink.canvas.ShapeLooks
+import io.github.parthkinkar.openink.canvas.recentAfterPins
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.PdfPageRenderer
 import io.github.parthkinkar.openink.canvas.NightMode
@@ -178,11 +180,8 @@ private object ToolMemory {
     var shapeKind = ShapeKind.LINE
     var recentShape: ShapeKind? = null
     var lineStyle = LineStyle.SOLID
-    var shapeLineStyle = LineStyle.SOLID
-    /** The fill new shapes start with; null = none. */
-    var shapeFill: Int? = null
-    /** Whether new closed shapes get a border. */
-    var shapeBorder = true
+    /** Pinned shapes, their order, which shapes keep their own look, and those looks. */
+    var shapeLooks = ShapeLooks()
     var penType = PenType.BALLPOINT
     var nibAngle = NibAngle.DEFAULT
     /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
@@ -244,11 +243,19 @@ private object ToolMemory {
             pick("tapePattern", TapePattern.entries.toTypedArray(), tape.pattern),
         )
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
-        recentShape = recentShape(shapeKind, ShapeKind.entries.firstOrNull { it.name == o.optString("recentShape") })
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
-        shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
-        shapeFill = if (o.has("shapeFill")) o.getInt("shapeFill") else null
-        shapeBorder = shapeFill == null || o.optBoolean("shapeBorder", true)
+        val legacyLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), LineStyle.SOLID)
+        val legacyFill = if (o.has("shapeFill")) o.getInt("shapeFill") else null
+        val legacyBorder = legacyFill == null || o.optBoolean("shapeBorder", true)
+        val legacyShapeLook = ShapeLook(
+            colors.getValue(WidthKind.SHAPE).toArgb(),
+            widths.getValue(WidthKind.SHAPE).current,
+            legacyLineStyle,
+            legacyFill,
+            legacyBorder,
+        )
+        shapeLooks = ShapeLooks.read(o.optJSONObject("shapeLooks"), legacyShapeLook)
+        recentShape = recentAfterPins(shapeKind, ShapeKind.entries.firstOrNull { it.name == o.optString("recentShape") }, shapeLooks.pins)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
         nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
         o.optJSONObject("penPressures")?.let { p ->
@@ -328,9 +335,9 @@ private object ToolMemory {
     }
 
     fun toJson(): String = JSONObject()
-        .put("colors", JSONObject().apply { colors.forEach { (kind, c) -> put(kind.name, c.toArgb()) } })
+        .put("colors", JSONObject().apply { (colors + (WidthKind.SHAPE to Color(shapeLooks.usual.colorArgb))).forEach { (kind, c) -> put(kind.name, c.toArgb()) } })
         .put("widths", JSONObject().apply {
-            widths.forEach { (kind, p) ->
+            (widths + (WidthKind.SHAPE to widths.getValue(WidthKind.SHAPE).use(shapeLooks.usual.width))).forEach { (kind, p) ->
                 put(kind.name, JSONObject().put("values", JSONArray(p.values.map { it.toDouble() })).put("selected", p.selected)
                     .apply { p.custom?.let { put("custom", it.toDouble()) } })
             }
@@ -339,8 +346,9 @@ private object ToolMemory {
         .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch).put("lassoLocked", lassoLocked).put("shotBackground", shotBackground).put("keepAspect", keepAspect).put("shapeAspect", shapeAspect)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
-        .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
-        .put("shapeBorder", shapeBorder).apply { shapeFill?.let { put("shapeFill", it) } }
+        .put("shapeKind", shapeKind.name).put("recentShape", recentShape?.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLooks.usual.lineStyle.name).put("optionsOpen", optionsOpen)
+        .put("shapeBorder", shapeLooks.usual.border).apply { shapeLooks.usual.fillArgb?.let { put("shapeFill", it) } }
+        .put("shapeLooks", shapeLooks.toJson())
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -404,9 +412,7 @@ class EditorTools(saved: String) {
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var recentShape by mutableStateOf(ToolMemory.recentShape)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
-    var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
-    var shapeFill by mutableStateOf(ToolMemory.shapeFill)
-    var shapeBorder by mutableStateOf(ToolMemory.shapeBorder)
+    var shapeLooks by mutableStateOf(ToolMemory.shapeLooks)
     var penType by mutableStateOf(ToolMemory.penType)
     var nibAngle by mutableStateOf(ToolMemory.nibAngle)
     var penPressures by mutableStateOf(ToolMemory.penPressures)
@@ -508,9 +514,8 @@ fun EditorScreen(
     var shapeKind by tools::shapeKind
     var recentShape by tools::recentShape
     var lineStyle by tools::lineStyle
-    var shapeLineStyle by tools::shapeLineStyle
-    var shapeFill by tools::shapeFill
-    var shapeBorder by tools::shapeBorder
+    var shapeLooks by tools::shapeLooks
+    val shapeLook = shapeLooks.of(shapeKind)
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
     fun penSpec(type: PenType) = PenSpec(
         type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
@@ -1469,10 +1474,12 @@ fun EditorScreen(
     // canvas gets the colours that suit its own.
     LaunchedEffect(paletteId, active) {
         if (!active) return@LaunchedEffect
-        colors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
+        colors = colors.mapValues { (kind, c) -> if (kind == WidthKind.SHAPE) c else c.inPalette(light, dark, palette) }
         textColor = textColor.inPalette(light, dark, palette)
+        shapeLooks = shapeLooks.mapColors { Color(it).inPalette(light, dark, palette).toArgb() }
     }
-    val paneColors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) }
+    val paneShapeLook = shapeLook.copy(colorArgb = Color(shapeLook.colorArgb).inPalette(light, dark, palette).toArgb())
+    val paneColors = colors.mapValues { (_, c) -> c.inPalette(light, dark, palette) } + (WidthKind.SHAPE to Color(paneShapeLook.colorArgb))
 
     // The elements panel is moved with many small steps: saved when it rests.
     LaunchedEffect(active, tools.elementsTab, tools.elementsPlace, tools.elementsPack) {
@@ -1486,7 +1493,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, loaded, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLineStyle, shapeFill, shapeBorder, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, loaded, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, tools.lassoLocked, tools.shotMode, tools.shotBackground, tools.keepAspect, tools.shapeAspect, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, recentShape, lineStyle, shapeLooks, paneShapeLook, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1505,9 +1512,7 @@ fun EditorScreen(
             ToolMemory.shapeKind = shapeKind
             ToolMemory.recentShape = recentShape
             ToolMemory.lineStyle = lineStyle
-            ToolMemory.shapeLineStyle = shapeLineStyle
-            ToolMemory.shapeFill = shapeFill
-            ToolMemory.shapeBorder = shapeBorder
+            ToolMemory.shapeLooks = shapeLooks
             ToolMemory.penType = penType
             ToolMemory.nibAngle = nibAngle
             ToolMemory.penPressures = penPressures
@@ -1538,14 +1543,14 @@ fun EditorScreen(
         surface.viewOnly = viewOnly || !loaded
         surface.tapeStyle = tape
         surface.shapeKind = shapeKind
-        surface.shapeLineStyle = shapeLineStyle
-        surface.shapeFillArgb = shapeFill
-        surface.shapeBorder = shapeBorder
+        surface.shapeLineStyle = paneShapeLook.lineStyle
+        surface.shapeFillArgb = paneShapeLook.fillArgb
+        surface.shapeBorder = paneShapeLook.border
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
-        surface.shapeColorArgb = paneColors.getValue(WidthKind.SHAPE).toArgb()
-        surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
+        surface.shapeColorArgb = paneShapeLook.colorArgb
+        surface.shapeWidthPt = paneShapeLook.width
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
         val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else penType.kind
@@ -1912,12 +1917,19 @@ fun EditorScreen(
     /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
     fun toolbarStateFor(shown: Tool, rulerBar: Boolean, library: Boolean = false) = ToolbarState(
         tool = shown, onTool = { if (it == Tool.TEXT) textReturn = null; tool = it; elementsBar = false }, penErasing = penErasing,
-        color = colors.getValue(colorKindOf(shown)), onColor = {
-            colors = colors + (colorKindOf(shown) to it)
-            // Picking a colour for the border is asking for one.
-            if (colorKindOf(shown) == WidthKind.SHAPE && ShapeOutlines.fillable(shapeKind)) shapeBorder = true
+        color = if (colorKindOf(shown) == WidthKind.SHAPE) Color(shapeLook.colorArgb) else colors.getValue(colorKindOf(shown)),
+        onColor = {
+            if (colorKindOf(shown) == WidthKind.SHAPE) {
+                shapeLooks = shapeLooks.withLook(shapeKind) { look -> look.withColor(shapeKind, it.toArgb()) }
+            } else {
+                colors = colors + (colorKindOf(shown) to it)
+            }
         }, palette = palette, paletteId = paletteId,
-        widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
+        widths = widths + (WidthKind.SHAPE to widths.getValue(WidthKind.SHAPE).use(shapeLook.width)),
+        onWidths = { kind, p ->
+            widths = widths + (kind to p)
+            if (kind == WidthKind.SHAPE) shapeLooks = shapeLooks.withLook(shapeKind) { it.copy(width = p.current) }
+        },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
         nibAngle = nibAngle, onNibAngle = { nibAngle = it },
         favouritePens = favouritePens, onFavouritePens = { favouritePens = it },
@@ -1971,9 +1983,17 @@ fun EditorScreen(
             tools.settingsAt = at
             tools.settingsFor = id
         },
-        shapeKind = shapeKind, onShapeKind = { shapeKind = it; recentShape = recentShape(it, recentShape) }, recentShape = recentShape,
-        shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
-        shapeFill = shapeFill, shapeBorder = shapeBorder, onShapeColours = { shapeFill = it.fill; shapeBorder = it.border },
+        shapeKind = shapeKind, onShapeKind = { shapeKind = it; recentShape = recentShape(it, recentShape, shapeLooks.pins) }, recentShape = recentShape,
+        shapeLineStyle = shapeLook.lineStyle, onShapeLineStyle = { s -> shapeLooks = shapeLooks.withLook(shapeKind) { it.copy(lineStyle = s) } },
+        shapeFill = shapeLook.fillArgb, shapeBorder = shapeLook.border,
+        onShapeColours = { sc -> shapeLooks = shapeLooks.withLook(shapeKind) { it.withColours(sc) } },
+        shapePins = shapeLooks.pins,
+        onShapePins = { next ->
+            shapeLooks = shapeLooks.withPins(next)
+            recentShape = recentAfterPins(shapeKind, recentShape, shapeLooks.pins)
+        },
+        shapeMemory = shapeLooks.memory,
+        onShapeMemory = { m -> shapeLooks = shapeLooks.withMemory(m) },
         textStyle = textStyle,
         onTextStyle = ::changeTextStyle,
         onTextChecklist = if (textEditing == null) null else ({
