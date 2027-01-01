@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         io.github.parthkinkar.openink.canvas.MeshCheck.start()
+        io.github.parthkinkar.openink.canvas.LiveInkCheck.start()
         PenButtonLog.init(this)
         enableEdgeToEdge()
         // Draw into the camera cutout area too, like full-screen reading/writing apps.
