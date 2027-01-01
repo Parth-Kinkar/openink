@@ -523,7 +523,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Fits the current page on screen (pages only; the infinite canvas has no pages). */
     open fun zoomToFitPage() {}
 
-    /** Pages: what's on the current page fills the screen's width, without the margins. Canvas: all ink and objects fit. */
+    /** Pages: the current page's width fills the screen width. Canvas: all ink and objects fit. */
     open fun zoomToFitContent() {}
 
     // ---- Double tap to zoom --------------------------------------------------------------------
@@ -598,7 +598,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return close
     }
 
-    /** The zoom at which a page's content was fitted to the width: scrolling keeps it there sideways. */
+    /** The zoom at which a page was fitted to the width: scrolling keeps it there sideways, also beside wider pages. */
     private var columnScale = 0f
     private var panDx = 0f
     private var panDy = 0f
@@ -9136,7 +9136,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val GLIDE_MS = 240L
         /** Closer than this to the whole page counts as there. */
         const val NEAR_ENOUGH_DP = 32
-        /** A sideways drag this long leaves a page's column. */
+        /** A sideways drag this long lets go of a page fitted to the width. */
         const val COLUMN_FREE_DP = 48
         /** The pen was over the page this recently: it still is. */
         const val PEN_HOVER_MS = 200L

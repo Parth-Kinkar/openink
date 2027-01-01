@@ -2,7 +2,6 @@ package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.canvas.FitZoom
 import io.github.parthkinkar.openink.canvas.PageDoubleTap
-import io.github.parthkinkar.openink.canvas.PdfEdges
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,20 +52,6 @@ class DoubleTapZoomTest {
         tap(1000); assertFalse(tap(1200, allowed = false))
     }
 
-    @Test fun columnLeavesTheMarginsOut() {
-        assertEquals(62f to 533f, FitZoom.column(72f, 523f, 595f))
-        assertEquals(0f to 595f, FitZoom.column(3f, 700f, 595f))
-        assertEquals(0f to 595f, FitZoom.column(5f, 5f, 595f))
-    }
-
-    @Test fun oneWordIsNotBlownUp() {
-        val (a, b) = FitZoom.column(20f, 60f, 600f)
-        assertEquals(0f, a, 0.01f)
-        assertEquals(270f, b, 0.01f)
-        val (c, d) = FitZoom.column(280f, 320f, 600f)
-        assertEquals(300f, (c + d) / 2, 0.01f)
-    }
-
     @Test fun zoomingKeepsOneSpotStill() {
         val from = floatArrayOf(1f, 0f, 0f)
         val to = floatArrayOf(4f, -300f, -600f) // the spot 100, 200 stays
@@ -77,22 +62,5 @@ class DoubleTapZoomTest {
         }
         assertEquals(2f, FitZoom.between(from, to, 0.5f)[0], 0.001f)
         assertEquals(50f, FitZoom.between(from, floatArrayOf(1f, 100f, 0f), 0.5f)[1], 0.01f)
-    }
-
-    private fun edges(paper: Int, ink: Int, x: IntRange, y: IntRange, extra: (Int, Int) -> Int? = { _, _ -> null }) =
-        PdfEdges.measure(200, 100) { r -> IntArray(200) { c -> extra(c, r) ?: if (c in x && r in y) ink else paper } }
-
-    @Test fun printedPartOfAPage() {
-        val black = 0xFF000000.toInt()
-        val white = 0xFFFFFFFF.toInt()
-        assertEquals(0.1f to 0.9f, edges(white, black, 20..179, 10..90))
-        // Nothing painted behind the text, and dark slides.
-        assertEquals(0.1f to 0.9f, edges(0, black, 20..179, 10..90))
-        assertEquals(0.1f to 0.9f, edges(0xFF101020.toInt(), white, 20..179, 10..90))
-        // One speck near the edge isn't content.
-        assertEquals(0.1f to 0.9f, edges(white, black, 20..179, 10..90) { c, r -> if (c == 2 && r == 5) black else null })
-        // Nor is paper that isn't quite even.
-        assertEquals(0.1f to 0.9f, edges(white, black, 20..179, 10..90) { c, _ -> if (c < 10) 0xFFF0F0F0.toInt() else null })
-        assertEquals(0f to 0f, edges(white, white, 0..1, 0..1))
     }
 }

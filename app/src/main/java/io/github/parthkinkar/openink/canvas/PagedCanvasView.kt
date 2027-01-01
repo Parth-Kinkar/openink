@@ -494,10 +494,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         if (i in pages.indices) glideTo { showPage(i) }
     }
 
-    /** Zooms so what's on the current page fills the screen's width, without the margins (an empty page: its whole width). */
+    /** Zooms so the current page's width fills the screen width, with no desk showing at the sides. */
     override fun zoomToFitContent() {
         val i = currentPageIndex()
-        if (i in pages.indices) glideTo { showColumn(i, null) }
+        if (i in pages.indices) glideTo { showWidth(i, null) }
     }
 
     private fun showPage(i: Int) {
@@ -505,32 +505,16 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         showRect(RectF(lefts[i], tops[i], lefts[i] + style.width, tops[i] + style.height))
     }
 
-    private fun showColumn(i: Int, atY: Float?) {
-        val width = pages[i].page.style.width
-        val (left, right) = contentEdges(pages[i])?.let { FitZoom.column(it.first, it.second, width) } ?: (0f to width)
-        fitWidth(lefts[i] + left, lefts[i] + right, atY)
+    private fun showWidth(i: Int, atY: Float?) {
+        fitWidth(lefts[i], lefts[i] + pages[i].page.style.width, atY)
         holdColumn()
     }
 
-    /** From where to where there's something on a page, sideways (page points); null: nothing, or its PDF isn't rendered yet. */
-    private fun contentEdges(state: PageState): Pair<Float, Float>? {
-        var left = Float.MAX_VALUE
-        var right = -Float.MAX_VALUE
-        fun add(a: Float, b: Float) { left = minOf(left, a); right = maxOf(right, b) }
-        if (state.page.imported != null) PdfEdges.of(assetsDir, state.page.pdf)?.let { (a, b) -> add(a * state.page.style.width, b * state.page.style.width) } ?: return null
-        if (!notesHidden) {
-            for (s in state.strokes) if (isLayerVisible(s)) s.shape.computeBoundingBox()?.let { add(it.xMin, it.xMax) }
-            val r = RectF()
-            for (e in state.elements) if (isLayerVisible(e)) { ElementGeometry.bounds(e, 0f, 0f, r); add(r.left, r.right) }
-        }
-        return if (right > left) left to right else null
-    }
-
-    /** The whole page, or its content when the whole page is shown already. */
+    /** The whole page, or its full width when the whole page is shown already. */
     override fun onDoubleTap(x: Float, y: Float) {
         if (pages.isEmpty()) return
         val i = pageIndexAt(toDocY(y))
-        if (isAt { showPage(i) }) glideTo { showColumn(i, y) } else glideTo { showPage(i) }
+        if (isAt { showPage(i) }) glideTo { showWidth(i, y) } else glideTo { showPage(i) }
     }
 
     /** Deletes the current page (never the last remaining one). Undoable. */

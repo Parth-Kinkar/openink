@@ -120,7 +120,7 @@ data class AppSettings(
     val ignoredLinks: Set<String> = emptySet(),
     /** Tapping the page with two or three fingers does [twoFingerTap] / [threeFingerTap]. */
     val fingerTaps: Boolean = true,
-    /** Two quick taps with a finger switch between the whole page and its content (while fingers scroll). */
+    /** Two quick taps with a finger switch between the whole page and its full width (while fingers scroll). */
     val doubleTapZoom: Boolean = true,
     val twoFingerTap: TapAction = TapAction.UNDO,
     val threeFingerTap: TapAction = TapAction.REDO,

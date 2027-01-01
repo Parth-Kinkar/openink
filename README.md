@@ -298,9 +298,8 @@ is about 47 MB; AI models are separate, optional downloads.
   colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
-- **Double tap to zoom**: two quick taps with a finger show the whole page, two more its writing and
-  text as wide as the screen, without the empty margins. On the infinite canvas: everything, then
-  100% where you tapped. Works while fingers only scroll ("Stylus only", or view-only)
+- **Double tap to zoom**: two quick taps with a finger show the whole page, two more make it as
+  wide as the screen. On the infinite canvas: everything, then 100% where you tapped. Works while fingers only scroll ("Stylus only", or view-only)
 - **Finger taps**: tap the page with two fingers to undo and with three to redo, or give them another
   job (last tool, eraser, night mode, nothing). Some tablets keep three-finger touches for their own
   gestures; switch those off in Android's settings to use them here
