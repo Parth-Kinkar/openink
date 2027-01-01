@@ -61,7 +61,7 @@ internal fun LibraryBar(vertical: Boolean, panelOpen: Boolean, onInsert: (Librar
     UnreadNote(app.elements)
     val copies by app.clipboard.entries.collectAsState()
     val items = remember(index, copies) { recentThings(index, copies).take(BAR_ITEMS) }
-    LibraryBar(items, vertical, panelOpen, onInsert, onDrop, onPanel) { item, modifier -> ElementThumb(item, modifier) }
+    LibraryBar(items, vertical, panelOpen, onInsert, onDrop, onPanel) { item, modifier, on -> ElementThumb(item, modifier, on) }
 }
 
 /** Says once that a part of the library couldn't be read. */
@@ -81,7 +81,8 @@ internal fun UnreadNote(library: ElementLibrary) {
 @Composable
 internal fun LibraryBar(
     items: List<LibraryItem>, vertical: Boolean, panelOpen: Boolean, onInsert: (LibraryItem) -> Unit, onDrop: (LibraryItem, Offset) -> Unit, onPanel: () -> Unit,
-    thumb: @Composable (LibraryItem, Modifier) -> Unit,
+    /** Draws a picture so that it's seen on that colour. */
+    thumb: @Composable (LibraryItem, Modifier, on: Color) -> Unit,
 ) {
     val c = Oi.colors
     val list = rememberLazyListState()
@@ -105,7 +106,7 @@ internal fun LibraryBar(
                 },
             ).alpha(if (dragged?.first?.id == item.id) 0.35f else 1f).hoverName(item.name).size(34.dp).clip(shape).background(elementPaper()).border(1.dp, c.outline, shape)
                 .clickable { onInsert(item) }.semantics { contentDescription = "Insert ${item.name}" },
-        ) { thumb(item, Modifier.fillMaxSize().padding(4.dp)) }
+        ) { thumb(item, Modifier.fillMaxSize().padding(4.dp), elementPaper()) }
     }
     val whole: @Composable () -> Unit = {
         Box(
@@ -136,7 +137,8 @@ internal fun LibraryBar(
             }
         }
     }
-    dragged?.let { (item, at) -> Dragged(at, bar.topLeft) { thumb(item, Modifier.size(80.dp)) } }
+    // Over the page, not on a tile: in its own ink, like the panel's.
+    dragged?.let { (item, at) -> Dragged(at, bar.topLeft) { thumb(item, Modifier.size(80.dp), Color.White) } }
     }
 }
 
