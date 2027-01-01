@@ -186,6 +186,8 @@ private fun HoverTapsSettings(settings: AppSettings, repo: SettingsRepository, l
         }
     }
     Section("Finger taps") {
+        SwitchRow("notebooks_double_tap", lit, "Double tap to zoom", "Two quick taps show the whole page, two more its content without the margins. Works while fingers scroll (Stylus only or view only).", settings.doubleTapZoom, repo::setDoubleTapZoom)
+        SettingsInsetRule()
         SwitchRow("notebooks_finger_taps", lit, "Tap with two or three fingers", "A quick tap on the page, without moving the fingers.", settings.fingerTaps, repo::setFingerTaps)
         if (settings.fingerTaps) {
             SettingsInsetRule()

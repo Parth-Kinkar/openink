@@ -51,7 +51,10 @@ class PdfPageSource(private val dir: File) : Closeable {
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val m = Matrix().apply { setTranslate(-r.left, -r.top); postScale(scale, scale) }
             page.render(bitmap, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            if (area == null) PdfTones.note(dir, bg, bitmap)
+            if (area == null) {
+                PdfTones.note(dir, bg, bitmap)
+                PdfEdges.note(dir, bg, bitmap)
+            }
             bitmap
         }
     }.getOrNull()

@@ -155,6 +155,7 @@ object Features {
 
         // ---- Moving around and reading
         Feature("Zoom", Topic.VIEW, "Pinch with two fingers. Tap the number in the page and zoom chip for presets.", "magnify, enlarge, fit page, fit width, zoom in, percent"),
+        Feature("Double tap to zoom", Topic.VIEW, "Tap the page twice with a finger: the whole page, then its content without the margins. Works with Stylus only on, and in view-only.", "fit page, fit content, crop margins, cut margins, whitespace, fit width, whole page, double-tap, quick zoom", set("notebooks_double_tap")),
         Feature("Lock the zoom", Topic.VIEW, "Tap the zoom number after scrolling, then Lock zoom.", "zoom changes, stop zooming, fixed zoom, accidental zoom"),
         Feature("Go to a page", Topic.VIEW, "Tap the page number after scrolling, or open the page manager.", "jump to page, page number, find page", at(Spot.PAGES)),
         Feature("Night mode", Topic.VIEW, "Shows paper, writing and PDFs dark. Your saved colours don't change.", "dark mode pdf, invert colors, dark page, reading at night, eyes, dark notes", at(Spot.NIGHT)),

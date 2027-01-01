@@ -1149,6 +1149,7 @@ fun EditorScreen(
         }
     }
     SideEffect {
+        surface.doubleTapZoom = settings.doubleTapZoom
         surface.fingerTapsOn = settings.fingerTaps && (settings.twoFingerTap != TapAction.NONE || settings.threeFingerTap != TapAction.NONE)
         surface.onFingersTapped = { fingers ->
             val action = if (fingers == 2) settings.twoFingerTap else settings.threeFingerTap
@@ -1718,6 +1719,13 @@ fun EditorScreen(
     ) else stockChrome
     LaunchedEffect(surface, chrome) {
         with(density) { surface.setChromeInsets(chrome.left.toPx(), chrome.top.toPx(), chrome.right.toPx(), chrome.bottom.toPx()) }
+    }
+    // The tool's own bar beside the toolbar (an open Pages bar has left room for it already).
+    val toolBarSpan = if (!viewOnly && !railInPane && (optionsOpen || elementsBar)) BarSpan else 0.dp
+    LaunchedEffect(surface, toolBarSpan, position, area.atLeft, area.atTop, area.atRight, area.atBottom) {
+        val px = with(density) { toolBarSpan.toPx() }
+        fun on(side: ToolbarPosition, touches: Boolean) = if (position == side && touches) px else 0f
+        surface.setToolBarInsets(on(ToolbarPosition.LEFT, area.atLeft), on(ToolbarPosition.TOP, area.atTop), on(ToolbarPosition.RIGHT, area.atRight), on(ToolbarPosition.BOTTOM, area.atBottom))
     }
     LaunchedEffect(surface, railDrawn) {
         railTracking[0] = railDrawn

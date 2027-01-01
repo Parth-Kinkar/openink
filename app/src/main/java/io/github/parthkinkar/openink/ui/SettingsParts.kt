@@ -59,7 +59,7 @@ enum class SettingsCategory(
     APPEARANCE("Appearance", "Theme, screen and night mode", SettingsCategoryGroup.APP_WRITING, Sym.Palette),
     TOOLBAR("Toolbar", "Where it sits and which tools it shows", SettingsCategoryGroup.APP_WRITING, Sym.Widgets),
     PEN_ERASER("Pen and eraser", "What the pen and the eraser do on the page", SettingsCategoryGroup.APP_WRITING, Sym.InkPen),
-    HOVER_TAPS("Hover and taps", "A pen held above the screen, and taps with several fingers", SettingsCategoryGroup.APP_WRITING, Sym.TouchApp),
+    HOVER_TAPS("Hover and taps", "A pen held above the screen, and finger taps", SettingsCategoryGroup.APP_WRITING, Sym.TouchApp),
     TABS_SCROLLING("Tabs and scrolling", "Moving between notebooks and through long ones", SettingsCategoryGroup.APP_WRITING, Sym.SwapVert),
     FONTS("Fonts", "Fonts for text boxes and tables", SettingsCategoryGroup.APP_WRITING, Sym.TextFields),
     HANDWRITING("Handwriting & search", "On-device handwriting index and PDF text search", SettingsCategoryGroup.APP_WRITING, Sym.Draw),

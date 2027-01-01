@@ -120,6 +120,8 @@ data class AppSettings(
     val ignoredLinks: Set<String> = emptySet(),
     /** Tapping the page with two or three fingers does [twoFingerTap] / [threeFingerTap]. */
     val fingerTaps: Boolean = true,
+    /** Two quick taps with a finger switch between the whole page and its content (while fingers scroll). */
+    val doubleTapZoom: Boolean = true,
     val twoFingerTap: TapAction = TapAction.UNDO,
     val threeFingerTap: TapAction = TapAction.REDO,
     /** The tablet doesn't dim or lock while a notebook is open. */
@@ -234,6 +236,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyHoldStraight = booleanPreferencesKey("hold_to_straighten")
     private val keyPenSmoothing = androidx.datastore.preferences.core.intPreferencesKey("pen_smoothing")
     private val keyIgnoredLinks = stringPreferencesKey("ignored_links")
+    private val keyDoubleTapZoom = booleanPreferencesKey("double_tap_zoom")
     private val keyFingerTaps = booleanPreferencesKey("finger_taps")
     private val keyTwoFingerTap = stringPreferencesKey("two_finger_tap")
     private val keyThreeFingerTap = stringPreferencesKey("three_finger_tap")
@@ -320,6 +323,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             penSmoothing = (this[keyPenSmoothing] ?: 0).coerceIn(0, 10),
             ignoredLinks = this[keyIgnoredLinks].orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
             fingerTaps = this[keyFingerTaps] ?: true,
+            doubleTapZoom = this[keyDoubleTapZoom] ?: true,
             twoFingerTap = TapAction.entries.firstOrNull { it.name == this[keyTwoFingerTap] } ?: TapAction.UNDO,
             threeFingerTap = TapAction.entries.firstOrNull { it.name == this[keyThreeFingerTap] } ?: TapAction.REDO,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
@@ -482,6 +486,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun ignoreLink(key: String) = save { it[keyIgnoredLinks] = (it[keyIgnoredLinks].orEmpty().split('\n').filter(String::isNotEmpty) + key).distinct().joinToString("\n") }
 
     fun clearIgnoredLinks() = save { it.remove(keyIgnoredLinks) }
+
+    fun setDoubleTapZoom(on: Boolean) = save { it[keyDoubleTapZoom] = on }
 
     fun setFingerTaps(on: Boolean) = save { it[keyFingerTaps] = on }
 

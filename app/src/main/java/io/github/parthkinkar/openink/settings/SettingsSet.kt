@@ -57,7 +57,7 @@ data class SettingsSet(
             "eraser_back_to_pen" to Kind.SWITCH, "eraser_grows" to Kind.SWITCH, "scribble_to_erase" to Kind.SWITCH,
             "pen_pressure" to Kind.SWITCH, "straight_highlighter" to Kind.SWITCH, "hold_to_straighten" to Kind.SWITCH,
             "pen_smoothing" to Kind.NUMBER,
-            "finger_taps" to Kind.SWITCH, "two_finger_tap" to Kind.TEXT, "three_finger_tap" to Kind.TEXT,
+            "double_tap_zoom" to Kind.SWITCH, "finger_taps" to Kind.SWITCH, "two_finger_tap" to Kind.TEXT, "three_finger_tap" to Kind.TEXT,
             "hover_previews" to Kind.SWITCH, "hover_dot" to Kind.SWITCH, "hover_tools" to Kind.SWITCH,
             "hover_notebooks" to Kind.SWITCH, "hover_delay_ms" to Kind.NUMBER,
             "notebook_tabs" to Kind.SWITCH, "fast_scroll" to Kind.SWITCH, "fast_scroll_left" to Kind.SWITCH,
