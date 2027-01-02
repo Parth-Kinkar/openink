@@ -79,6 +79,6 @@ internal fun dropBefore(x: Float, spots: List<Pair<String, Float>>): String? = s
 internal val LeftBarStandard = BarLayout(listOf("stylus", "pages", "search", "summarize", "settings", "switch"), emptyList())
 internal val RightBarStandard = BarLayout(
     listOf("focus", "record", "night", "view"),
-    listOf("split", "hidenotes", "marks", "tasks", "related", "layers", "export", "original", "template", "savetemplate", "fold", "unfold", "clear", "deletepage"),
+    listOf("split", "hidenotes", "marks", "tasks", "related", "layers", "export", "original", "template", "resize", "savetemplate", "fold", "unfold", "clear", "deletepage"),
 )
 internal val ToolBarStandard = BarLayout(listOf("undo", "redo") + ToolId.entries.map { it.name }, emptyList())

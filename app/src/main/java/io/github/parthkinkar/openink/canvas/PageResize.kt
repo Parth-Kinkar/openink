@@ -8,6 +8,18 @@ import kotlin.math.ceil
 import kotlin.math.round
 import kotlin.math.roundToInt
 
+/**
+ * What a resize made of each stroke and object. Undo steps before and after it look for the very
+ * ones they know, so undoing and redoing the resize swaps them rather than making new ones.
+ */
+internal class ResizePairs<T : Any>(pairs: List<Pair<T, T>>) {
+    private val after = java.util.IdentityHashMap<T, T>().apply { pairs.forEach { (old, new) -> put(old, new) } }
+    private val before = java.util.IdentityHashMap<T, T>().apply { pairs.forEach { (old, new) -> put(new, old) } }
+
+    /** [item] as it was before the resize ([back]) or is after it; null if it wasn't there then. */
+    fun other(item: T, back: Boolean): T? = (if (back) before else after)[item]
+}
+
 /** Signed edge deltas, in document points. Existing ink is translated, never scaled. */
 object PageResize {
     // The existing custom-paper size limits in PageStyleEditor (50–600 mm).

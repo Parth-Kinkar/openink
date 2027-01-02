@@ -156,4 +156,20 @@ class PageResizeTest {
             assertEquals(e,PageResizeContent.translate(moved,-24f,-48f))
         }
     }
+
+    /** Equal but not the same, like two strokes drawn over each other. */
+    private class Mark(val name: String) { override fun equals(other: Any?) = other is Mark; override fun hashCode() = 1 }
+
+    @Test fun undoFindsTheVeryOnesFromBeforeInAnyOrder() {
+        val old = listOf(Mark("a"), Mark("b"), Mark("c"))
+        val new = listOf(Mark("A"), Mark("B"), Mark("C"))
+        val pairs = io.github.parthkinkar.openink.canvas.ResizePairs(old.zip(new))
+        // Deleting A and undoing that put it back at the end.
+        val back = listOf(new[1], new[2], new[0]).map { pairs.other(it, back = true) }
+        assertEquals(listOf("b", "c", "a"), back.map { it?.name })
+        assertTrue(back[2] === old[0])
+        assertTrue(pairs.other(old[0], back = false) === new[0])
+        // What came later isn't known: it's moved instead.
+        assertEquals(null, pairs.other(Mark("later"), back = true))
+    }
 }

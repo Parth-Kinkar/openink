@@ -2189,7 +2189,7 @@ fun EditorScreen(
             onExport = { showExport = true },
             layout = tools.bar(EditorBar.RIGHT),
             original = originalPdfHint(notebookId, onePdf = remember(loaded) { (surface as? PagedCanvasView)?.pdfCount() == 1 }), onOriginal = { showOriginal = true },
-            pageActions = pageItems(surface, onTemplate = { templateFor = null; showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }),
+            pageActions = pageItems(surface, onTemplate = { templateFor = null; showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onResize = { id -> commitTyping(); (surface as? PagedCanvasView)?.editFromPagesBar { resizeFor = id } }, onConfirm = { commitTyping(); pageConfirm = it }),
             pageCaption = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "PAGE ${p.currentPageIndex() + 1} OF ${p.pageCount()}" } } ?: "CANVAS",
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },

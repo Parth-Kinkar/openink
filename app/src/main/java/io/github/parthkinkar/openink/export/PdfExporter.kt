@@ -364,7 +364,7 @@ object PdfExporter {
             val like = note?.style ?: notes?.pages?.firstOrNull()?.style ?: main
             val scale = main.height / like.height
             val width = main.width + if (beside) like.width * scale else 0f
-            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(ceil(width).toInt(), ceil(main.height).toInt(), i + 1).create())
+            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(width.toInt(), main.height.toInt(), i + 1).create())
             val canvas = outPage.canvas
             if (beside) canvas.drawColor(Color.WHITE)
             if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages, layers, linked)

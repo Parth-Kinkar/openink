@@ -18,7 +18,7 @@ enum class Topic(val label: String) {
 
 /** A place in the notebook a feature can be shown at. */
 enum class Spot {
-    TEMPLATE, SAVE_TEMPLATE, EXPORT, PAGES, SEARCH, SUMMARIZE, SWITCH, STYLUS_ONLY, NIGHT, VIEW_ONLY,
+    TEMPLATE, RESIZE_PAGE, SAVE_TEMPLATE, EXPORT, PAGES, SEARCH, SUMMARIZE, SWITCH, STYLUS_ONLY, NIGHT, VIEW_ONLY,
     SIDE_BY_SIDE, HIDE_NOTES, MARKS, TASKS, RELATED, RECORD, FOCUS, FOLD, CLEAR, SLIM_PAGES,
 }
 
@@ -132,6 +132,7 @@ object Features {
         Feature("Page templates", Topic.PAGES, "Ruled, grid, dotted, Cornell, planners, music and more.", "lined paper, lines, grid, squared, graph paper, dots, cornell, planner, calendar, music sheet, isometric, background, blank", at(Spot.TEMPLATE)),
         Feature("Line spacing", Topic.PAGES, "Sliders in the page template set the spacing and the width of the lines.", "wider lines, line height, density, grid size, narrow ruled, college ruled", at(Spot.TEMPLATE)),
         Feature("Page size", Topic.PAGES, "A3 to A7, B5, Letter, your screen's shape or your own size, in the page template.", "a4, a5, letter, landscape page, portrait page, custom size, full screen page, orientation", at(Spot.TEMPLATE)),
+        Feature("Resize a page", Topic.PAGES, "Pull a page's edges to get more space around what you wrote.", "page margin, more space, enlarge page, extend page, bigger page, add margin, expand page, longer page, wider page, crop page", at(Spot.RESIZE_PAGE)),
         Feature("My templates", Topic.PAGES, "Make one from a page you wrote, a picture or a PDF page.", "own template, custom template, import template, save page as template, reuse page", at(Spot.SAVE_TEMPLATE)),
         Feature("Add a page", Topic.PAGES, "Pull up at the end of the last page, or tap Pages, then Add page.", "new page, insert page, more pages, next page, blank page", at(Spot.SLIM_PAGES)),
         Feature("Move, copy or delete pages", Topic.PAGES, "In the page manager: hold a page to drag it, or use its ⋮ menu.", "reorder pages, rearrange, duplicate page, delete page, sort pages, page organizer, thumbnails", at(Spot.PAGES)),

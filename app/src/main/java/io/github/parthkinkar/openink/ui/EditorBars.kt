@@ -269,9 +269,13 @@ private const val LISTS = 2
 private const val PAGE = 3
 
 /** What can be done to the page on screen, or to the canvas. [onConfirm] asks first ([PageConfirmDialog]). */
-internal fun pageItems(surface: InkSurfaceView, onTemplate: () -> Unit, onSaveTemplate: (pageId: String) -> Unit, onConfirm: (PageConfirm) -> Unit): List<BarItem> = buildList {
+internal fun pageItems(surface: InkSurfaceView, onTemplate: () -> Unit, onSaveTemplate: (pageId: String) -> Unit, onResize: (pageId: String) -> Unit, onConfirm: (PageConfirm) -> Unit): List<BarItem> = buildList {
     val paged = surface as? PagedCanvasView
     add(barItem("template", Sym.Palette, if (paged != null) "Page template" else "Canvas template", sub = if (paged != null) "Size, paper colour, lines" else "Paper colour, lines", group = PAGE, onClick = onTemplate))
+    // Asked when the panel opens: not on PDF pages and layouts such as planners, whose paper can't grow yet.
+    if (paged != null) add(BarItem("resize", "Resize page", group = PAGE,
+        live = { if (paged.currentPageId()?.let(paged::canResizePage) == true) "More space at its edges" else null },
+        onClick = { paged.currentPageId()?.takeIf(paged::canResizePage)?.let(onResize) }) { SymIcon(Sym.CropFree, size = 20.dp, tint = it) })
     if (paged != null) add(barItem("savetemplate", Sym.NoteAdd, "Save page as template", sub = "Reuse it for other pages", group = PAGE) { paged.currentPageId()?.let(onSaveTemplate) })
     fun sticky(id: String, label: String, fold: Boolean, live: () -> String?) =
         BarItem(id, label, live = live, group = PAGE, onClick = { surface.foldAllStickies(fold) }) { SymIcon(Sym.StickyNote2, size = 20.dp, tint = it, filled = fold) }

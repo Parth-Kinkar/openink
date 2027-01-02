@@ -75,6 +75,7 @@ internal object Spotlight {
             Spot.RELATED -> Cluster.MORE to listOf("Related notes")
             Spot.EXPORT -> Cluster.MORE to listOf("Export")
             Spot.TEMPLATE -> Cluster.MORE to listOf("Page template", "Canvas template")
+            Spot.RESIZE_PAGE -> Cluster.MORE to listOf("Resize page")
             Spot.SAVE_TEMPLATE -> Cluster.MORE to listOf("Save page as template")
             Spot.FOLD -> Cluster.MORE to listOf("Fold all sticky notes", "Open all sticky notes")
             Spot.CLEAR -> Cluster.MORE to listOf("Clear page", "Clear canvas")

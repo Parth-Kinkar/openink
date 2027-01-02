@@ -856,95 +856,70 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return first
     }
 
-    private data class ResizeSnapshot(val state: PageState, val page: Page, val strokes: List<Stroke>, val elements: List<Element>) {
-        fun stillCurrent() = state.filled && PageResize.sameGeometry(state.page,page) && state.strokes == strokes && state.elements == elements
-    }
-
-    /** Commit all translated objects and native strokes only after every conversion has succeeded.
-     * A structural undo keeps raw list ordering and lock/layer metadata, including hidden ink. */
+    /**
+     * Moves the page's edges. Everything is converted first, so a stroke that can't be moved
+     * changes nothing. One undo step: undoing it moves back what is on the page by then, in
+     * whatever order other undo steps left it ([ResizePairs]).
+     */
     fun applyPageResize(pageId: String, left: Float, top: Float, right: Float, bottom: Float): Boolean {
         if (!canResizePage(pageId) || !preparePageResize()) return false
-        val plan = planPageResize(pageId,left,top,right,bottom)?.takeIf { it.valid && it.changed } ?: return false
+        val plan = planPageResize(pageId, left, top, right, bottom)?.takeIf { it.valid && it.changed } ?: return false
         val state = pages.firstOrNull { it.page.id == pageId } ?: return false
         val dx = plan.left
         val dy = plan.top
-        val before = mutableListOf<ResizeSnapshot>()
-        val after = mutableListOf<ResizeSnapshot>()
-        for (p in pages) {
-            if (!p.filled) continue
-            val target = p === state
-            val translatedElements = p.elements.map { old ->
-                var e = if (target) PageResizeContent.translate(old,dx,dy) else old
-                if (e is StickyElement && (dx != 0f || dy != 0f)) {
-                    val sticky = e as StickyElement
-                    val link = sticky.link
-                    if (link != null && link.region == pageId) e = sticky.copy(link = link.copy(boxes = link.boxes.map {
-                        LinkBox(it.left+dx,it.top+dy,it.right+dx,it.bottom+dy)
-                    }))
-                }
-                e
-            }
-            if (target || translatedElements != p.elements) {
-                val translatedStrokes = if (target && (dx != 0f || dy != 0f))
-                    p.strokes.map { PageResizeContent.translate(it,dx,dy) ?: return false } else p.strokes.toList()
-                before += ResizeSnapshot(p,p.page,p.strokes.toList(),p.elements.toList())
-                after += ResizeSnapshot(p,if (target) p.page.copy(style=plan.styleOf(p.page.style),topOffset=p.page.topOffset+dy) else p.page,
-                    translatedStrokes,translatedElements)
-            }
+        val before = state.page
+        val after = before.copy(style = plan.styleOf(before.style), topOffset = before.topOffset + dy)
+        fun moved(s: Stroke, back: Boolean) = if (back) PageResizeContent.translate(s, -dx, -dy) else PageResizeContent.translate(s, dx, dy)
+        /** An object of page [on]; a note on any page can be linked to a passage of this one. */
+        fun moved(on: PageState, old: Element, back: Boolean): Element {
+            val x = if (back) -dx else dx
+            val y = if (back) -dy else dy
+            if (x == 0f && y == 0f) return old
+            val e = if (on === state) PageResizeContent.translate(old, x, y) else old
+            val link = (e as? StickyElement)?.link?.takeIf { it.region == pageId } ?: return e
+            return e.copy(link = link.copy(boxes = link.boxes.map { LinkBox(it.left + x, it.top + y, it.right + x, it.bottom + y) }))
         }
-        if (before.isEmpty() || before.any { !it.stillCurrent() }) return false
-        fun update(snapshot: List<ResizeSnapshot>, shiftX: Float, shiftY: Float) {
+        val ink = ResizePairs(state.strokes.map { it to (moved(it, back = false) ?: return false) })
+        val objects = ResizePairs(pages.filter { it.filled }.flatMap { p -> p.elements.map { it to moved(p, it, back = false) } })
+
+        fun step(back: Boolean) {
             val viewport = currentView(false)
-            val previousStyle = state.page.style
-            val nextStyle = snapshot.first { it.state === state }.page.style
-            val contentChanged = mutableListOf<String>()
-            snapshot.forEach { value ->
-                val p = value.state
-                p.page = PageResize.restoreStyle(p.page,value.page)
-                if (p.strokes != value.strokes || p.elements != value.elements) {
-                    p.strokes.clear(); p.strokes.addAll(value.strokes)
-                    p.elements.clear(); p.elements.addAll(value.elements)
-                    contentChanged += value.page.id
-                }
+            val from = state.page.style
+            val to = if (back) before else after
+            state.page = PageResize.restoreStyle(state.page, to)
+            if (dx != 0f || dy != 0f) for (p in pages) {
+                if (!p.filled) continue
+                val elements = p.elements.map { objects.other(it, back) ?: moved(p, it, back) }
+                val strokes = if (p === state) p.strokes.map { ink.other(it, back) ?: moved(it, back) ?: it } else p.strokes
+                if (p !== state && elements == p.elements) continue
+                if (p === state) { p.strokes.clear(); p.strokes.addAll(strokes) }
+                p.elements.clear(); p.elements.addAll(elements)
+                markModified(p.page.id)
             }
-            contentChanged.forEach(::markModified)
             structureChanged()
+            val x = if (back) -dx else dx
+            val y = if (back) -dy else dy
             viewport?.let { view ->
                 restoreView(if (view.regionKey == pageId) view.copy(
-                    x = PageResize.shiftedViewCoordinate(view.x,shiftX,previousStyle.width,nextStyle.width),
-                    y = PageResize.shiftedViewCoordinate(view.y,shiftY,previousStyle.height,nextStyle.height),
+                    x = PageResize.shiftedViewCoordinate(view.x, x, from.width, to.style.width),
+                    y = PageResize.shiftedViewCoordinate(view.y, y, from.height, to.style.height),
                 ) else view)
             }
             redraw()
-        }
-        fun shiftPlaces(shiftX: Float, shiftY: Float) {
-            // A local remembered-place write must not strand the page edit outside Undo.
-            runCatching { onPageResized(pageId,shiftX,shiftY) }.onFailure {
-                android.widget.Toast.makeText(context,"Page resized, but a remembered position could not be updated.",android.widget.Toast.LENGTH_LONG).show()
+            // A remembered place that can't be written must not keep the resize out of Undo.
+            runCatching { onPageResized(pageId, x, y) }.onFailure {
+                android.widget.Toast.makeText(context, "Page resized, but a remembered position could not be updated.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
-        update(after,dx,dy)
         recordStructure(object : StructureUndo {
-            private var blocked: String? = null
-            override fun blockedReason() = blocked
-            override fun canApply(reverse: Boolean): Boolean {
-                blocked = null
-                val expected = if (reverse) after else before
-                if (expected.any { it.state !in pages || !it.stillCurrent() }) {
-                    blocked = "Page content changed; this resize cannot be safely undone or redone."
-                    return false
-                }
-                val sign = if (reverse) -1f else 1f
-                if (dx != 0f || dy != 0f || plan.right*sign < 0f || plan.bottom*sign < 0f) {
-                    blocked = runCatching { resizeContentError() }.getOrElse { "Could not verify saved page content." }
-                    if (blocked != null) return false
-                }
-                return true
-            }
-            override fun undo() { update(before,-dx,-dy); shiftPlaces(-dx,-dy) }
-            override fun redo() { update(after,dx,dy); shiftPlaces(dx,dy) }
+            override fun blockedReason() = "This page changed, so its size can't be changed back."
+            override fun canApply(reverse: Boolean) = state in pages && state.filled &&
+                PageResize.sameGeometry(state.page, if (reverse) after else before) &&
+                state.strokes.all { ink.other(it, reverse) != null || moved(it, reverse) != null }
+            override fun undo() = step(back = true)
+            override fun redo() = step(back = false)
         })
-        shiftPlaces(dx,dy)
+        step(back = false)
         return true
     }
 

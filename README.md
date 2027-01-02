@@ -173,6 +173,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Import a PDF into your notes**: add the slides or a worksheet to a notebook you're already writing in. Tap
   Import PDF in the page organizer, or in the ⋮ menu of any page. Take the whole PDF or only some pages, put them
   after any page, and undo it in one step. Several PDFs at once work too
+- **Resize a page**: run out of space? Pull the edges of a blank, ruled, grid or dotted page to get more room
+  around what you wrote. Nothing is scaled, your writing stays on its lines, and a page never gets so small that
+  it cuts something off. In the ⋯ menu, or the ⋮ menu of any page
 - **Tabs**: every notebook you open gets a tab at the top. Switch with a tap; the one you came from is
   back at once, with its undo steps. Two notes side by side share a tab with both names. Up to 10, still
   there after a restart. Drag to reorder, or hold a tab to close the others, open it beside this one or
