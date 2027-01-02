@@ -7522,9 +7522,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var hoverDot = true
         set(value) { field = value; if (!value) hoverDotLayer.hide() }
 
+    /** Where the dot goes: the pen's place, steadied where it's almost out of range. */
+    private val hoverSteady = HoverSteady(density)
+
+    private fun steadyHover(event: MotionEvent) {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) return
+        for (i in 0 until event.historySize) hoverSteady.add(event.getHistoricalEventTime(i), event.getHistoricalX(i), event.getHistoricalY(i))
+        hoverSteady.add(event.eventTime, event.x, event.y)
+    }
+
     private fun watchHoverDot(event: MotionEvent) {
-        val x = event.x
-        val y = event.y
+        val x = hoverSteady.x
+        val y = hoverSteady.y
         val erases = tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         if (!hoverDot || !::brush.isInitialized || viewOnly || crop != null || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) { hoverDotLayer.hide(); return }
         if (erases) { hoverDotLayer.showEraser(x, y, eraserSize.radiusDp * density); return }
@@ -7562,10 +7571,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 watchLinkHover(event)
                 watchPassageHover(event)
             }
+            steadyHover(event)
             watchHoverDot(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
-                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(event.x), toDocY(event.y))
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(hoverSteady.x), toDocY(hoverSteady.y))
                 MotionEvent.ACTION_HOVER_EXIT -> laserLayer.hoverEnd()
             }
         }
