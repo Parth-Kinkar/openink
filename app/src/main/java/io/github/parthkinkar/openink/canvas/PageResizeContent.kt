@@ -115,6 +115,7 @@ internal object PageResizeContent {
             is PdfPageElement -> e.copy(cx=x,cy=y)
             is TaskMarkElement -> e.copy(cx=x,cy=y)
             is LinkMarkElement -> e.copy(cx=x,cy=y)
+            is RecordingMarkElement -> e.copy(cx=x,cy=y)
         }
     }
 }

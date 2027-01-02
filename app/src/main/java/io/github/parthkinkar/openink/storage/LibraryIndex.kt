@@ -4,6 +4,7 @@ import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.PdfPageElement
+import io.github.parthkinkar.openink.model.RecordingMarkElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TaskMarkElement
@@ -218,10 +219,10 @@ data class LibraryIndex(
 object LibraryClean {
     /**
      * Without what only makes sense in the notebook it was in: links to pages and notebooks (web and
-     * email links stay), ticks of tasks, and what a sticky note is about.
+     * email links stay), ticks of tasks, placed recordings, and what a sticky note is about.
      */
     fun elements(elements: List<Element>): List<Element> {
-        val kept = elements.filterNot { it is TaskMarkElement || it is LinkMarkElement && it.url == null }
+        val kept = elements.filterNot { it is TaskMarkElement || it is RecordingMarkElement || it is LinkMarkElement && it.url == null }
         val ids = kept.map { it.id }.toSet()
         return kept.map { e ->
             when (e) {

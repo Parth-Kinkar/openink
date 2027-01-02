@@ -133,11 +133,16 @@ private fun justMarked(live: RecordingManager.Live): Boolean {
     return n > seen
 }
 
+/** A recording about to get a name. [fresh]: it was just made. [fromCard]: the card comes back after. */
+internal class Naming(val notebookId: String, val recording: Recording, val fresh: Boolean = false, val fromCard: Boolean = false)
+
 /** What the recordings card asks the user (its dialogs outlive the card). */
 @Stable
 internal class RecordingsState {
     var open by mutableStateOf(false)
-    var renaming by mutableStateOf<Recording?>(null)
+    var renaming by mutableStateOf<Naming?>(null)
+    /** Waits for the tap that says where it goes on the page. */
+    var placing by mutableStateOf<Recording?>(null)
     var deleting by mutableStateOf<Recording?>(null)
     var problem by mutableStateOf<String?>(null)
     var micRefused by mutableStateOf(false)
@@ -154,7 +159,6 @@ internal fun RecordingsCard(state: RecordingsState, notebookId: String, viewOnly
     val lists by audio.lists.collectAsState()
     val player by audio.player.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(notebookId) { audio.reload(notebookId) }
 
     fun begin() {
         state.micRefused = false
@@ -184,7 +188,7 @@ internal fun RecordingsCard(state: RecordingsState, notebookId: String, viewOnly
                     val about = if (elsewhere != null) "In \"$elsewhere\"" else "Writing is linked"
                     Text(about + bookmarkCount(now.bookmarks.size), style = aiText(12f), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                DlgButton("Stop", { audio.stop() }, DlgKind.Danger, sym = Sym.Stop, height = 40.dp)
+                DlgButton("Stop", { audio.stop { state.open = false; state.renaming = Naming(now.notebookId, it, fresh = true) } }, DlgKind.Danger, sym = Sym.Stop, height = 40.dp)
               }
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (now.paused) DlgButton("Resume", { audio.resumeRecording() }, DlgKind.Secondary, Modifier.weight(1f), sym = Sym.Mic, height = 40.dp)
@@ -222,22 +226,49 @@ internal fun RecordingsCard(state: RecordingsState, notebookId: String, viewOnly
                         if (audio.open(notebookId, item.recording)) state.open = false
                         else state.problem = "This recording can't be played."
                     },
+                    onPlace = if (viewOnly) null else ({ state.open = false; state.placing = item.recording }),
                     onShare = { scope.launch { shareRecording(context, app, notebookId, item.recording) } },
-                    onRename = { state.open = false; state.renaming = item.recording },
+                    onRename = { state.open = false; state.renaming = Naming(notebookId, item.recording, fromCard = true) },
                     onDelete = { state.open = false; state.deleting = item.recording },
                 )
             }
         }
     }
 
-    state.renaming?.let { rec ->
-        RenameDialog2("Rename recording", rec.name, { name -> audio.rename(notebookId, rec.id, name); state.renaming = null; state.open = true }, { state.renaming = null })
-    }
     state.deleting?.let { rec ->
         DeleteDialog2(
             "Delete \"${rec.name}\"?", "${InkPlayback.clock(rec.durationMs)} of sound will be gone for good. Your writing stays.",
             onDelete = { audio.delete(notebookId, rec); state.deleting = null }, onDismiss = { state.deleting = null },
         )
+    }
+}
+
+/** Asks for a recording's name: after Stop, or to change it. */
+@Composable
+internal fun RecordingNameDialog(state: RecordingsState) {
+    val audio = (LocalContext.current.applicationContext as OpeninkApp).recordings
+    val asked = state.renaming ?: return
+    val rec = asked.recording
+    RenameDialog2(
+        if (asked.fresh) "Name this recording" else "Rename recording", rec.name,
+        { name -> if (name != rec.name) audio.rename(asked.notebookId, rec.id, name); state.renaming = null; if (asked.fromCard) state.open = true },
+        { state.renaming = null },
+        confirmLabel = if (asked.fresh) "Save" else "Rename", cancelLabel = if (asked.fresh) "Keep \"${rec.name}\"" else "Cancel",
+    )
+}
+
+/** The menu of a recording that's held on the page. [gone]: it was deleted, so all that's left is to remove it. */
+@Composable
+internal fun RecordingMarkMenu(name: String, gone: Boolean, onPlay: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
+    FloatingSurface(18.dp, Modifier.width(240.dp)) {
+        Column(Modifier.padding(6.dp)) {
+            Text(name, style = aiText(13f, FontWeight.SemiBold), color = Oi.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            if (!gone) {
+                OiMenuItem("Play", Sym.PlayArrow, onPlay)
+                OiMenuItem("Rename", Sym.Edit, onRename)
+            }
+            OiMenuItem("Remove from page", Sym.Close, onRemove)
+        }
     }
 }
 
@@ -249,7 +280,7 @@ private fun key2(id: String, content: @Composable () -> Unit) = androidx.compose
 @Composable
 private fun RecordingRow(
     item: RecordingManager.Item, playing: Boolean, canPlay: Boolean,
-    onPlay: () -> Unit, onShare: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+    onPlay: () -> Unit, onPlace: (() -> Unit)?, onShare: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
 ) {
     val c = Oi.colors
     val rec = item.recording
@@ -268,6 +299,7 @@ private fun RecordingRow(
             Text(if (item.here) "${InkPlayback.clock(rec.durationMs)} · $date" else "The sound isn't on this tablet", style = aiText(12f), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         ContextMenuButton("More for ${rec.name}", null, width = 200.dp, icon = { SymIcon(Sym.MoreVert, size = 20.dp, tint = it) }) { close ->
+            if (onPlace != null) OiMenuItem("Place on page", Sym.TouchApp, { close(); onPlace() })
             if (item.here) OiMenuItem("Share", Sym.Share, { close(); onShare() })
             OiMenuItem("Rename", Sym.Edit, { close(); onRename() })
             OiMenuItem("Delete", Sym.Delete, { close(); onDelete() }, danger = true)
@@ -281,7 +313,7 @@ private fun RecordingRow(
  * writing of later moments pale and follows along. In a narrow place the slider has its own row.
  */
 @Composable
-internal fun RecordingPlayerBar(surface: InkSurfaceView, notebookId: String, modifier: Modifier = Modifier) {
+internal fun RecordingPlayerBar(surface: InkSurfaceView, notebookId: String, onRename: (Recording) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val audio = app.recordings
@@ -323,6 +355,16 @@ internal fun RecordingPlayerBar(surface: InkSurfaceView, notebookId: String, mod
         ContextSymButton(Sym.Replay10, "10 seconds back") { surface.followPlayback(); audio.skip(-InkPlayback.SKIP_MS) }
         ContextSymButton(Sym.Forward10, "10 seconds forward") { surface.followPlayback(); audio.skip(InkPlayback.SKIP_MS) }
     }
+    // Its name, above the slider: a tap renames it.
+    val title: @Composable () -> Unit = {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { onRename(rec) }.semantics { contentDescription = "Rename ${rec.name}" }.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(rec.name, style = aiText(13f, FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            SymIcon(Sym.Edit, size = 14.dp, tint = c.textMuted)
+        }
+    }
     val track: @Composable RowScope.() -> Unit = {
         Text(InkPlayback.clock(at), style = Tabular, color = c.text, maxLines = 1, modifier = Modifier.padding(start = 6.dp, end = 10.dp))
         val total = rec.durationMs.coerceAtLeast(1)
@@ -354,6 +396,7 @@ internal fun RecordingPlayerBar(surface: InkSurfaceView, notebookId: String, mod
         val narrow = maxWidth < 660.dp
         FloatingSurface(28.dp) {
             if (narrow) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                title()
                 Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) { track() }
                 Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     playButton()
@@ -361,12 +404,15 @@ internal fun RecordingPlayerBar(surface: InkSurfaceView, notebookId: String, mod
                     more()
                 }
             } else Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 playButton()
-                track()
+                Column(Modifier.weight(1f)) {
+                    title()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { track() }
+                }
                 ContextDivider()
                 more()
             }

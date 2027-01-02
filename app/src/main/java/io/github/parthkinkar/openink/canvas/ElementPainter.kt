@@ -140,6 +140,7 @@ object ElementPainter {
             is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
             is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
+            is io.github.parthkinkar.openink.model.RecordingMarkElement -> RecordingMarks.draw(canvas, e)
         }
         canvas.restoreToCount(save)
     }

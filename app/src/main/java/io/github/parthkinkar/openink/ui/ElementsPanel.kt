@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.model.LinkMarkElement
+import io.github.parthkinkar.openink.model.RecordingMarkElement
 import io.github.parthkinkar.openink.model.TaskMarkElement
 import io.github.parthkinkar.openink.storage.BuiltInElements
 import io.github.parthkinkar.openink.storage.ClipContent
@@ -603,8 +604,8 @@ internal fun SaveToLibraryDialog(
         }
         if (pack == null) OiTextField(newPack, { newPack = it }, placeholder = "Name of the new pack", onDone = ::save)
         OiTextField(tags, { tags = it }, placeholder = "Tags, like exam, biology", onDone = ::save)
-        val leaves = content.elements.any { it is LinkMarkElement && it.url == null || it is TaskMarkElement }
-        if (leaves) Text("Links to pages and notebooks, and task ticks, stay behind.", style = OiType.Meta, color = c.textMuted)
+        val leaves = content.elements.any { it is LinkMarkElement && it.url == null || it is TaskMarkElement || it is RecordingMarkElement }
+        if (leaves) Text("Links to pages and notebooks, task ticks and recordings stay behind.", style = OiType.Meta, color = c.textMuted)
         if (locked) Text("This notebook is locked, but the library isn't: what you save can be seen without unlocking.", style = OiType.Meta, color = c.danger)
         OiDialogActions {
             OiButton("Cancel", onDismiss, kind = OiButtonKind.Secondary)

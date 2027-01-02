@@ -111,6 +111,7 @@ object ElementCodec {
                 }
             is PdfPageElement -> o.put("type", "pdfPage").put("asset", e.asset).put("page", e.pageIndex)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> o.put("type", "taskMark").put("task", e.taskId).put("mark", e.markSize.toDouble())
+            is io.github.parthkinkar.openink.model.RecordingMarkElement -> o.put("type", "recording").put("recording", e.recordingId).put("name", e.name).put("ms", e.durationMs)
             is io.github.parthkinkar.openink.model.LinkMarkElement -> o.put("type", LINK_MARK).put("target", e.targetNotebookId).put("targetPage", e.targetPageId).put("mark", e.markSize.toDouble()).apply {
                 e.targetY?.let { put("targetY", it.toDouble()) }
                 if (e.targetPageId != null && e.targetY != null && e.url == null && e.targetPageTopOffset != 0f && e.targetPageTopOffset.isFinite())
@@ -241,6 +242,7 @@ object ElementCodec {
             }
             "pdfPage" -> PdfPageElement(id, cx, cy, w, h, rot, o.getString("asset"), o.optInt("page"))
             "taskMark" -> io.github.parthkinkar.openink.model.TaskMarkElement(id, cx, cy, w, h, rot, o.getString("task"), o.optDouble("mark", 14.0).toFloat())
+            "recording" -> io.github.parthkinkar.openink.model.RecordingMarkElement(id, cx, cy, w, h, rot, o.getString("recording"), o.optString("name"), o.optLong("ms"))
             LINK_MARK -> io.github.parthkinkar.openink.model.LinkMarkElement(id, cx, cy, w, h, rot, o.getString("target"), if (o.isNull("targetPage")) null else o.getString("targetPage"), o.optDouble("mark", 14.0).toFloat(), if (o.has("targetY")) o.getDouble("targetY").toFloat() else null,
                 url = o.optString("url").ifEmpty { null }, targetX = if (o.has("targetX")) o.getDouble("targetX").toFloat() else null,
                 targetZoom = if (o.has("targetZoom")) o.getDouble("targetZoom").toFloat() else null,

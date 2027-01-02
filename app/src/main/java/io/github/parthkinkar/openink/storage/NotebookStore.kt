@@ -16,6 +16,7 @@ import io.github.parthkinkar.openink.canvas.InkLayerBlock
 import io.github.parthkinkar.openink.canvas.InkLinkBlock
 import io.github.parthkinkar.openink.canvas.InkLockBlock
 import io.github.parthkinkar.openink.canvas.InkMarks
+import io.github.parthkinkar.openink.canvas.RecordingMarks
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageSource
@@ -23,6 +24,7 @@ import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.model.PdfBackground
 import io.github.parthkinkar.openink.model.PaperSize
+import io.github.parthkinkar.openink.model.RecordingMarkElement
 import io.github.parthkinkar.openink.model.newId
 import androidx.ink.brush.Brush
 import androidx.ink.storage.decode
@@ -294,6 +296,7 @@ class NotebookStore(root: File) {
     private fun readElementsFile(id: String, file: File, layers: LayerRegistry): List<Element> =
         if (file.exists()) runCatching {
             resolveElementLayers(StickyInkSidecar.merge(dir(id), ElementCodec.decode(file.readText())), layers)
+                .also { list -> if (list.any { it is RecordingMarkElement }) RecordingMarks.learn(list, readRecordings(id)) }
         }.getOrDefault(emptyList()) else emptyList()
 
     // Decode low-level clipboard/sidecar payloads without a registry; resolve at the notebook

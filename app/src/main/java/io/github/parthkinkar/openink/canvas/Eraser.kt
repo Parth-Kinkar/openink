@@ -126,7 +126,7 @@ object Eraser {
 /**
  * Whether an eraser swipe touches an object (region coordinates). Text boxes are hit anywhere
  * inside, and so are pictures, tables and sticky notes (only asked about when the eraser's filter
- * has them on); link badges on their circle; shapes only on their outline (like erasing a drawn
+ * has them on); link badges on their circle; placed recordings anywhere on them; shapes only on their outline (like erasing a drawn
  * line). PDF pages and to-do ticks are never erased (delete them with the lasso).
  */
 object ObjectEraser {
@@ -173,6 +173,7 @@ object ObjectEraser {
             }
             is io.github.parthkinkar.openink.model.LinkMarkElement ->
                 segDist(p, e.circleX, e.circleY, e.circleX, e.circleY) <= r + LinkMarks.radius(e)
+            is io.github.parthkinkar.openink.model.RecordingMarkElement -> segmentNearBox(p, hw + r, hh + r)
             else -> false
         }
     }

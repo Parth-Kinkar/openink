@@ -468,6 +468,8 @@ private fun Tool.toolId() = when (this) {
     Tool.SPACE -> ToolId.SPACE
 }
 
+/** A placed recording that is held, at a screen point. */
+private class RecordingHold(val key: String, val mark: io.github.parthkinkar.openink.model.RecordingMarkElement, val x: Float, val y: Float)
 /** A tapped link badge: its page or tile, and where on the screen it was tapped. */
 private class LinkTap(val key: String, val mark: io.github.parthkinkar.openink.model.LinkMarkElement, val x: Float, val y: Float)
 
@@ -797,6 +799,34 @@ fun EditorScreen(
     }
     DisposableEffect(notebookId) {
         onDispose { if (app.recordings.player.value?.notebookId == notebookId) app.recordings.closePlayer() }
+    }
+    // Recordings placed on the page: a tap plays, a hold shows the menu.
+    LaunchedEffect(notebookId) { app.recordings.reload(notebookId) }
+    val recordingList = app.recordings.lists.collectAsState().value[notebookId]
+    LaunchedEffect(surface, loaded, recordingList) { if (loaded && recordingList != null) surface.setRecordings(recordingList.map { it.recording }) }
+    var recordingHeld by remember(notebookId) { mutableStateOf<RecordingHold?>(null) }
+    fun playPlaced(mark: io.github.parthkinkar.openink.model.RecordingMarkElement) {
+        val audio = app.recordings
+        val item = (audio.lists.value[notebookId] ?: return).firstOrNull { it.recording.id == mark.recordingId }
+        val open = audio.player.value?.takeIf { it.notebookId == notebookId && it.recording.id == mark.recordingId }
+        val problem = when {
+            item == null -> if (io.github.parthkinkar.openink.canvas.RecordingMarks.isKnown(mark.recordingId)) "This recording is in another notebook" else "This recording was deleted"
+            !item.here -> "The sound isn't on this tablet"
+            audio.live.value != null -> "Stop recording first to play this"
+            open != null -> { if (open.playing) audio.pause() else audio.play(); null }
+            audio.open(notebookId, item.recording) -> null
+            else -> "This recording can't be played"
+        }
+        if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+    }
+    DisposableEffect(surface, recordings.placing, viewOnly) {
+        val rec = recordings.placing
+        if (viewOnly) recordings.placing = null
+        else if (rec != null) surface.onPlacePicked = { x, y ->
+            recordings.placing = null
+            if (!surface.placeRecording(rec, x, y)) surface.onLayerEditBlocked()
+        }
+        onDispose { surface.onPlacePicked = null }
     }
     // Set further down (paste needs the clipboard state); a long press with no words under it offers to paste.
     val offerPasteHook = remember { java.util.concurrent.atomic.AtomicReference<() -> Boolean> { false } }
@@ -1354,6 +1384,8 @@ fun EditorScreen(
     SideEffect {
         // A tap opens the link; with that switched off (Settings), it only offers to while writing. Holding always shows the card.
         surface.linkTapsAnywhere = settings.tapOpensLinks
+        surface.onRecordingTap = { _, mark -> commitTyping(); playPlaced(mark) }
+        surface.onRecordingHold = { key, mark, x, y -> recordingHeld = RecordingHold(key, mark, x, y) }
         surface.onLinkMarkHold = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) }
         surface.onLinkMarkTap = { key, mark, x, y -> if (viewOnly || tool == Tool.LASSO || settings.tapOpensLinks) tapLink(key, mark, x, y) else linkTap = LinkTap(key, mark, x, y) }
         surface.linkMarkName = { mark ->
@@ -2688,7 +2720,7 @@ fun EditorScreen(
 
         // The recording being played: at the bottom, above a toolbar there (and the zoom chip in portrait).
         if (loaded) RecordingPlayerBar(
-            surface, notebookId,
+            surface, notebookId, { recordings.renaming = Naming(notebookId, it) },
             Modifier.align(Alignment.BottomCenter).padding(
                 start = 12.dp, end = 12.dp,
                 bottom = when {
@@ -2794,6 +2826,25 @@ fun EditorScreen(
                 split, title, surface, viewOnly, narrow = with(density) { area.rect.width.toDp() } < 520.dp, beside = area.atTop && area.atBottom,
                 modifier = Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp + bars.right + wider, bottom = 8.dp + bars.bottom),
             )
+        }
+        RecordingNameDialog(recordings)
+        recordings.placing?.let { rec ->
+            BackHandler { recordings.placing = null }
+            LinkingPill({ recordings.placing = null }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + chrome.bottom), "Tap where \"${rec.name}\" should go", Sym.TouchApp)
+        }
+        recordingHeld?.let { held ->
+            val mark = held.mark
+            LinkPopoverPlacement(held.x, held.y, onDismiss = { recordingHeld = null }) {
+                RecordingMarkMenu(
+                    io.github.parthkinkar.openink.canvas.RecordingMarks.nameOf(mark), io.github.parthkinkar.openink.canvas.RecordingMarks.isGone(mark),
+                    onPlay = { recordingHeld = null; playPlaced(mark) },
+                    onRename = {
+                        recordingHeld = null
+                        recordingList?.firstOrNull { it.recording.id == mark.recordingId }?.let { recordings.renaming = Naming(notebookId, it.recording) }
+                    },
+                    onRemove = { recordingHeld = null; surface.replaceObject(held.key, mark, null) },
+                )
+            }
         }
         if (linkingNote != null && loaded) {
             BackHandler { linkingNote = null }

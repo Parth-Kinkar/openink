@@ -13,7 +13,7 @@ enum class TargetType(val label: String) {
     /** Pictures and stickers; for the lasso also the pages of an imported PDF. */
     PICTURES("Pictures"),
     TAPE("Tape"),
-    /** Link badges; for the lasso also to-do ticks. */
+    /** Link badges and placed recordings; for the lasso also to-do ticks. */
     LINKS("Link badges"),
     TABLES("Tables"),
     STICKY_NOTES("Sticky notes");
@@ -26,7 +26,7 @@ enum class TargetType(val label: String) {
             is TextElement -> TEXT
             is ShapeElement -> if (e.byPen) HANDWRITING else SHAPES
             is TapeElement -> TAPE
-            is LinkMarkElement, is TaskMarkElement -> LINKS
+            is LinkMarkElement, is TaskMarkElement, is RecordingMarkElement -> LINKS
             is TableElement -> TABLES
             is StickyElement -> STICKY_NOTES
         }

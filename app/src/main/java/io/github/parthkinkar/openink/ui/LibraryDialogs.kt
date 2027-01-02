@@ -328,7 +328,7 @@ internal fun NewFolderDialog2(
 @Composable
 internal fun RenameDialog2(
     title: String, initial: String, onRename: (String) -> Unit, onDismiss: () -> Unit,
-    confirmLabel: String = "Rename", leading: (@Composable () -> Unit)? = null,
+    confirmLabel: String = "Rename", leading: (@Composable () -> Unit)? = null, cancelLabel: String = "Cancel",
 ) {
     var name by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
@@ -338,7 +338,7 @@ internal fun RenameDialog2(
         OiTextField(name, { name = it }, leading = leading, focusRequester = focus, onDone = done)
         LaunchedEffect(Unit) { focus.requestFocus() }
         OiDialogActions {
-            OiButton("Cancel", onDismiss, kind = OiButtonKind.Text)
+            OiButton(cancelLabel, onDismiss, kind = OiButtonKind.Text)
             OiButton(confirmLabel, done, enabled = name.text.isNotBlank())
         }
     }

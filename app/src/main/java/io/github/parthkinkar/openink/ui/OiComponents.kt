@@ -343,10 +343,11 @@ fun OiDialogActions(start: (@Composable () -> Unit)? = null, content: @Composabl
 @Composable
 fun OiMenu(expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset(0.dp, 6.dp), width: Dp = 260.dp, content: @Composable ColumnScope.() -> Unit) {
     val c = Oi.colors
+    val card = if (expanded) cardOrigin() else DpOffset.Zero
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        offset = offset,
+        offset = offset + card,
         shape = RoundedCornerShape(20.dp),
         containerColor = c.card,
         tonalElevation = 0.dp,
@@ -355,6 +356,24 @@ fun OiMenu(expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset
     ) {
         Column(Modifier.width(width).padding(horizontal = 8.dp), content = content)
     }
+}
+
+/**
+ * Inside a floating card (a popup) Compose places a menu as if the card began at the window's corner:
+ * how far from there the card really is. Zero anywhere else.
+ */
+@Composable
+private fun cardOrigin(): DpOffset {
+    val root = androidx.compose.ui.platform.LocalView.current.rootView
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val kind = (root.layoutParams as? android.view.WindowManager.LayoutParams)?.type
+    // Compose has used both kinds of window for its popups.
+    if (kind != android.view.WindowManager.LayoutParams.TYPE_APPLICATION_PANEL && kind != android.view.WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL) return DpOffset.Zero
+    val window = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+        .filterIsInstance<android.app.Activity>().firstOrNull()?.window?.decorView ?: return DpOffset.Zero
+    val at = IntArray(2).also(root::getLocationOnScreen)
+    val from = IntArray(2).also(window::getLocationOnScreen)
+    return with(androidx.compose.ui.platform.LocalDensity.current) { DpOffset((at[0] - from[0]).toDp(), (at[1] - from[1]).toDp()) }
 }
 
 /** One menu row: icon, label, optional description or trailing check. */

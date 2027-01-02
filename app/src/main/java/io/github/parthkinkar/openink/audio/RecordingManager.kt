@@ -143,8 +143,8 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         }
     }
 
-    /** Ends the recording and puts it in its notebook. */
-    fun stop() {
+    /** Ends the recording and puts it in its notebook; [onSaved] gets it then, unless nothing was recorded. */
+    fun stop(onSaved: ((Recording) -> Unit)? = null) {
         val l = _live.value ?: return
         endRecorder()
         _saving.update { it + l.notebookId }
@@ -152,6 +152,7 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
             putAway(l.id, l.bookmarks)
             _saving.update { it - l.notebookId }
             if (_live.value?.notebookId != l.notebookId) OpenNotebooks.recording -= l.notebookId
+            if (onSaved != null) _lists.value[l.notebookId]?.firstOrNull { it.recording.id == l.id }?.let { onSaved(it.recording) }
         }
     }
 
@@ -289,6 +290,7 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
 
     fun delete(notebookId: String, rec: Recording) {
         if (_player.value?.recording?.id == rec.id) closePlayer()
+        io.github.parthkinkar.openink.canvas.RecordingMarks.forget(rec.id)
         measuring?.let { (which, job) -> if (which == rec.id) job.cancel() }
         edit(notebookId) { l -> l.filter { it.id != rec.id }.also { file(notebookId, rec).delete(); quietFile(rec.id).delete() } }
     }

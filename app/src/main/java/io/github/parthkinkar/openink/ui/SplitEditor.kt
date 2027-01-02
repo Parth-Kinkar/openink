@@ -472,15 +472,18 @@ private fun BarTextButton(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
-/** What to do to link a note that's already there; ✕ stops it. */
+/** What to do on the page next, like linking a note that's already there; ✕ stops it. */
 @Composable
-internal fun LinkingPill(onCancel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LinkingPill(
+    onCancel: () -> Unit, modifier: Modifier = Modifier,
+    text: String = "Hold on the text this note is about, or circle a place with the lasso", sym: String = Sym.Link,
+) {
     val c = Oi.colors
     Box(modifier) {
         FloatingBar(dock = true) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SymIcon(Sym.Link, size = 18.dp, tint = c.primary)
-                Text("Hold on the text this note is about, or circle a place with the lasso", style = OiType.LabelStrong, color = c.text, modifier = Modifier.weight(1f, fill = false))
+                SymIcon(sym, size = 18.dp, tint = c.primary)
+                Text(text, style = OiType.LabelStrong, color = c.text, modifier = Modifier.weight(1f, fill = false))
                 OiIconButton(Sym.Close, "Cancel", onCancel, size = 40.dp, background = androidx.compose.ui.graphics.Color.Transparent)
             }
         }

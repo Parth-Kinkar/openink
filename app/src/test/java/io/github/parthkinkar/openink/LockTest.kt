@@ -18,6 +18,7 @@ class LockTest {
         ShapeElement("s", 50f, 50f, 40f, 40f, 0f, ShapeKind.RECTANGLE, 0, 1f, null), TapeElement("k", 50f, 50f, 40f, 10f, 0f, 0xFFFFD43B.toInt(), TapePattern.SOLID),
         StickyElement("n", 50f, 50f, 40f, 40f, 0f, "hi", 12f, 0, 0), TableElement("t", 100f, 100f, 100f, 60f, 0f, listOf(50f, 50f), listOf(30f, 30f), List(4) { TableCell("$it") }),
         PdfPageElement("f", 50f, 50f, 40f, 40f, 0f, "a.pdf", 0), TaskMarkElement("d", 50f, 50f, 20f, 20f, 0f, "task", 12f), LinkMarkElement("l", 50f, 50f, 20f, 20f, 0f, "nb", null, 15f),
+        io.github.parthkinkar.openink.model.RecordingMarkElement("r", 50f, 50f, 80f, 18f, 0f, "rec", "Lecture", 65_000),
     )
 
     @Test fun lockedThingsAreSavedLocked() {

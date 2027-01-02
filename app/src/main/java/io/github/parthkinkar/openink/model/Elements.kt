@@ -38,6 +38,7 @@ sealed class Element {
             is PdfPageElement -> copy(layerId = layer)
             is TaskMarkElement -> copy(layerId = layer)
             is LinkMarkElement -> copy(layerId = layer)
+            is RecordingMarkElement -> copy(layerId = layer)
         }
     }
 
@@ -54,6 +55,7 @@ sealed class Element {
         is PdfPageElement -> copy(locked = on)
         is TaskMarkElement -> copy(locked = on)
         is LinkMarkElement -> copy(locked = on)
+        is RecordingMarkElement -> copy(locked = on)
     }
 
     /** Same element, new position/size/rotation. */
@@ -481,3 +483,23 @@ val Element.assetFiles: List<String>
         is PdfPageElement -> listOf(asset)
         else -> emptyList()
     }
+
+/**
+ * An audio recording of this notebook, placed on the page: a pill that plays it. [name] and
+ * [durationMs] are what it said when it was last measured; what's shown is the recording's own
+ * (see RecordingMarks). Removing it never touches the sound.
+ */
+data class RecordingMarkElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val recordingId: String,
+    val name: String,
+    val durationMs: Long,
+    override val layerId: String = NOTES_LAYER_ID,
+    override val locked: Boolean = false,
+) : Element() {
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
+}

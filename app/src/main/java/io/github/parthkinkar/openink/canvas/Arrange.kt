@@ -6,6 +6,7 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.LinkMarkElement
 import io.github.parthkinkar.openink.model.PdfPageElement
+import io.github.parthkinkar.openink.model.RecordingMarkElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableElement
@@ -72,7 +73,7 @@ internal object Stretch {
                 val down = (high - h) / 2
                 e.copy(cx = cx - (sin(a) * down).toFloat(), cy = cy + (cos(a) * down).toFloat(), width = wide, height = high)
             }
-            is StickyElement -> e.placed(cx, cy, e.width * s, e.height * s, e.rotation)
+            is StickyElement, is RecordingMarkElement -> e.placed(cx, cy, e.width * s, e.height * s, e.rotation)
             is TaskMarkElement -> e.copy(cx = cx, cy = cy, width = w, height = h, markSize = e.markSize * s)
             is LinkMarkElement -> e.copy(cx = cx, cy = cy, width = w, height = h, markSize = e.markSize * s, room = e.room?.times(s))
         }

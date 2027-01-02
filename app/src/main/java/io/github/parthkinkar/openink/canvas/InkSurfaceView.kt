@@ -1280,6 +1280,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         region.elements.removeAt(index)
                         removedElements += e
                     }
+                    is io.github.parthkinkar.openink.model.RecordingMarkElement -> if (area.contains(e.cx, e.cy)) {
+                        region.elements.removeAt(index)
+                        removedElements += e
+                    }
                     else -> {}
                 }
             }
@@ -1383,6 +1387,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (printedArea != null) { printedArea = null; redraw(); onSelectionChanged() }
         }
         if (crop != null) { handleCropTouch(event); return true }
+        if (placingTouch(event)) return true
         watchDoubleTap(event)
         if (watchFingerTaps(event)) return true
         if (markerDrag != null && moveStickyMarker(event)) return true
@@ -2686,7 +2691,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
         // What lies on the note comes first: a tape, the ruler, ticks, link badges, checklist boxes.
         if (tapeTarget != null || atRuler(x, y) || referenceAt(x, y, 0f) != null) return false
-        if (taskMarkAt(x, y) != null || linkMarkAt(x, y, pen = stylus) != null || checklistAt(x, y) != null) return false
+        if (taskMarkAt(x, y) != null || linkMarkAt(x, y, pen = stylus) != null || recordingAt(x, y, pen = stylus) != null || checklistAt(x, y) != null) return false
         stopFling()
         if (stylus) { onPenSeen(); lastStylusTime = event.eventTime }
         removeCallbacks(longPress)
@@ -3925,10 +3930,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     val still = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
                         (0 until lassoCount).all { hypot(lassoXs[it] - gestureStartX, lassoYs[it] - gestureStartY) * scale <= TOUCH_SLOP_DP * density }
                     val link = if (still && !cancelled && !lassoLetsGo) linkMarkAt(event.x, event.y) ?: linkedAt(event.x, event.y) else null
-                    val shape = if (still && !cancelled && link == null && TargetType.SHAPES in lassoFilter) shapeAt(toDocX(event.x), toDocY(event.y))?.takeIf { canTarget(it.second) } else null
+                    val sound = if (still && !cancelled && !lassoLetsGo && link == null) recordingAt(event.x, event.y) else null
+                    val shape = if (still && !cancelled && link == null && sound == null && TargetType.SHAPES in lassoFilter) shapeAt(toDocX(event.x), toDocY(event.y))?.takeIf { canTarget(it.second) } else null
                     when {
                         shotMode -> endLasso()
                         link != null -> { cancelLasso(); onLinkMarkTap(link.first, link.second, event.x, event.y) }
+                        sound != null -> { cancelLasso(); onRecordingTap(sound.first, sound.second) }
                         shape != null -> { cancelLasso(); editShape(shape.first, shape.second.id) }
                         else -> endLasso()
                     }
@@ -7032,6 +7039,125 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return null
     }
 
+    // ---- Placed recordings ----------------------------------------------------------------------
+
+    /** A placed recording was tapped. */
+    var onRecordingTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.RecordingMarkElement) -> Unit = { _, _ -> }
+    /** One was held, at a screen point. */
+    var onRecordingHold: (regionKey: String, mark: io.github.parthkinkar.openink.model.RecordingMarkElement, x: Float, y: Float) -> Unit = { _, _, _, _ -> }
+
+    /** This notebook's recordings as last heard ([setRecordings]). */
+    private var recordingsHere: List<io.github.parthkinkar.openink.audio.Recording>? = null
+
+    /**
+     * The notebook's list of recordings changed: pills show the new names, and grey where there's no
+     * recording any more. Not a step to undo. The steps there are know the objects by what they look
+     * like, so a pill with a new width is the same one in them too.
+     */
+    fun setRecordings(list: List<io.github.parthkinkar.openink.audio.Recording>) {
+        recordingsHere = list
+        for (key in allRegionKeys()) {
+            val region = region(key, create = false) ?: continue
+            if (region.elements.none { it is io.github.parthkinkar.openink.model.RecordingMarkElement }) continue
+            RecordingMarks.learn(region.elements, list)
+            var changed = false
+            for (i in region.elements.indices) {
+                val fitted = fitted(key, region.elements[i])
+                if (fitted != region.elements[i]) { region.elements[i] = fitted; changed = true }
+            }
+            if (changed) markModified(key)
+        }
+        fun change(c: RegionChange) =
+            if ((c.removedElements + c.addedElements).none { it is io.github.parthkinkar.openink.model.RecordingMarkElement }) c
+            else c.copy(removedElements = c.removedElements.map { fitted(c.key, it) }, addedElements = c.addedElements.map { fitted(c.key, it) })
+        for (stack in listOf(undoStack, redoStack)) for (i in stack.indices) {
+            val edit = stack[i]
+            val changes = edit.changes.map(::change)
+            if (changes != edit.changes) stack[i] = Edit(changes, edit.structure, edit.layerDeletion)
+        }
+        if (selection.any { it.element is io.github.parthkinkar.openink.model.RecordingMarkElement }) clearSelection()
+        redraw()
+    }
+
+    private fun fitted(key: String, e: Element): Element =
+        if (e is io.github.parthkinkar.openink.model.RecordingMarkElement) RecordingMarks.fitted(e, regionWidth(key) ?: Float.MAX_VALUE) else e
+
+    /** The placed recording under a screen point, with its region. */
+    private fun recordingAt(sx: Float, sy: Float, pen: Boolean = false): Pair<String, io.github.parthkinkar.openink.model.RecordingMarkElement>? {
+        if (notesHidden) return null
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        // For a pen no more than the pill, so one can write right beside it.
+        val slop = (if (pen) 0f else 6f) * density / scale
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
+            val hit = RecordingMarks.hit(hitElements(region.elements), x - region.originX, y - region.originY, slop) ?: continue
+            if (!isHidden(hit)) return region.key to hit
+        }
+        return null
+    }
+
+    /**
+     * Places a recording with its microphone at a document point, in the active layer. One undo step.
+     * False when nothing can be added there now.
+     */
+    fun placeRecording(rec: io.github.parthkinkar.openink.audio.Recording, docX: Float, docY: Float): Boolean {
+        val layer = activeLayerId?.takeIf { layerPolicy.isWritable(it) } ?: return false
+        val to = regionForNewStroke(docX, docY) ?: return false
+        val page = regionWidth(to.key)
+        // As high as a line of small writing; on the endless canvas as large as it looks on screen now.
+        val height = if (page != null) minOf(18f, page * 0.04f) else (34f * density / scale).coerceIn(8f, 90f)
+        val limit = page ?: Float.MAX_VALUE
+        val pill = RecordingMarks.place(newId(), rec, docX - to.originX, docY - to.originY, height, limit).withLayer(layer)
+        RecordingMarks.learn(listOf(pill), recordingsHere.orEmpty() + rec)
+        to.elements.add(pill)
+        ChangeSet().apply { addElement(to.key, pill) }.commit()
+        return true
+    }
+
+    /**
+     * Set while the user picks a place on the page: gets the document point that was tapped, with
+     * pen or finger, whatever the tool. One finger (or the pen) scrolls meanwhile, two zoom.
+     */
+    var onPlacePicked: ((x: Float, y: Float) -> Unit)? = null
+        set(value) {
+            field = value
+            if (value != null) clearSelection()
+        }
+    private var placingNow = false
+    private var placeStill = false
+
+    private fun placingTouch(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) placingNow = onPlacePicked != null
+        if (!placingNow) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroller.forceFinished(true)
+                tapeTarget = null
+                fingerDownX = event.x; fingerDownY = event.y
+                placeStill = isStylus(event.getToolType(0)) ||
+                    event.eventTime - lastStylusTime >= PEN_NEARBY_MS && event.touchMajor <= PALM_DP * density
+                startPan(event, 0)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> { placeStill = false; abortCurrent(event); beginZoom(event) }
+            MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - fingerDownX, event.y - fingerDownY) > ViewConfiguration.get(context).scaledTouchSlop) placeStill = false
+                if (mode == Mode.PAN && !placeStill) movePan(event) else if (mode == Mode.ZOOM) moveZoom(event)
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (mode == Mode.ZOOM) {
+                if (event.pointerCount - 1 >= 2) beginZoom(event, excludeIndex = event.actionIndex)
+                else startPan(event, if (event.actionIndex == 0) 1 else 0)
+            } else if (event.getPointerId(event.actionIndex) == activePointerId) finishCurrent(event)
+            MotionEvent.ACTION_UP -> {
+                placingNow = false
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (placeStill && !canceled) { abortCurrent(event); onPlacePicked?.invoke(toDocX(event.x), toDocY(event.y)) }
+                else finishCurrent(event)
+            }
+            MotionEvent.ACTION_CANCEL -> { placingNow = false; abortCurrent(event); endPull(release = false) }
+        }
+        return true
+    }
+
     /**
      * A text box line's checkbox ("☐" / "☑" starting a paragraph) under a screen point: its region,
      * the box and where the paragraph starts.
@@ -7103,7 +7229,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val control = if (erases) null else stickyControlAt(event.x, event.y, controlSlop)
                 val sticky = control?.takeUnless { viewOnly }
                 val reference = if (erases || control != null) null else referenceAt(event.x, event.y, 2f)
-                if (!viewOnly && tool == Tool.TEXT && sticky == null && reference == null) return false
+                val sound = if (erases || control != null || reference != null) null else recordingAt(event.x, event.y, pen = stylus && !viewOnly)
+                if (!viewOnly && tool == Tool.TEXT && sticky == null && reference == null && sound == null) return false
                 val mark = taskMarkAt(event.x, event.y)
                 val link = if (mark == null && !erases) linkMarkAt(event.x, event.y, pen = stylus && !viewOnly) else null
                 val (tapX, tapY) = event.x to event.y
@@ -7112,12 +7239,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (mark == null && link == null && sticky != null && sticky.control == StickyFold.Control.MARKER)
                     return beginStickyMarker(sticky, event, stylus, scrolls = false)
                 // The sticky note tool on an open note: a drag moves it, a tap types in it. Never a second note on top.
-                if (tool == Tool.STICKY && !viewOnly && !erases && mark == null && link == null && sticky == null && reference == null &&
+                if (tool == Tool.STICKY && !viewOnly && !erases && mark == null && link == null && sound == null && sticky == null && reference == null &&
                     !onTypedNote(event.x, event.y))
                     stickyPaperAt(event.x, event.y)?.let { return beginStickyMarker(it, event, stylus, scrolls = false) }
                 markTap = when {
                     mark != null -> ({ _: MotionEvent -> if (!isHeld(mark.second)) onTaskMarkTap(mark.first, mark.second) else onLayerEditBlocked() })
                     link != null -> ({ _: MotionEvent -> onLinkMarkTap(link.first, link.second, tapX, tapY) })
+                    sound != null -> ({ _: MotionEvent -> onRecordingTap(sound.first, sound.second) })
                     sticky != null -> ({ up: MotionEvent ->
                         // Deliberate mode tap must lift on the same target.
                         if (!StickyFold.isExplicitAction(sticky.control) ||
@@ -7131,6 +7259,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 markDownX = event.x; markDownY = event.y
                 removeCallbacks(markHold)
                 markHeld = link?.takeIf { mark == null && !isHeld(it.second) }?.let { (key, badge) -> { onLinkMarkHold(key, badge, tapX, tapY) } }
+                    ?: sound?.takeIf { mark == null && link == null && !viewOnly && !isHeld(it.second) }?.let { (key, pill) -> { onRecordingHold(key, pill, tapX, tapY) } }
                 if (markHeld != null) postDelayed(markHold, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
@@ -7204,6 +7333,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             clearTextSelection()
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onLinkMarkHold(key, mark, longPressX, longPressY)
+            return@Runnable
+        }
+        // A placed recording: its menu.
+        if (!viewOnly) recordingAt(longPressX, longPressY)?.takeIf { !isHeld(it.second) }?.let { (key, pill) ->
+            endPull(release = false)
+            resetPointer()
+            clearTextSelection()
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onRecordingHold(key, pill, longPressX, longPressY)
             return@Runnable
         }
         // A picture or sticky note under the finger is selected (easier than the lasso).
@@ -7289,7 +7427,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                     if (viewOnly || tool != Tool.LASSO) referenceAt(event.x, event.y, 6f)?.let { (key, note) -> onReferenceTap(key, note); return }
                     // On an open note: type in it, whatever the tool is.
-                    if (edits && tool != Tool.LASSO && taskMarkAt(event.x, event.y) == null && linkMarkAt(event.x, event.y) == null) {
+                    if (edits && tool != Tool.LASSO && taskMarkAt(event.x, event.y) == null && linkMarkAt(event.x, event.y) == null && recordingAt(event.x, event.y) == null) {
                         if (stickyStrokeTargets.isNotEmpty()) landInk()
                         stickyPaperAt(event.x, event.y)?.let { if (!isHeld(it.note)) onFingerOnNote(it.key, it.note); return }
                     }
@@ -7310,6 +7448,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     // A still finger tap on a to-do tick toggles it.
                     taskMarkAt(event.x, event.y)?.let { (key, mark) -> if (!isHeld(mark)) onTaskMarkTap(key, mark) else onLayerEditBlocked(); return }
                     linkMarkAt(event.x, event.y)?.let { (key, mark) -> onLinkMarkTap(key, mark, event.x, event.y); return }
+                    recordingAt(event.x, event.y)?.let { (key, pill) -> onRecordingTap(key, pill); return }
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
                     pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link); return }
@@ -9090,6 +9229,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val positions = if (reverse) change.removedAt else change.addedAt
             val ordered = if (positions.isEmpty()) addE else addE.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
             stickyInkHistory.apply(region.elements, removeE, ordered, positions)
+            recordingsHere?.let { RecordingMarks.learn(addE, it) }
             markModified(change.key)
         }
         if (!reverse && edit.layerDeletion != null)
@@ -9168,6 +9308,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // A pasted tick still belongs to the same task (both copies show its state).
             is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId)
             is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkRegions.copied(this, newId, ids)
+            // Another notebook doesn't have the sound: the copy is grey there.
+            is io.github.parthkinkar.openink.model.RecordingMarkElement -> copy(id = newId).also { e -> recordingsHere?.let { RecordingMarks.learn(listOf(e), it) } }
         }.withLock(keepLock && locked)
     }
 

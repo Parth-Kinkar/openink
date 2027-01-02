@@ -101,7 +101,8 @@ is about 47 MB; AI models are separate, optional downloads.
   and tap any word to hear what was said when you wrote it. Writing from later moments is pale and
   appears as the recording gets there. Recording goes on with the screen off, with a notification to
   stop, pause or bookmark it. **Bookmark** a moment while recording or playing, and find it again in a
-  list with names. **Skip silence** jumps over quiet parts without changing the sound. Skip 10 seconds,
+  list with names. **Place a recording on the page**, right beside what it explains: a small pill with
+  its name that plays it with a tap. **Skip silence** jumps over quiet parts without changing the sound. Skip 10 seconds,
   play at 0.75× to 2×, share the sound as an .m4a file. All on the tablet
 - **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
   lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
