@@ -1050,7 +1050,7 @@ internal fun ImageCardContent(canPaste: Boolean, onChoose: () -> Unit, onPaste: 
             SymIcon(Sym.AddPhotoAlternate, size = 30.dp, tint = Oi.colors.primary)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Insert pictures from your gallery or clipboard. Long-press any picture to crop, border or adjust opacity.",
+                "Insert one or more pictures from your gallery, or one from the clipboard. Long-press any picture to crop, border or adjust opacity.",
                 style = CardHintStyle.copy(fontSize = 12.sp), color = Oi.colors.textMuted, textAlign = TextAlign.Center,
             )
         }

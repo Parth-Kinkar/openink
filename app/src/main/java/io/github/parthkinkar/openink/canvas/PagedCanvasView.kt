@@ -615,6 +615,29 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         Page(newId(), model.style, model.pdf?.takeIf { it.templateId.isNotEmpty() }, source = source)
 
     /**
+     * Adds a new page for each of [pictures] (file and size) after page [after], and goes to the
+     * first. They look like page [after], as in [addTextPages]. One undo step.
+     */
+    fun addPicturePages(after: Int, pictures: List<Pair<String, PictureGrid.Size>>) {
+        val layer = activeLayerId ?: run { onLayerEditBlocked(); return }
+        val style = styleForNewPages(after) ?: return
+        insertPages(after + 1, pictures.map { Page(newId(), style) }, pictures.map { (file, size) ->
+            val box = PictureGrid.onPage(size, style.width, style.height)
+            listOf(io.github.parthkinkar.openink.model.ImageElement(newId(), (box.left + box.right) / 2, (box.top + box.bottom) / 2, box.right - box.left, box.bottom - box.top, 0f, file, layerId = layer))
+        })
+        goToPage(after + 1)
+    }
+
+    /** How pages made by the app after page [after] look: like it, without a planner's headings; A4 after a PDF page. */
+    private fun styleForNewPages(after: Int): PageStyle? {
+        val model = pages.getOrNull(after)?.page ?: return null
+        val look = model.style.plain()
+        return if (model.pdf != null || look.hasPdfSize) {
+            look.copy(own = "", customWidth = 0f, customHeight = 0f, size = io.github.parthkinkar.openink.model.PaperSize.A4, landscape = false)
+        } else look
+    }
+
+    /**
      * Adds new pages after page [after] holding [text] in a text box (as many pages as the text
      * needs), and scrolls to the first. They look like page [after], but a PDF page's size isn't
      * copied (A4 instead). Each page is one undo step. Returns how many pages were added.
@@ -622,10 +645,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun addTextPages(after: Int, text: String): Int {
         val layer = activeLayerId ?: run { onLayerEditBlocked(); return 0 }
         val model = pages.getOrNull(after)?.page ?: return 0
-        val look = model.style.plain() // not on top of a planner's headings
-        val style = if (model.pdf != null || look.hasPdfSize) {
-            look.copy(own = "", customWidth = 0f, customHeight = 0f, size = io.github.parthkinkar.openink.model.PaperSize.A4, landscape = false)
-        } else look
+        val style = styleForNewPages(after) ?: return 0
         val margin = 48f
         val width = style.width - 2 * margin
         val color = textColorOn(style.paperArgb)
@@ -653,13 +673,13 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     /**
      * Inserts [added] (the pages of an imported PDF, their files are in the assets already) at
-     * [index] as one undo step. The view stays where it was.
+     * [index] as one undo step. The view stays where it was. [objects]: what's on them, one list per page.
      */
-    fun insertPages(index: Int, added: List<Page>) {
+    fun insertPages(index: Int, added: List<Page>, objects: List<List<Element>> = emptyList()) {
         if (pages.isEmpty() || added.isEmpty()) return
         val at = index.coerceIn(0, pages.size)
         val source = pages[(at - 1).coerceAtLeast(0)].page.source
-        val states = added.map { PageState(it.copy(source = source), mutableListOf()) }
+        val states = added.mapIndexed { i, page -> PageState(page.copy(source = source), mutableListOf(), objects.getOrNull(i).orEmpty().toMutableList()) }
         clearSelection()
         keepingCurrentPage { pages.addAll(at, states) }
         for (state in states) markModified(state.page.id)
@@ -958,6 +978,13 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             if (docY < tops[i] + pages[i].page.style.height + Paper.GAP / 2) return i
         }
         return pages.lastIndex
+    }
+
+    override fun paperAt(docX: Float, docY: Float): io.github.parthkinkar.openink.model.LinkBox? {
+        val i = pageIndexAt(docY)
+        val style = pages.getOrNull(i)?.page?.style ?: return null
+        val edge = minOf(style.width, style.height) * 0.03f
+        return io.github.parthkinkar.openink.model.LinkBox(lefts[i] + edge, tops[i] + edge, lefts[i] + style.width - edge, tops[i] + style.height - edge)
     }
 
     private fun access(index: Int): RegionAccess? = pages.getOrNull(index)?.let {

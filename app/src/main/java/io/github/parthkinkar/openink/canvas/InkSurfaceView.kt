@@ -5361,6 +5361,39 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         setSelection(listOf(Selected(to.key, element = placed)))
     }
 
+    /** Adds [pictures] (file and size) side by side where the user is looking, and selects them. One undo step. */
+    fun insertPictures(pictures: List<Pair<String, PictureGrid.Size>>) {
+        val layer = activeLayerId ?: return
+        if (width == 0 || pictures.isEmpty()) return
+        val changes = ChangeSet()
+        val added = ArrayList<Selected>()
+        PictureGrid.places(pictures.map { it.second }, roomForPictures()).forEachIndexed { i, box ->
+            val cx = (box.left + box.right) / 2
+            val cy = (box.top + box.bottom) / 2
+            val to = regionForNewStroke(cx, cy) ?: return@forEachIndexed
+            val e = io.github.parthkinkar.openink.model.ImageElement(newId(), cx - to.originX, cy - to.originY, box.right - box.left, box.bottom - box.top, 0f, pictures[i].first).withLayer(layer)
+            to.elements.add(e)
+            changes.addElement(to.key, e)
+            added += Selected(to.key, element = e)
+        }
+        changes.commit()
+        setSelection(added)
+    }
+
+    /** The free part of the screen in document coordinates, a little smaller all round; the selection's bar fits above. */
+    private fun roomForPictures(): LinkBox {
+        val (cx, cy, w, h) = visibleCenterAndSize().toList()
+        val seen = LinkBox(cx - w * 0.45f, cy - h * 0.4f, cx + w * 0.45f, cy + h * 0.4f)
+        val paper = paperAt(cx, cy) ?: return seen
+        // Only what's on the page. Hardly any of it in view (zoomed out, or beside it): the whole page.
+        val both = LinkBox(maxOf(seen.left, paper.left), maxOf(seen.top, paper.top), minOf(seen.right, paper.right), minOf(seen.bottom, paper.bottom))
+        val enough = both.right - both.left > minOf(w, paper.right - paper.left) * 0.25f && both.bottom - both.top > minOf(h, paper.bottom - paper.top) * 0.25f
+        return if (enough) both else paper
+    }
+
+    /** The page that new things at this document point go to, without its edges; null on a canvas. */
+    protected open fun paperAt(docX: Float, docY: Float): LinkBox? = null
+
     /** Middle of the free screen area, in document coordinates, and its size in points. */
     fun visibleCenterAndSize(): FloatArray = floatArrayOf(
         toDocX((width + padLeft - padRight) / 2f),

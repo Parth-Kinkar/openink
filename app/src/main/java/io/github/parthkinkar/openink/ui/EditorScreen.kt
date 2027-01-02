@@ -111,6 +111,7 @@ import io.github.parthkinkar.openink.canvas.ShapeLook
 import io.github.parthkinkar.openink.canvas.ShapeLooks
 import io.github.parthkinkar.openink.canvas.recentAfterPins
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
+import io.github.parthkinkar.openink.canvas.PictureGrid
 import io.github.parthkinkar.openink.canvas.PdfPageRenderer
 import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.WidthKind
@@ -1766,6 +1767,13 @@ fun EditorScreen(
     }
     // The tool's own bar beside the toolbar (an open Pages bar has left room for it already).
     val toolBarSpan = if (!viewOnly && !railInPane && (optionsOpen || elementsBar)) BarSpan else 0.dp
+    // Where the bar of something selected may go: clear of the tool's own bar too.
+    val selectionRoom = when (position) {
+        ToolbarPosition.TOP -> chrome.copy(top = chrome.top + toolBarSpan)
+        ToolbarPosition.BOTTOM -> chrome.copy(bottom = chrome.bottom + toolBarSpan)
+        ToolbarPosition.LEFT -> chrome.copy(left = chrome.left + toolBarSpan)
+        ToolbarPosition.RIGHT -> chrome.copy(right = chrome.right + toolBarSpan)
+    }
     LaunchedEffect(surface, toolBarSpan, position, area.atLeft, area.atTop, area.atRight, area.atBottom) {
         val px = with(density) { toolBarSpan.toPx() }
         fun on(side: ToolbarPosition, touches: Boolean) = if (position == side && touches) px else 0f
@@ -1873,25 +1881,50 @@ fun EditorScreen(
     }
 
     // Insert image: Android's photo picker (no storage permission needed).
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null || surface.activeLayerId == null) return@rememberLauncherForActivityResult
-        val destination = surface.activeLayerId
+    var pickedPictures by remember(notebookId) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    var picturesBusy by remember(notebookId) { mutableStateOf<String?>(null) }
+
+    /** Copies the picked pictures into the notebook, then puts them on the page, or each on a new page after this one. */
+    fun insertPictures(uris: List<android.net.Uri>, onePerPage: Boolean) {
+        val destination = surface.activeLayerId ?: return
         val revision = layerRevision
         scope.launch {
-            val imported = withContext(DiskDispatcher) {
-                runCatching {
-                    app.notebookStore.importImage(notebookId, ImageDecoder.createSource(context.contentResolver, uri))
-                }.getOrNull()
+            val imported = ArrayList<io.github.parthkinkar.openink.storage.NotebookStore.ImportedImage>()
+            try {
+                uris.forEachIndexed { i, uri ->
+                    if (uris.size > 1) picturesBusy = "Inserting picture ${i + 1} of ${uris.size}…"
+                    withContext(DiskDispatcher) {
+                        runCatching { app.notebookStore.importImage(notebookId, ImageDecoder.createSource(context.contentResolver, uri)) }.getOrNull()
+                    }?.let { imported += it }
+                }
+            } finally {
+                picturesBusy = null
             }
-            if (imported == null) {
-                Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
+            val failed = uris.size - imported.size
+            if (failed > 0) {
+                val text = if (uris.size == 1) "Couldn't open that picture" else "Couldn't open $failed of the ${uris.size} pictures"
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
+            if (imported.isEmpty() || revision != layerRevision || destination != surface.activeLayerId) return@launch
+            val paged = surface as? PagedCanvasView
+            val sized = imported.map { it.name to PictureGrid.Size(it.widthPx * 0.5f, it.heightPx * 0.5f) }
+            if (onePerPage && paged != null) {
+                paged.jumping { paged.addPicturePages(paged.currentPageIndex(), sized) }
                 return@launch
             }
-            if (revision != layerRevision || destination != surface.activeLayerId) return@launch
-            val (cx, cy) = surface.visibleCenterAndSize().toList()
-            tool = Tool.LASSO // so the new picture is selected and can be moved/resized right away
-            surface.insertElement(pictureElement(imported), cx, cy)
+            tool = Tool.LASSO // so what's new is selected and can be moved/resized right away
+            if (imported.size == 1) {
+                val (cx, cy) = surface.visibleCenterAndSize().toList()
+                surface.insertElement(pictureElement(imported[0]), cx, cy)
+            } else surface.insertPictures(sized)
         }
+    }
+    val pickImage = rememberLauncherForActivityResult(remember { PickPictures() }) { picked ->
+        if (picked.isEmpty() || surface.activeLayerId == null) return@rememberLauncherForActivityResult
+        // Tablets without Android's photo picker open the file picker, which knows no limit.
+        if (picked.size > MAX_PICTURES) Toast.makeText(context, "Only the first $MAX_PICTURES pictures are inserted", Toast.LENGTH_LONG).show()
+        val uris = picked.take(MAX_PICTURES)
+        if (uris.size > 1 && surface is PagedCanvasView) pickedPictures = uris else insertPictures(uris, onePerPage = false)
     }
 
     // ---- Clipboard: the panel, and long press to paste or select ----------------------------------
@@ -2412,7 +2445,7 @@ fun EditorScreen(
         val selectionRect = (selectionTick + viewportTick).let { surface.selectionScreenRect() }
         if (!viewOnly && tool == Tool.LASSO && selectionRect != null) {
             val lone = surface.selectedSticky()
-            SelectionBarPlacement(selectionRect, chrome) {
+            SelectionBarPlacement(selectionRect, selectionRoom) {
                 if (linkingNote != null) LinkHereBar { if (lone?.second?.id != linkingNote) surface.lassoPassage()?.let(::linkWaiting) }
                 else SelectionActionBar(
                     surface = surface,
@@ -2453,7 +2486,7 @@ fun EditorScreen(
             }
         }
         val printed = (selectionTick + viewportTick).let { if (surface.offersPrinted) surface.printedAreaScreenRect() else null }
-        if (printed != null) SelectionBarPlacement(printed, chrome) {
+        if (printed != null) SelectionBarPlacement(printed, selectionRoom) {
             if (linkingNote != null) LinkHereBar { surface.lassoPassage()?.let(::linkWaiting) }
             else SendPrintedBar(if (canSend) ::sendSelection else null) { surface.lassoPassage()?.let { startLinkedNote(it, Tool.LASSO) } }
         }
@@ -2606,7 +2639,7 @@ fun EditorScreen(
         val textRect = (textTick + viewportTick).let { surface.textSelectionScreenRect() }
         if (textRect != null) {
             BackHandler { surface.clearTextSelection() }
-            SelectionBarPlacement(textRect, chrome) {
+            SelectionBarPlacement(textRect, selectionRoom) {
                 if (linkingNote != null && !viewOnly) LinkHereBar { surface.textPassage()?.let(::linkWaiting) }
                 else TextSelectionBar(surface, canMark = !viewOnly, penArgb = paneColors.getValue(colorKindOf(Tool.PEN)).toArgb(), revision = textTick, onLinkedNote = if (viewOnly) null else ({ surface.textPassage()?.let { startLinkedNote(it, tool) } }), onSearch = { words ->
                     searchStart = words to null
@@ -2860,7 +2893,7 @@ fun EditorScreen(
         val shapeSel = (shapeTick + viewportTick).let { surface.editedShape() }
         if (!viewOnly && shapeSel != null) {
             val rect = (shapeTick + viewportTick).let { surface.editedShapeScreenRect() }
-            if (rect != null) SelectionBarPlacement(rect, chrome) {
+            if (rect != null) SelectionBarPlacement(rect, selectionRoom) {
                 // Read here too, so the bar follows every change of the shape.
                 val shapeLink = remember(shapeTick, selectionTick) { surface.linkOfEditedShape() }
                 val more = MoreActions(
@@ -2878,7 +2911,7 @@ fun EditorScreen(
         if (!viewOnly && tableSel != null) {
             val (tKey, tSel) = tableSel
             val rect = (tableTick + viewportTick).let { surface.tableScreenRect() }
-            if (rect != null && tableTyping == null) SelectionBarPlacement(rect, chrome) {
+            if (rect != null && tableTyping == null) SelectionBarPlacement(rect, selectionRoom) {
                 val range = surface.tableCellRange()
                 if (range != null) CellBar(surface, tSel, range)
                 else TableBar(surface, tSel, onLasso = { withLasso { surface.selectObject(tKey, tSel) } })
@@ -3020,6 +3053,13 @@ fun EditorScreen(
                 }
             }, onDone = { importAfter = null })
         }
+
+        if (pickedPictures.isNotEmpty()) PicturesWhereDialog(
+            pickedPictures.size,
+            onInsert = { perPage -> val uris = pickedPictures; pickedPictures = emptyList(); insertPictures(uris, perPage) },
+            onCancel = { pickedPictures = emptyList() },
+        )
+        picturesBusy?.let { PicturesBusy(it) }
 
         templatePageId?.let { id ->
             SavePageTemplateDialog(notebookId, id, save = { (surface as? PagedCanvasView)?.keepPage(id); session.flush() }, onDone = { templatePageId = null })
