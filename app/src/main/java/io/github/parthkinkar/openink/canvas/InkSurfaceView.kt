@@ -1899,26 +1899,33 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (now == null || now.tableId != was.tableId || now.row != was.row || now.column != was.column) InkMarks.setCell(stroke, now)
     }
 
+    /** Locked writing whose table or cell goes away: it stays where it is on the page, on its own. */
+    private fun loosened(stroke: Stroke): Stroke = InkMarks.copyOf(stroke).also { InkMarks.setCell(it, null) }
+
     private fun matrixOf(move: InkMove) = Matrix().apply {
         setScale(move.scale, move.scale)
         postRotate(move.degrees)
         postTranslate(move.dx, move.dy)
     }
 
-    /** A table changed from [old] to [new] (null = deleted): its cells' ink goes along, as part of [changes]. */
+    /** A table changed from [old] to [new] (null = deleted): its cells' ink goes along, as part of [changes]. Locked ink is never deleted. */
     private fun followTable(key: String, old: TableElement, new: TableElement?, changes: ChangeSet) {
         if (new != null && CellInk.sameLayout(old, new)) return
         val table = region(key, create = false) ?: return
         for (ink in cellInk(key, old)) {
-            // Locked handwriting stays at its original position even if its row or table moves.
-            if (!canCarryCellInk(ink.stroke, old)) continue
             val i = ink.region.strokes.indexOf(ink.stroke)
-            if (i < 0) continue
+            if (i < 0 || !isLayerWritable(ink.stroke)) continue
             if (new == null || CellInk.gone(old, new, ink.anchor)) {
                 changes.remove(ink.region.key, ink.stroke)
-                ink.region.strokes.removeAt(i)
+                if (InkMarks.isLocked(ink.stroke)) {
+                    val free = loosened(ink.stroke)
+                    ink.region.strokes[i] = free
+                    changes.add(ink.region.key, free)
+                } else ink.region.strokes.removeAt(i)
                 continue
             }
+            // Locked handwriting stays at its original position even if its row or table moves.
+            if (!canCarryCellInk(ink.stroke, old)) continue
             val move = CellInk.move(old, new, ink.anchor)
             if (move.isNone) continue
             val dx = ink.region.originX - table.originX
@@ -3657,10 +3664,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         if (e is TableElement) for (ink in cellInk(region.key, e)) {
                             tapeErase.snapshot("ink:" + ink.region.key, ink.region.strokes)
                             val i = ink.region.strokes.indexOf(ink.stroke)
-                            if (i < 0 || InkMarks.isLocked(ink.stroke)) continue
+                            if (i < 0) continue
                             eraseStrokeOrder.note(ink.region.key, ink.region.strokes)
                             trackErased(ink.region.key, ink.stroke)
-                            ink.region.strokes.removeAt(i)
+                            if (InkMarks.isLocked(ink.stroke)) {
+                                val free = loosened(ink.stroke)
+                                ink.region.strokes[i] = free
+                                eraseAdded.getOrPut(ink.region.key) { mutableListOf() } += free
+                            } else ink.region.strokes.removeAt(i)
                             if (ink.region.key != region.key) markModified(ink.region.key)
                         }
                     }
@@ -4616,6 +4627,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (i < 0 || !isLayerWritable(s)) return@map item
             // A new stroke, so undo brings back one without the lock.
             val new = InkMarks.copyOf(s).also { InkMarks.setLocked(it, on) }
+            // Its table may have moved on without it.
+            if (!on) settle(new, region)
             region.strokes[i] = new
             changes.remove(item.key, s)
             changes.add(item.key, new)
@@ -5191,11 +5204,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun deleteSelection() {
         if (selection.isEmpty() || selectionHeld()) return
         val changes = ChangeSet()
-        // Locked writing stays when only its table was picked.
-        for (item in selection + ridersOf(selection, automaticEdit = true)) {
+        val picked = selection.size
+        for ((index, item) in (selection + ridersOf(selection)).withIndex()) {
             val region = region(item.key, create = false) ?: continue
             item.stroke?.let {
-                if (region.strokes.remove(it)) changes.remove(item.key, it)
+                val i = region.strokes.indexOf(it)
+                if (i < 0) return@let
+                changes.remove(item.key, it)
+                // Locked writing stays when only its table was picked.
+                if (InkMarks.isLocked(it) && index >= picked) loosened(it).let { free -> region.strokes[i] = free; changes.add(item.key, free) }
+                else region.strokes.removeAt(i)
             }
             item.element?.let {
                 if (region.elements.remove(it)) {
