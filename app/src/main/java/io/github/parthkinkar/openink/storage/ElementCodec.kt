@@ -113,6 +113,8 @@ object ElementCodec {
             is io.github.parthkinkar.openink.model.TaskMarkElement -> o.put("type", "taskMark").put("task", e.taskId).put("mark", e.markSize.toDouble())
             is io.github.parthkinkar.openink.model.LinkMarkElement -> o.put("type", LINK_MARK).put("target", e.targetNotebookId).put("targetPage", e.targetPageId).put("mark", e.markSize.toDouble()).apply {
                 e.targetY?.let { put("targetY", it.toDouble()) }
+                if (e.targetPageId != null && e.targetY != null && e.url == null && e.targetPageTopOffset != 0f && e.targetPageTopOffset.isFinite())
+                    put("targetPageTopOffset", e.targetPageTopOffset.toDouble())
                 e.targetX?.let { put("targetX", it.toDouble()) }
                 e.targetZoom?.let { put("targetZoom", it.toDouble()) }
                 e.room?.let { put("room", it.toDouble()) }
@@ -244,6 +246,8 @@ object ElementCodec {
                 targetZoom = if (o.has("targetZoom")) o.getDouble("targetZoom").toFloat() else null,
                 room = if (o.has("room")) o.getDouble("room").toFloat() else null,
                 members = o.optJSONArray("members")?.let { a -> List(a.length()) { a.optString(it) }.filter(String::isNotEmpty) }.orEmpty(),
+                targetPageTopOffset = if (!o.isNull("targetPage") && !o.isNull("targetY") && o.optString("url").isEmpty())
+                    o.optDouble("targetPageTopOffset", 0.0).toFloat().takeIf(Float::isFinite) ?: 0f else 0f,
             )
             else -> null
         }

@@ -193,7 +193,7 @@ class SplitState(private val app: OpeninkApp, val firstId: String) {
     // ---- Send to notes -------------------------------------------------------------------------
 
     /** Something on its way to the other side; [make] saves its pictures in that notebook. */
-    class Sending(val fromSecond: Boolean, val from: PageSource, val y: Float?, val make: suspend (toNotebook: String) -> SentNote?)
+    class Sending(val fromSecond: Boolean, val from: PageSource, val y: Float?, val pageTopOffset: Float = 0f, val make: suspend (toNotebook: String) -> SentNote?)
 
     private val waiting = ArrayDeque<Sending>()
 
@@ -216,8 +216,8 @@ class SplitState(private val app: OpeninkApp, val firstId: String) {
                 val note = runCatching { next.make(to.notebookId) }.getOrNull()
                 if (note == null) { Toast.makeText(app, "Couldn't send that", Toast.LENGTH_SHORT).show(); return@launch }
                 when (val s = to.surface) {
-                    is PagedCanvasView -> s.addSent(note, next.from, next.y, sideNotes = !next.fromSecond && to.notebookId == notesId, order = ::order)
-                    is InfiniteCanvasView -> s.addSent(note, next.from, next.y)
+                    is PagedCanvasView -> s.addSent(note, next.from, next.y, next.pageTopOffset, sideNotes = !next.fromSecond && to.notebookId == notesId, order = ::order)
+                    is InfiniteCanvasView -> s.addSent(note, next.from, next.y, next.pageTopOffset)
                 }
             }
         }
@@ -237,7 +237,10 @@ internal fun showPlace(surface: InkSurfaceView, pageId: String?, pageIndex: Int?
         paged == null -> pageId?.let { surface.showTaskPlace(it, null) }
         index == null -> {}
         index < 0 -> Toast.makeText(surface.context, "That page isn't in this notebook any more", Toast.LENGTH_SHORT).show()
-        y != null -> paged.showPlaceOnPage(index, y)
+        y != null -> {
+            val pageTopOffset = paged.pageIdAt(index)?.let(paged::pageTopOffset) ?: 0f
+            paged.showPlaceOnPage(index, io.github.parthkinkar.openink.model.resolvePageTargetY(y, pageTopOffset, spot?.pageTopOffset ?: 0f))
+        }
         else -> paged.goToPage(index)
     }
 }

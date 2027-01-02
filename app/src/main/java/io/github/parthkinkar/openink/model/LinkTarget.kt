@@ -15,7 +15,7 @@ sealed interface LinkTarget {
      * A place: how far down a page ([y] alone), or on a canvas the point at the top left of the
      * screen and the zoom (1 = 100%).
      */
-    data class Spot(val y: Float, val x: Float? = null, val zoom: Float? = null)
+    data class Spot(val y: Float, val x: Float? = null, val zoom: Float? = null, val pageTopOffset: Float = 0f)
 
     companion object {
         private val scheme = Regex("""^([A-Za-z][A-Za-z0-9+.-]*):(.*)$""", RegexOption.DOT_MATCHES_ALL)
@@ -59,16 +59,31 @@ sealed interface LinkTarget {
 /** Where this badge leads, seen from notebook [here]. */
 fun LinkMarkElement.target(here: String): LinkTarget {
     if (url != null) return LinkTarget.ExternalUrl(url)
-    val spot = targetY?.let { LinkTarget.Spot(it, targetX, targetZoom) }
+    val spot = targetY?.let { LinkTarget.Spot(it, targetX, targetZoom, if (targetPageId != null) targetPageTopOffset else 0f) }
     return if (targetNotebookId == here) LinkTarget.InternalPage(targetPageId, spot) else LinkTarget.Notebook(targetNotebookId, targetPageId, spot)
 }
 
 /** The same badge leading to [target]; [here] is the notebook it's in. */
 fun LinkMarkElement.leadingTo(target: LinkTarget, here: String): LinkMarkElement = when (target) {
-    is LinkTarget.ExternalUrl -> copy(url = target.url, targetNotebookId = "", targetPageId = null, targetX = null, targetY = null, targetZoom = null)
+    is LinkTarget.ExternalUrl -> copy(url = target.url, targetNotebookId = "", targetPageId = null, targetX = null, targetY = null, targetZoom = null, targetPageTopOffset = 0f)
     is LinkTarget.InternalPage -> to(here, target.pageId, target.spot)
     is LinkTarget.Notebook -> to(target.notebookId, target.pageId, target.spot)
 }
 
 private fun LinkMarkElement.to(notebookId: String, pageId: String?, spot: LinkTarget.Spot?) =
-    copy(url = null, targetNotebookId = notebookId, targetPageId = pageId, targetX = spot?.x, targetY = spot?.y, targetZoom = spot?.zoom)
+    copy(url = null, targetNotebookId = notebookId, targetPageId = pageId, targetX = spot?.x, targetY = spot?.y, targetZoom = spot?.zoom,
+        targetPageTopOffset = if (pageId != null && spot != null) spot.pageTopOffset else 0f)
+
+/**
+ * Resolve the same place after changes to the target page's top edge. Page-only links never
+ * call this function, and infinite-canvas spots still use their original X/Y/zoom.
+ * Callers clamp the result to the target page, not the source page.
+ */
+fun resolvePageTargetY(targetY: Float, pageTopOffset: Float, linkTopOffset: Float): Float {
+    val y = targetY.takeIf { it.isFinite() } ?: return 0f
+    val page = pageTopOffset.takeIf { it.isFinite() } ?: 0f
+    val link = linkTopOffset.takeIf { it.isFinite() } ?: 0f
+    // Use Double for the intermediate calculation to avoid overflow in two finite Float offsets.
+    return (y.toDouble() + (page.toDouble() - link.toDouble()))
+        .coerceIn(-Float.MAX_VALUE.toDouble(), Float.MAX_VALUE.toDouble()).toFloat()
+}

@@ -626,6 +626,7 @@ fun EditorScreen(
     /** The page being saved as a template of the user's own. */
     var templatePageId by remember { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
+    var resizeFor by remember(notebookId) { mutableStateOf<String?>(null) }
     // Importing a PDF into this notebook: the page it goes after while that's asked, and its first page once it's in.
     var importAfter by remember(notebookId) { mutableStateOf<String?>(null) }
     var importedPage by remember(notebookId) { mutableStateOf<String?>(null) }
@@ -738,6 +739,7 @@ fun EditorScreen(
             // Pictures decode in the background; redraw when each one is ready.
             if (kept == null) assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
             if (this is PagedCanvasView) {
+                resizeContentError = session::pageResizeReadError
                 onTransientPageListChanged = { refreshRailPages(this) }
                 assetsDir = app.notebookStore.assetsDir(notebookId)
                 val pageReady: () -> Unit = {
@@ -756,6 +758,11 @@ fun EditorScreen(
             val message = if (retry) "Couldn't save layer changes. Retrying."
                 else "Couldn't save layer changes. Your latest edits may not be saved."
             Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+        }
+        session.onResizeSaveFailed = { retry ->
+            val message = if (retry) "Couldn't save page resize. Retrying."
+                else "Page resize not fully saved. Keep this notebook open and free storage, then retry."
+            Toast.makeText(context.applicationContext,message,Toast.LENGTH_LONG).show()
         }
         session.attach()
         pane.host.addView(surface, android.widget.FrameLayout.LayoutParams(area.rect.width, area.rect.height).apply { leftMargin = area.rect.left; topMargin = area.rect.top })
@@ -1264,6 +1271,13 @@ fun EditorScreen(
         app.appScope.launch(DiskDispatcher) { app.viewStates.put(notebookId, view); app.placeTrails.put(notebookId, trail) }
     }
     val saveViewNow by rememberUpdatedState(::saveView)
+    SideEffect {
+        (surface as? PagedCanvasView)?.onPageResized = { pageId, dx, dy ->
+            session.resizeChanged()
+            Places.shiftPage(notebookId, pageId, dx, dy)
+            saveViewNow()
+        }
+    }
 
     /**
      * After editing: page numbers of this notebook's tasks, and ticks that were deleted (the task
@@ -1773,7 +1787,7 @@ fun EditorScreen(
     fun sendSelection() {
         val job = surface.sendJob() ?: return
         (surface as? PagedCanvasView)?.keepPage(job.regionKey)
-        split.send(SplitState.Sending(pane.second, sourceAt(job.regionKey), job.y) { to -> job.toNote(app, notebookId, to) })
+        split.send(SplitState.Sending(pane.second, sourceAt(job.regionKey), job.y, (surface as? PagedCanvasView)?.pageTopOffset(job.regionKey) ?: 0f) { to -> job.toNote(app, notebookId, to) })
         surface.clearSelection()
         surface.clearPrintedArea()
     }
@@ -1781,7 +1795,7 @@ fun EditorScreen(
         val text = surface.selectedText()?.takeIf { it.isNotBlank() } ?: return
         val key = surface.textSelectionRegionKey()
         val y = key?.let { k -> surface.textSelectionDocBounds()?.let { it.top - (surface.regionOrigin(k)?.second ?: 0f) } }
-        split.send(SplitState.Sending(pane.second, sourceAt(key), y) { io.github.parthkinkar.openink.canvas.SentNote.Text(text) })
+        split.send(SplitState.Sending(pane.second, sourceAt(key), y, key?.let { (surface as? PagedCanvasView)?.pageTopOffset(it) } ?: 0f) { io.github.parthkinkar.openink.canvas.SentNote.Text(text) })
         surface.clearTextSelection()
     }
     /** The split-screen button: side notes open the PDF they belong to, with the notes beside it. */
@@ -2352,6 +2366,7 @@ fun EditorScreen(
                         onSaveTemplate = { change { templatePageId = page.id } },
                         onAllPages = { change { showPageManager = true } },
                         onDelete = { change { deletingPage = page.id } },
+                        onResize = if (!viewOnly && loaded && surface.canResizePage(page.id)) ({ change { resizeFor = page.id } }) else null,
                     )
                 },
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
@@ -2932,7 +2947,9 @@ fun EditorScreen(
         if (showPageManager) {
             (surface as? PagedCanvasView)?.let {
                 PageManagerPanel(it, onClose = { showPageManager = false }, onOpenPlace = { page, y -> goWithWayBack(it, page, y) }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids },
-                    onImportPdf = { id -> importAfter = id }, imported = importedPage)
+                    onImportPdf = { id -> importAfter = id }, imported = importedPage,
+                    resizeRevision = marksTick + layerRevision, resizeEditable = loaded && pane.active && !viewOnly,
+                    onBeforeResize = { commitTyping() })
             }
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.
@@ -2955,6 +2972,14 @@ fun EditorScreen(
 
         templatePageId?.let { id ->
             SavePageTemplateDialog(notebookId, id, save = { (surface as? PagedCanvasView)?.keepPage(id); session.flush() }, onDone = { templatePageId = null })
+        }
+
+        resizeFor?.let { id ->
+            (surface as? PagedCanvasView)?.let { canvas ->
+                PageResizeDialog(canvas, id, marksTick + layerRevision, loaded && pane.active && !viewOnly,
+                    onApplied = { resizeFor = null; refreshRailPages(canvas); viewportTick++ },
+                    onDismiss = { resizeFor = null })
+            }
         }
 
         deletingPage?.let { id ->

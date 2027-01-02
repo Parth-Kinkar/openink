@@ -215,6 +215,8 @@ data class Page(
     val bookmarkedAt: Long = 0,
     /** Set on pages of side notes. */
     val source: PageSource? = null,
+    /** Total signed space added at the top; anchors use the value when they were made. */
+    val topOffset: Float = 0f,
 ) {
     val template: PageTemplate get() = style.template
     /** The page of an imported PDF this is; a template's background doesn't count. */

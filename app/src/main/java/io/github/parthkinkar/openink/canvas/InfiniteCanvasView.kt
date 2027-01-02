@@ -136,7 +136,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     }
 
     /** Puts something sent from [target] in view, under what's there. One undo step. */
-    fun addSent(note: SentNote, target: PageSource, targetY: Float?) {
+    fun addSent(note: SentNote, target: PageSource, targetY: Float?, targetPageTopOffset: Float) {
         val layer = activeLayerId ?: run { onLayerEditBlocked(); return }
         val (cx, cy, vw, vh) = visibleCenterAndSize().toList()
         val fit = fitSent(note, minOf(vw * 0.8f, 440f), maxOf(vh, 200f))
@@ -148,7 +148,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             region.elements.forEach { ElementGeometry.bounds(it, region.originX, region.originY, r); if (r.right > left && r.left < right && r.top < cy + vh / 2) top = maxOf(top, r.bottom + SentNote.GAP) }
             region.strokes.forEach { if (SelectionMath.bounds(it, region.originX, region.originY, r) && r.right > left && r.left < right && r.top < cy + vh / 2) top = maxOf(top, r.bottom + SentNote.GAP) }
         }
-        val (elements, strokes) = makeSent(note, fit, left, top, right - SentNote.BADGE / 2, style.paperArgb, target, targetY)
+        val (elements, strokes) = makeSent(note, fit, left, top, right - SentNote.BADGE / 2, style.paperArgb, target, targetY, targetPageTopOffset)
         clearSelection()
         val changes = ChangeSet()
         for (e in elements) {

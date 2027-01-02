@@ -165,6 +165,9 @@ fun PageManagerPanel(
     onImportPdf: (String) -> Unit = {},
     /** The first page of a PDF that just came in: shown in the grid. */
     imported: String? = null,
+    resizeRevision: Int = 0,
+    resizeEditable: Boolean = true,
+    onBeforeResize: () -> Unit = {},
 ) {
     var pages by remember { mutableStateOf(canvas.pageList()) }
     fun currentPageId() = canvas.pageList().getOrNull(canvas.currentPageIndex())?.id
@@ -176,6 +179,7 @@ fun PageManagerPanel(
     val editable = !canvas.viewOnly
     var bookmarkedOnly by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Page?>(null) }
+    var resizeFor by remember { mutableStateOf<String?>(null) }
     val bookmarkCount = pages.count { it.bookmarked }
 
     // Select mode: picked page ids, and the dialogs of its action bar.
@@ -367,7 +371,8 @@ fun PageManagerPanel(
             items(shown, key = { it.id }) { page ->
                 val number = numbers[page.id] ?: 0
                 val dragging = page.id == dragId
-                val thumbnail by produceState<ImageBitmap?>(null, page.id) {
+                val thumbnail by produceState<ImageBitmap?>(null, page.id, page.style, resizeRevision) {
+                    value = null
                     val job = canvas.pageThumbnailJob(page.id) ?: return@produceState
                     value = withContext(thumbnailThread) { job(thumbnailRenderer, 300).asImageBitmap() }
                 }
@@ -506,6 +511,9 @@ fun PageManagerPanel(
                                     onDuplicate = { canvas.duplicatePage(number - 1); refresh() },
                                     onSaveTemplate = { onSaveTemplate(page.id) },
                                     onDelete = { confirmDelete = page },
+                                    onResize = if (resizeEditable && canvas.canResizePage(page.id)) ({
+                                        onBeforeResize(); canvas.editFromPagesBar { resizeFor = page.id }
+                                    }) else null,
                                 )
                             } else {
                                 Spacer(Modifier.width(28.dp))
@@ -588,6 +596,10 @@ fun PageManagerPanel(
         )
     }
 
+    resizeFor?.let { id ->
+        PageResizeDialog(canvas, id, resizeRevision, resizeEditable && editable,
+            onApplied = { resizeFor = null; refresh() }, onDismiss = { resizeFor = null })
+    }
     confirmDelete?.let { page ->
         val number = pages.indexOfFirst { it.id == page.id } + 1
         PagesDeleteDialog(
@@ -822,6 +834,7 @@ internal fun PageActionsMenu(
     onTemplate: (() -> Unit)? = null,
     onBookmark: (() -> Unit)? = null,
     onAllPages: (() -> Unit)? = null,
+    onResize: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -833,6 +846,7 @@ internal fun PageActionsMenu(
                 OiMenuItem("Insert page after", Sym.VerticalAlignBottom, { open = false; onInsertAfter() })
                 OiMenuItem("Import PDF after", Sym.PictureAsPdf, { open = false; onImportPdf() })
                 OiMenuItem("Duplicate", Sym.ContentCopy, { open = false; onDuplicate() })
+                if (onResize != null) OiMenuItem("Resize page", Sym.CropFree, { open = false; onResize() })
                 if (onTemplate != null) OiMenuItem("Page template", Sym.GridOn, { open = false; onTemplate() })
             }
             if (onBookmark != null) OiMenuItem(if (bookmarked) "Remove bookmark" else "Bookmark", if (bookmarked) Sym.Bookmark else Sym.BookmarkBorder, { open = false; onBookmark() })

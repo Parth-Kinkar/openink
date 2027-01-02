@@ -227,7 +227,7 @@ object LibraryClean {
             when (e) {
                 is StickyElement -> if (e.link == null) e else e.copy(link = null)
                 is ShapeElement -> if (e.moment == null) e else e.copy(moment = null)
-                is LinkMarkElement -> e.copy(targetNotebookId = "", targetPageId = null, targetY = null, targetX = null, targetZoom = null, members = e.members.filter { it in ids })
+                is LinkMarkElement -> e.copy(targetNotebookId = "", targetPageId = null, targetY = null, targetX = null, targetZoom = null, targetPageTopOffset = 0f, members = e.members.filter { it in ids })
                 else -> e
             }
         }

@@ -16,6 +16,9 @@ import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.NotebookStore
+import io.github.parthkinkar.openink.storage.ResizeObjectIntegrity
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import androidx.ink.strokes.Stroke
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +53,13 @@ class EditorSession(
     private val dirtyRegions = mutableSetOf<String>()
     private var structureDirty = false
     private val layerSaves = LayerSaveRevisions()
+    // Resize couples metadata and region content. Retain its save fence until confirmed.
+    private val resizeSaves = LayerSaveRevisions()
+    private var resizeRetryCount = 0
+    var onResizeSaveFailed: (Boolean) -> Unit = {}
+    private var resizeReadReady = false
+    private var resizeOriginalPages = emptySet<String>()
+    private val resizeVerifiedPages = ConcurrentHashMap.newKeySet<String>()
     private val inFlight = LayerSaveInFlight()
     private var attached = false
     private var layerRetryCount = 0
@@ -68,8 +78,11 @@ class EditorSession(
      * others follow, the nearest first. Until this returns, nothing may be edited: the surface is view-only.
      */
     suspend fun load(firstPage: String? = null, onFirstPages: (() -> Unit)? = null) {
+        resizeReadReady = false
+        resizeVerifiedPages.clear()
         val pendingAtLoad = PendingLayerReads.token(notebookId)
         val (info, layers) = withContext(DiskDispatcher) { store.readInfo(notebookId) to store.readLayers(notebookId) }
+        resizeOriginalPages = info.pages.mapTo(HashSet()) { it.id }
         // Resolve layer membership before any content or input reaches the surface. Loading is not an edit.
         loadingLayers = true
         readVisibility.reset(layers.readVisibilityKey())
@@ -82,7 +95,10 @@ class EditorSession(
             is PagedCanvasView -> {
                 fun read(page: Page): PagedCanvasView.PageState {
                     val strokes = store.readStrokes(notebookId, page.id, opening = alone())
-                    val elements = LinkMarks.measured(store.readPageElements(notebookId, page.id), strokes, page.style.width)
+                    val rawElements = store.readPageElements(notebookId, page.id)
+                    val rawFile = File(store.notebookDir(notebookId), "pages/${page.id}.objects.json")
+                    if (ResizeObjectIntegrity.verified(rawFile, rawElements)) resizeVerifiedPages += page.id
+                    val elements = LinkMarks.measured(rawElements, strokes, page.style.width)
                     return PagedCanvasView.PageState(page, strokes.toMutableList(), elements.toMutableList())
                 }
                 if (onFirstPages == null) s.setPages(withContext(DiskDispatcher) { info.pages.map(::read) })
@@ -117,7 +133,27 @@ class EditorSession(
                 s.setContent(info.style, tiles)
             }
         }
+        resizeReadReady = true
         PendingLayerReads.recoveredRegistry(notebookId, readVisibility.key, pendingAtLoad)
+    }
+
+    /** Saved object proof for every loaded page, including incoming passage/link anchors. New
+     * pages have fresh IDs and no old file to lose. Keep a failed proof conservative for this
+     * session; ordinary editing never silently turns a failed read into permission to resize. */
+    fun pageResizeReadError(): String? {
+        val pages = (surface as? PagedCanvasView)?.pageList() ?: return "Could not verify saved page content."
+        if (!resizeReadReady) return "Wait until all notebook pages have loaded."
+        if (pages.any { it.id in resizeOriginalPages && it.id !in resizeVerifiedPages })
+            return "Some saved page objects could not be verified. Resizing might lose content."
+        return null
+    }
+
+    /** Queue the current resize snapshot immediately, before its remembered-view write. This
+     * retains ordinary serial file writes; not a multi-file crash transaction. */
+    fun resizeChanged() {
+        resizeSaves.changed()
+        resizeRetryCount = 0
+        flush()
     }
 
     /** Layer membership can also change in a region-only save (e.g. Undo of Move). */
@@ -165,7 +201,8 @@ class EditorSession(
     fun attach() {
         attached = true
         layerRetryCount = 0
-        if (layerSaves.capture() != null || dirtyRegions.isNotEmpty() || structureDirty || thumbnailDirty) schedule()
+        resizeRetryCount = 0
+        if (resizeSaves.capture() != null || layerSaves.capture() != null || dirtyRegions.isNotEmpty() || structureDirty || thumbnailDirty) schedule()
     }
 
     fun detach() {
@@ -188,14 +225,15 @@ class EditorSession(
         pending = null
         if (!::surface.isInitialized) return
         val layerRevision = layerSaves.capture()
-        if (dirtyRegions.isEmpty() && !structureDirty && !thumbnailDirty && layerRevision == null) return
+        val resizeRevision = resizeSaves.capture()
+        if (dirtyRegions.isEmpty() && !structureDirty && !thumbnailDirty && layerRevision == null && resizeRevision == null) return
         // Keep including the registry while an earlier registry write is unconfirmed. This
         // lets a newer queued region save recover even if the previous definition write failed.
         val layers = surface.layerRegistry.takeIf { layerRevision != null }
         val readToken = pendingReadToken.takeIf { readDirty }
         val footprint = inFlight.current(
             LayerSaveFootprint(dirtyRegions.toSet(), structureDirty, thumbnailDirty),
-            registryUnconfirmed = layerRevision != null || readToken != null,
+            registryUnconfirmed = layerRevision != null || readToken != null || resizeRevision != null,
         )
         val savedDirtyRegions = footprint.regions
         val savedStructureDirty = footprint.structure
@@ -254,8 +292,10 @@ class EditorSession(
                     inFlight.done(saveId)
                     // An earlier ordinary region job can fail while a registry change is
                     // now pending. Treat that as part of the same outstanding layer save.
-                    if (layerRevision == null && layerSaves.capture() == null && readToken == null) return@withContext false
-                    Log.e("OpeninkLayers", "Couldn't save layer changes", failure)
+                    val layerFailure = layerRevision != null || layerSaves.capture() != null || readToken != null
+                    val resizeFailure = resizeRevision != null || resizeSaves.capture() != null
+                    if (!layerFailure && !resizeFailure) return@withContext false
+                    Log.e(if (resizeFailure) "OpeninkResize" else "OpeninkLayers", "Couldn't save notebook changes", failure)
                     // Mark the *keys*, not the snapshots, dirty again; the next flush must
                     // capture current geometry and registry, never overwrite later edits.
                     dirtyRegions += savedDirtyRegions
@@ -265,12 +305,15 @@ class EditorSession(
                     thumbnailDirty = thumbnailDirty || savedThumbnailDirty
                     // Revision remains unconfirmed. Retry once while this editor is open;
                     // an explicitly triggered newer save will also reconcile the registry.
-                    val retry = attached && (pending != null || layerRetryCount == 0)
+                    val retry = attached && (pending != null ||
+                        (layerFailure && layerRetryCount == 0) || (resizeFailure && resizeRetryCount == 0))
                     if (retry && pending == null) {
-                        layerRetryCount++
+                        if (layerFailure) layerRetryCount++
+                        if (resizeFailure) resizeRetryCount++
                         schedule()
                     }
-                    onLayerSaveFailed(retry)
+                    if (layerFailure) onLayerSaveFailed(retry)
+                    if (resizeFailure) onResizeSaveFailed(retry)
                     true
                 }
                 if (!handled) throw failure
@@ -280,11 +323,13 @@ class EditorSession(
             withContext(Dispatchers.Main) {
                 inFlight.done(saveId)
                 layerSaves.persisted(layerRevision)
+                resizeSaves.persisted(resizeRevision)
                 if (readToken != null) {
                     PendingLayerReads.saved(notebookId, readToken)
                     if (pendingReadToken == readToken) pendingReadToken = null
                 }
                 if (layerSaves.capture() == null) layerRetryCount = 0
+                if (resizeSaves.capture() == null) resizeRetryCount = 0
                 notesOf?.let { library.addSideNotes(notebookId, it, nightMode) }
                 library.markModified(notebookId)
             }

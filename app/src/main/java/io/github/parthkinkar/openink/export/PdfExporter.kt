@@ -327,7 +327,14 @@ object PdfExporter {
                     is LinkTarget.ExternalUrl -> LinkTarget.normalizeUrl(to.url)?.let { out += PdfJoiner.Link(sheet, box, -1, 0f, it) }
                     is LinkTarget.InternalPage, is LinkTarget.Notebook -> {
                         val at = sheets.indexOfFirst { (e.targetNotebookId == id && it.page?.id == e.targetPageId && it.page != null) || (notes != null && e.targetNotebookId == notes.id && it.note?.id == e.targetPageId && it.note != null) }
-                        if (at >= 0) out += PdfJoiner.Link(sheet, box, at, e.targetY ?: 0f)
+                        if (at >= 0) {
+                            val destination = sheets[at]
+                            val isNote = notes != null && e.targetNotebookId == notes.id
+                            val targetPage = (if (isNote) destination.note else destination.page) ?: continue
+                            val targetScale = if (beside && isNote)
+                                (destination.page?.style?.height ?: targetPage.style.height) / targetPage.style.height else 1f
+                            out += PdfJoiner.Link(sheet, box, at, PdfLinkPlaces.destinationY(e, targetPage, targetScale))
+                        }
                     }
                 }
             }
@@ -357,7 +364,7 @@ object PdfExporter {
             val like = note?.style ?: notes?.pages?.firstOrNull()?.style ?: main
             val scale = main.height / like.height
             val width = main.width + if (beside) like.width * scale else 0f
-            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(width.toInt(), main.height.toInt(), i + 1).create())
+            val outPage = doc.startPage(PdfDocument.PageInfo.Builder(ceil(width).toInt(), ceil(main.height).toInt(), i + 1).create())
             val canvas = outPage.canvas
             if (beside) canvas.drawColor(Color.WHITE)
             if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages, layers, linked)
